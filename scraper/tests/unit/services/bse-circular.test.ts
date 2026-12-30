@@ -75,6 +75,7 @@ describe('runBseCircularCheck', () => {
       writeStatus: vi.fn(async () => 'updated' as const),
       alertUnwritten: vi.fn(async () => {}),
       env: 'test',
+      autoPostpone: true,
       loadLastRead: async (): Promise<LastRead | null> => null,
       saveLastRead: vi.fn(async (_: LastRead) => {}),
       isClaimed: async (k: string) => claimed.has(k),
@@ -140,6 +141,28 @@ describe('runBseCircularCheck', () => {
     const body = (d.send.mock.calls as unknown as Array<[string, string, { body: string }]>)[0][2].body;
     expect(body).toContain('BSE circular 20261224-50');
     expect(body).toContain(`earlier circular 20261224-47 announces the postponement: "${UTAZZO_TITLE}"`);
+  });
+
+  describe('alert only (the live setting)', () => {
+    const run = async (xml: string, over: Partial<CircularIpo> = {}) => {
+      const d = deps([ipo(over)], xml, { autoPostpone: false });
+      const summary = await runBseCircularCheck(d, '2026-12-24');
+      expect(d.writeStatus).not.toHaveBeenCalled();
+      return { d, summary };
+    };
+
+    it.each([
+      UTAZZO_TITLE,
+      'Postponement of the SME IPO of Utazzo Services stands withdrawn by BSE Limited',
+      'Postponement of the SME IPO of Utazzo Services (P) Ltd',
+      'Postponement of the SME IPO of New Utazzo Services Ltd',
+    ])('writes nothing and alerts for "%s"', async (title) => {
+      expect((await run(feed(['20261224-47', title]))).summary.alerted).toEqual([UTAZZO.companyName]);
+    });
+
+    it('says nothing once the page already shows Postponed', async () => {
+      expect((await run(feed(['20261224-47', UTAZZO_TITLE]), { status: 'POSTPONED' })).summary.alerted).toEqual([]);
+    });
   });
 
   const timed = (when: string) =>

@@ -1,5 +1,6 @@
 /**
- * Requirement 1.9: a postponement BSE announces only in a circular. Reads the exchange's public notice feed, and the
+ * Requirement 1.9: a postponement BSE announces only in a circular. Alert only for now (autoPostpone, coordinator
+ * ruling 30 Dec 2026): the admin sets the status. Reads the exchange's public notice feed, and the
  * notice file only when its subject names an IPO that has not finished bidding. The feed holds one day's notices, so
  * this runs on every live wake, not only in the bidding window.
  */
@@ -31,6 +32,8 @@ export interface CircularIpo {
 }
 
 export interface CircularStepDeps {
+  /** false = alert only: no status is written, and no notice naming the company is ever passed over in silence. */
+  autoPostpone: boolean;
   loadTargets: (todayIso: string) => Promise<CircularIpo[]>;
   fetchFeed: () => Promise<string>;
   fetchNoticeText: (notice: BseNotice) => Promise<string>;
@@ -135,19 +138,22 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
 
   for (const ipo of targets) {
     // The newest notice decides: a later one, however worded, may correct or take back an earlier one.
-    const [notice, ...rest] = noticesAbout(notices, ipo.companyName);
+    const [notice, ...rest] = noticesAbout(notices, ipo.companyName, !deps.autoPostpone);
     if (!notice) continue;
     try {
       const { openDate, closeDate } = ipo;
       const verdict = openDate && closeDate
         ? readCircular(notice.title, await deps.fetchNoticeText(notice), { companyName: ipo.companyName, openDate, closeDate })
         : ({ kind: 'unread', reason: 'the page has no open and close date to compare' } as const);
-      if (verdict.kind === 'other-company') continue;
-      if (verdict.kind === 'unread') {
-        if (await alertUnread(ipo, notice, verdict.reason, deps, rest.find((n) => isListedPostponement(n.title)))) summary.alerted.push(ipo.companyName);
+      if (verdict.kind === 'other-company' && deps.autoPostpone) continue;
+      if (verdict.kind === 'status' && ipo.status === verdict.status) continue;
+      if (verdict.kind !== 'status' || !deps.autoPostpone) {
+        const reason = verdict.kind === 'unread' ? verdict.reason
+          : verdict.kind === 'status' ? 'it reads as a postponement, and the automatic change is switched off'
+          : 'the company name in the subject is not exactly this one';
+        if (await alertUnread(ipo, notice, reason, deps, rest.find((n) => isListedPostponement(n.title)))) summary.alerted.push(ipo.companyName);
         continue;
       }
-      if (ipo.status === verdict.status) continue;
       const outcome = await deps.writeStatus('BSE', {
         companyName: ipo.companyName,
         status: verdict.status,

@@ -84,13 +84,13 @@ const noticeOrder = (id: string) => id.split('-').map((part) => part.padStart(8,
  * of any wording therefore decides over an older postponement. A listed postponement of a company with another
  * (longer) name is dropped, so it never hides this one.
  */
-export function noticesAbout(notices: readonly BseNotice[], companyName: string): BseNotice[] {
+export function noticesAbout(notices: readonly BseNotice[], companyName: string, keepOtherNames = false): BseNotice[] {
   const name = foldCompanySpelling(companyName);
   if (name.length < 4) return [];
   const about = notices.filter((n) => {
     if (!foldCompanySpelling(n.title).includes(name)) return false;
     const named = listedName(n.title);
-    return !named || foldCompanySpelling(named) === name;
+    return keepOtherNames || !named || foldCompanySpelling(named) === name;
   });
   if (!about.some((n) => MATTERS.test(n.title))) return [];
   return about.sort((a, b) => noticeOrder(b.id).localeCompare(noticeOrder(a.id)));

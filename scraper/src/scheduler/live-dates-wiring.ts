@@ -234,6 +234,8 @@ export async function runBseCircularStep(now: Date = new Date()): Promise<Circul
   const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
   const lastReadKey = `bse-circular:last-read:${env}`;
   return runBseCircularCheck({
+    // Off until a subject that is not exactly understood can never write Postponed (PR 2462 review, third check).
+    autoPostpone: false,
     loadTargets: loadCircularTargets,
     fetchFeed: fetchNoticeFeed,
     fetchNoticeText,
