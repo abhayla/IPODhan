@@ -32,6 +32,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
 import { otherIpoOwningDocument, sameCompany, TWIN_OPEN_WINDOW_DAYS, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { readCins } from './document-identity-binding.js';
+import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import { decideSharedBytesOwner, decideByValueEvidence, decideUncertainOwner, type EvidenceField, type SharedBytesVerdict } from './shared-bytes-owner.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
@@ -276,7 +277,7 @@ export function printsCinRegistration(text: string, cin: string | null | undefin
 /**
  * W11-01: why the daily run may NOT clear a found document by itself, or null when the printed CIN proves it.
  * A price band advert is a whole newspaper page and prints other advertisers' CINs (E-od177-ownpage), so another
- * company's CIN is proof only when the IPO's own CIN is printed nowhere in any stored page of these bytes.
+ * company's CIN is proof only when the IPO's own CIN and name are printed nowhere in any stored page of these bytes.
  */
 export async function dailyClearRefusal(db: RereadExecutor, doc: ForeignDocument): Promise<string | null> {
   if (doc.by !== 'cin') return 'no printed-CIN proof';
@@ -289,7 +290,11 @@ export async function dailyClearRefusal(db: RereadExecutor, doc: ForeignDocument
   );
   const text = pages.map((r) => String(r.text ?? '')).join('\n');
   if (text.trim() === '') return 'no page text stored, so its own CIN cannot be ruled out';
-  return printsCinRegistration(text, doc.ipo.cin) ? "the document also prints this IPO's own CIN" : null;
+  if (printsCinRegistration(text, doc.ipo.cin)) return "the document also prints this IPO's own CIN";
+  // OCR can add or drop a digit of the own CIN (Glass Wall and Veegaland adverts), so the name is asked too.
+  const name = doc.ipo.companyName ?? '';
+  if (!coverNameJudgeable(name)) return 'the company name is too short to search the document for';
+  return coverNamesCompany(text, name) ? 'the document also names this company' : null;
 }
 
 /** Repair one foreign document. `apply: false` reads the same rows and writes nothing. */
