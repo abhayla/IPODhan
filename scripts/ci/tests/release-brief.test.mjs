@@ -418,6 +418,7 @@ function runBrief(args) {
   const env = { ...process.env, GH_TOKEN: 'x', FETCH_LOG: log, FAKE_LIVE_SHA: prod, FAKE_CANDIDATE: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim() };
   const preload = new URL('./fixtures-release-stage-fetch.mjs', import.meta.url).href;
   const script = fileURLToPath(new URL('../release-brief.mjs', import.meta.url));
+  // install-order-ok: the preload and release-brief.mjs import node builtins and repo scripts only
   const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...args], { cwd: dir, env, encoding: 'utf8' });
   return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
 }
