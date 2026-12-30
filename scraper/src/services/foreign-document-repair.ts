@@ -19,7 +19,8 @@
  * OD-73, so the value is the IPO's own).
  * Not cleared, recorded as residue in field_extraction_failures: derived and per-FY columns
  * (ipos.issueSize, the listing-sentence columns, financial_data series). Child tables are not touched.
- * Run it outside the scraper's wake: a writer that stores its provenance row in a later transaction
+ * The daily run calls this through scheduler/jobs/foreign-document-job.ts (W11-01), one step at a time inside the wake.
+ * Run the manual tool outside the scraper's wake: a writer that stores its provenance row in a later transaction
  * than its value could otherwise be read half-way (the same exposure clearRereadAnswers has).
  */
 import { sql } from 'drizzle-orm';
@@ -259,6 +260,36 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
     pairs.push(pair);
   }
   return pairs;
+}
+
+/** OCR swaps and separators folded away, so a badly read own CIN is still found. Folding only ever keeps a document. */
+const foldCinText = (s: string): string =>
+  s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+
+/** Does `text` print this company's registration (state, year, serial) anywhere, whatever the listing letter or industry code? */
+export function printsCinRegistration(text: string, cin: string | null | undefined): boolean {
+  const reg = cinRegistration(cin);
+  if (!reg) return false;
+  return new RegExp(`${foldCinText(reg.slice(0, 6))}[A-Z0-9]{3}${foldCinText(reg.slice(6))}`).test(foldCinText(text));
+}
+
+/**
+ * W11-01: why the daily run may NOT clear a found document by itself, or null when the printed CIN proves it.
+ * A price band advert is a whole newspaper page and prints other advertisers' CINs (E-od177-ownpage), so another
+ * company's CIN is proof only when the IPO's own CIN is printed nowhere in any stored page of these bytes.
+ */
+export async function dailyClearRefusal(db: RereadExecutor, doc: ForeignDocument): Promise<string | null> {
+  if (doc.by !== 'cin') return 'no printed-CIN proof';
+  if (!cinRegistration(doc.ipo.cin)) return 'this IPO has no stored CIN, so its own CIN cannot be ruled out';
+  const pages = rowsOf(
+    await db.execute(sql`
+      SELECT p.text FROM document_pages p JOIN documents d ON d.id = p.document_id
+       WHERE d.id = ${doc.documentId}::uuid OR d.sha256 = ${doc.sha256}
+       ORDER BY d.id, p.page_number`)
+  );
+  const text = pages.map((r) => String(r.text ?? '')).join('\n');
+  if (text.trim() === '') return 'no page text stored, so its own CIN cannot be ruled out';
+  return printsCinRegistration(text, doc.ipo.cin) ? "the document also prints this IPO's own CIN" : null;
 }
 
 /** Repair one foreign document. `apply: false` reads the same rows and writes nothing. */

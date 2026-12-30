@@ -430,6 +430,7 @@ const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
 const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
+const FOREIGN_DOCUMENT_CADENCE_KEY = 'due-step-foreign-documents';
 const WITHDRAWAL_CADENCE_KEY = 'due-step-withdrawal-read';
 
 /**
@@ -1587,6 +1588,24 @@ async function runDueStepCycle(
   });
 
   logger.info(cgPages.summary(), 'chittorgarh pages this cycle');
+
+  // W11-01 (requirement 11.3): once a day, another company's document is cleared. Last, so no writer of this wake runs beside it.
+  if (await isCatchUpCadenceDue(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const foreignOk = await runCycleStep('repair:FOREIGN_DOCUMENTS', async () => {
+      // Loaded here: the repair reads the schema when it is imported, which the CLI's other sources never need.
+      const [{ runForeignDocumentJob }, { CacheInvalidator }] = await Promise.all([
+        import('./scheduler/jobs/foreign-document-job.js'),
+        import('./scheduler/cache-invalidator.js'),
+      ]);
+      const summary = await runForeignDocumentJob({
+        db: db as unknown as Parameters<typeof runForeignDocumentJob>[0]['db'], apply: FEATURE_FLAGS.ENABLE_FOREIGN_DOCUMENT_CLEAR, now, logger,
+        notify: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'foreign-document-cleared', dedupeKey }),
+        invalidate: (slugs) => new CacheInvalidator(redis).invalidateAfterScrape('ALL', slugs),
+      });
+      return summary.failed.length > 0 ? { success: false, errors: summary.failed } : { success: true };
+    });
+    if (foreignOk) await markCatchUpCadenceRan(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
 
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the
