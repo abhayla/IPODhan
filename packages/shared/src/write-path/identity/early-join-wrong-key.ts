@@ -17,10 +17,11 @@ export function keyPageIsDoubtful(
   record: Omit<EarlyRow, 'id'> & { offeringType?: string | null },
   page: KeyPage,
   key: 'isin' | 'symbol',
-  rules: IdentityRules
+  rules: IdentityRules,
+  openedOn: string | null | undefined = record.openDate
 ): boolean {
   if (record.offeringType && page.offeringType && record.offeringType !== page.offeringType) return true;
-  const gap = daysBetweenIso(record.openDate, page.openDate ?? page.closeDate ?? page.listingDate);
+  const gap = daysBetweenIso(openedOn, page.openDate ?? page.closeDate ?? page.listingDate);
   if (gap !== null && Math.abs(gap) > rules['early.window_days']) return true;
   if (key !== 'symbol') return false;
   const { relation, verdict } = judgeEarlyPage(record, page, rules);

@@ -581,16 +581,25 @@ async function holdForEarlyPages(
   );
 }
 
-const earlyRecord = (identity: IpoIdentity) => ({
-  name: identity.companyName,
-  segment: identity.segment ?? null,
-  openDate: toCalendarDateString(identity.openDate ?? null),
-  closeDate: toCalendarDateString(identity.closeDate ?? null),
-  priceMin: Number(identity.priceRangeMin) || null,
-  priceMax: Number(identity.priceRangeMax) || null,
-});
+/**
+ * A new issue bids for at least three working days, so a record whose window is one day states no window: the
+ * write paths refuse those dates, and the early-page rule must not judge a company by them.
+ */
+const earlyRecord = (identity: IpoIdentity) => {
+  const open = toCalendarDateString(identity.openDate ?? null);
+  const close = toCalendarDateString(identity.closeDate ?? null);
+  const oneDay = open !== null && open === close;
+  return {
+    name: identity.companyName,
+    segment: identity.segment ?? null,
+    openDate: oneDay ? null : open,
+    closeDate: oneDay ? null : close,
+    priceMin: Number(identity.priceRangeMin) || null,
+    priceMax: Number(identity.priceRangeMax) || null,
+  };
+};
 
-/** The identifier is not used: it points to a finished page that rule 1.18 says is another company's. */
+/** The symbol is not used: rule 1.18 would not join its page to this record. */
 interface KeyRefused { refusedPageId: string }
 
 /**
@@ -607,7 +616,7 @@ async function ownPageOverKey(
   keyPage: IPO,
   key: 'isin' | 'symbol'
 ): Promise<OrderResolution | KeyRefused | null> {
-  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold' | 'recordSymbolJoinRefused'>> & IPORepository;
   if (!earlyPageJoinOn(identity) || typeof repo.loadEarlyJoinInput !== 'function') return null;
   // Only a new listing has an early page (the rows are IPO pages).
   if (identity.offeringType && identity.offeringType !== 'IPO' && identity.offeringType !== 'FPO') return null;
@@ -620,10 +629,11 @@ async function ownPageOverKey(
   const record = earlyRecord(identity);
   const typed = { ...record, offeringType: identity.offeringType };
   // A window of 0 doubts at least as much as the stored one: a page it trusts needs no lookup.
-  if (!keyPageIsDoubtful(typed, page, key, { ...DEFAULT_IDENTITY_RULES, 'early.window_days': 0 })) return null;
+  const openedOn = toCalendarDateString(identity.openDate ?? null);
+  if (!keyPageIsDoubtful(typed, page, key, { ...DEFAULT_IDENTITY_RULES, 'early.window_days': 0 }, openedOn)) return null;
   const exchange = earlyJoinExchange(identity);
   const { rows, rules } = await loadEarlyPages(repo as Pick<IPORepository, 'loadEarlyJoinInput'>, exchange ?? 'NSE');
-  if (!keyPageIsDoubtful(typed, page, key, rules)) return null;
+  if (!keyPageIsDoubtful(typed, page, key, rules, openedOn)) return null;
 
   // Every page counts as joinable here: the question is which page is the record's own, keyed yet or not.
   const isin = normalizeSourceKeyValue(identity.isin);
@@ -653,8 +663,13 @@ async function ownPageOverKey(
     } as EarlyPage;
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', [held], verdict === 'HELD' ? 'SETTLED_PAGE' : 'DATA_MISSING');
   }
-  logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug },
-    '[1.18] symbol points to a page of another company - not used');
+  const reason = `symbol ${identity.symbol} not used: rule 1.18 does not join "${identity.companyName}" (board ${record.segment ?? 'not stated'}, opens ${record.openDate ?? 'not stated'}) to ${keyPage.slug} (board ${page.segment ?? 'not stated'}, opens ${page.openDate ?? 'not stated'}); check for a second page`;
+  logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug }, `[1.18] ${reason}`);
+  await repo.recordSymbolJoinRefused?.(
+    { id: keyPage.id, slug: keyPage.slug },
+    { companyName: identity.companyName, slug: identity.slug, symbol: identity.symbol ?? null },
+    reason
+  );
   return { refusedPageId: keyPage.id };
 }
 

@@ -8,6 +8,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { sendOwnerAlert } from '../../../src/services/owner-notify.js';
 import {
+  DIGEST_MAX_CHARS,
   sendAdminInstant,
   runAdminDigest,
   buildAdminDigest,
@@ -774,5 +775,71 @@ describe('#1312 item 1: the digest boundary between the app clock and the DB clo
     expect([...(await s.get())].sort()).toEqual(['a', 'b']);
     kv.set('admin-digest-sent-audit-ids:staging', '{"a":1}');
     await expect(s.get()).rejects.toThrow(/not a JSON array/);
+  });
+});
+
+describe('a line the digest had no room for is not counted as sent', () => {
+  const DAY1 = new Date('2026-09-29T03:30:00.000Z');
+  // 26 live IPOs with something open every day, and a refused join on a listed page, which sorts last.
+  const counts: QueueCountRow[] = Array.from({ length: 26 }, (_, i) => ({
+    ipoId: `open-${i}`, slug: `open-ipo-${String(i).padStart(2, '0')}-ltd`, companyName: `Open Company ${i} Limited`,
+    status: 'UPCOMING', nearest: '2026-10-05', disagreements: 1, missing: 0,
+  }));
+  const refusal = (auditId: string, record: string): RecordedAdminEvent => ({
+    at: '2026-09-29T02:00:00.000Z', type: 'symbol-join-refused', ipoId: 'listed-1', slug: 'listed-holder-ltd',
+    status: 'LISTED', field: 'ipos.symbol', detail: 'x -> y', companyName: 'Listed Holder Ltd', record, auditId,
+  });
+  async function twoDays(audit: RecordedAdminEvent[]) {
+    let lastSent: Date | null = null;
+    let sentIds: string[] = [];
+    let carried: RecordedAdminEvent[] = [];
+    const claimed = new Set<string>();
+    const bodies: string[] = [];
+    const marked: string[][] = [];
+    for (const day of [0, 1, 2]) {
+      await runAdminDigest({
+        now: new Date(DAY1.getTime() + day * 86_400_000),
+        env: 'staging',
+        isClaimed: async (k) => claimed.has(k),
+        claim: async (k) => void claimed.add(k),
+        send: async (_s, _t, o) => {
+          bodies.push(o.body ?? '');
+          return { sent: true };
+        },
+        loadQueueCounts: async () => counts,
+        loadEvents: async () => [],
+        loadAuditEvents: async (since) => audit.filter((e) => Date.parse(e.at) >= since.getTime()),
+        lastSentAt: async () => lastSent,
+        markSent: async (at) => void (lastSent = at),
+        sentAuditIds: async () => new Set(sentIds),
+        markSentAuditIds: async (ids) => {
+          sentIds = ids;
+          marked.push(ids);
+        },
+        loadCarried: async () => carried,
+        saveCarried: async (e) => void (carried = e),
+      });
+    }
+    return { bodies, marked };
+  }
+
+  it('comes in the next message, naming the refused record, once', async () => {
+    const { bodies, marked } = await twoDays([refusal('a1', 'First Record Limited'), refusal('a2', 'Second Record Limited')]);
+    expect(bodies[0]).not.toContain('Listed Holder Ltd');
+    expect(bodies[0]).toContain('2 more IPO(s) not shown, 2 event line(s) of theirs come in the next message');
+    expect(marked[0]).toEqual([]);
+    expect(bodies[1]).toContain('First Record Limited');
+    expect(bodies[1]).toContain('Second Record Limited');
+    expect(bodies[2]).not.toContain('Record Limited');
+    for (const b of bodies) expect(b.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
+  });
+
+  it('more left-out lines than one message holds are counted and all arrive', async () => {
+    const audit = Array.from({ length: 30 }, (_, i) => refusal(`a${i}`, `Refused Record ${i} Limited`));
+    const { bodies } = await twoDays(audit);
+    expect(bodies[1]).toMatch(/and \d+ more left-out line\(s\), in the next message/);
+    const arrived = audit.filter((e) => bodies.some((b) => b.includes(e.record!)));
+    expect(arrived).toHaveLength(30);
+    for (const b of bodies) expect(b.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
   });
 });

@@ -24,6 +24,7 @@ const page = (id: string, companyName: string, over: Partial<Page> = {}): Page =
 /** The finders behave as the repository does: exact name, key column, and the 180-day window of the early pages. */
 function repository(pages: Page[], nameFinders = true) {
   const held: unknown[] = [];
+  const refused: unknown[][] = [];
   const withSlug = (p: Page) => ({ ...p, slug: `${generateIPOSlug(p.companyName)}-${p.id}`, cin: null });
   const rows = pages.map(withSlug);
   const byName = (name: string, keyBoundId?: string | null) => {
@@ -51,8 +52,9 @@ function repository(pages: Page[], nameFinders = true) {
     recordEarlyJoinHold: async (...a: unknown[]) => { held.push(a); },
     recordAliasIdentityHold: async (...a: unknown[]) => { held.push(a); },
     closeEarlyJoinHolds: async () => {},
+    recordSymbolJoinRefused: async (...a: unknown[]) => { refused.push(a); },
   };
-  return { repo: repo as unknown as Parameters<typeof resolveIpoRow>[0], held };
+  return { repo: repo as unknown as Parameters<typeof resolveIpoRow>[0], held, refused };
 }
 
 const arrive = (repo: Parameters<typeof resolveIpoRow>[0], companyName: string, over: Partial<IpoIdentity> = {}) =>
@@ -97,6 +99,11 @@ describe('with the join switch on', () => {
       const { repo, held } = repository([old, page('a', NAME), page('b', NAME)]);
       expect(await arrive(repo, NAME, { isin: ISIN })).toBe('held');
       expect(held).toHaveLength(1);
+    });
+
+    it('leaves a one-day-window record on its own page too', async () => {
+      const oneDay = { isin: ISIN, closeDate: current.openDate };
+      expect(await arrive(repository([old, page('own', NAME, { nseKey: true })]).repo, NAME, oneDay)).toBe('own');
     });
 
     it('still joins that page when the record has no page of its own', async () => {
@@ -197,6 +204,33 @@ describe('with the join switch on', () => {
     it('still joins the page of the same company that carries the symbol', async () => {
       const keyed = page('keyed', NAME, { status: 'LISTED', symbol: 'KWAL', nseKey: true });
       expect(await arrive(repository([keyed]).repo, NAME, { symbol: 'KWAL' })).toBe('keyed');
+    });
+  });
+
+  // Requirement 1.18: "The board must match where the exchange states it."
+  describe("a symbol on the same company's page, by board", () => {
+    const stored = () => page('old', NAME, { segment: 'MAINBOARD', symbol: 'KWALITY', nseKey: true });
+    const send = (over: Partial<IpoIdentity>) => {
+      const world = repository([stored()]);
+      return arrive(world.repo, NAME, { symbol: 'KWALITY', ...over }).then((got) => ({ got, ...world }));
+    };
+
+    it.each([['the same board', 'MAINBOARD'], ['no board', null]] as const)('joins when the exchange states %s', async (_l, segment) => {
+      const { got, refused } = await send({ segment });
+      expect(got).toBe('old');
+      expect(refused).toHaveLength(0);
+    });
+
+    it('does not join when the exchange states another board, and records the refusal for the page', async () => {
+      const { got, refused } = await send({ segment: 'SME' });
+      expect(got).toBe('create');
+      expect(refused).toMatchObject([[{ id: 'old' }, { companyName: NAME }, expect.stringContaining('SME')]]);
+    });
+
+    it('records nothing when the record stays on its own page', async () => {
+      const world = repository([page('old', 'Old Holdings Limited', { symbol: 'KWALITY', nseKey: true }), page('own', NAME)]);
+      expect(await arrive(world.repo, NAME, { symbol: 'KWALITY' })).toBe('own');
+      expect(world.refused).toHaveLength(0);
     });
   });
 

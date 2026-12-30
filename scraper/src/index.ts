@@ -54,6 +54,7 @@ import {
   newConflictMarkKey,
   digestLastSentKey,
   redisSentAuditIds,
+  redisCarriedEvents,
   redisConflictPairs,
 } from './services/admin-alerts.js';
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
@@ -2860,7 +2861,10 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
   await sweepFailedJobs();
+  const carried = redisCarriedEvents(redis as unknown as Parameters<typeof redisCarriedEvents>[0], env);
   const r = await runAdminDigest({
+    loadCarried: carried.get,
+    saveCarried: carried.set,
     loadJobFailureLines: jobFailureDigestLines,
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,

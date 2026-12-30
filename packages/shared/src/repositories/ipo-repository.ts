@@ -104,6 +104,8 @@ import { foldCompanySpelling } from '../utils/company-identity-fold';
 import { registrarIdForNameChange } from '../utils/registrar-matcher';
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
 export const IDENTITY_HELD_ACTION = 'IDENTITY_HELD_FOR_REVIEW';
+/** audit_logs.action_type of a symbol join refused by requirement 1.18; read by the daily admin digest. */
+export const SYMBOL_JOIN_REFUSED_ACTION = 'Symbol Join Refused';
 /** §9.2 item 15 (OD-111): the audit action that marks a row an admin created by hand. */
 export const IPO_CREATED_BY_ADMIN_ACTION = 'IPO_CREATED_BY_ADMIN';
 
@@ -1114,6 +1116,42 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     origin?: 'admin-create'
   ): Promise<void> {
     await this.recordIdentityHold(incoming, strictIdentityCompanyName(incoming.companyName) ?? '', candidates, { rule: 'OD-255 / OD-256', reason, origin });
+  }
+
+  /**
+   * Requirement 1.18: a symbol that was not used may end in a second page of one company, and it is no hold, so
+   * only this row reaches the owner (admin digest). One per page, record and day; a failure never stops the save.
+   */
+  async recordSymbolJoinRefused(
+    page: { id: string; slug: string },
+    incoming: { companyName: string; slug: string; symbol: string | null },
+    reason: string
+  ): Promise<void> {
+    try {
+      const existing = await this.db
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(sql`${auditLogs.actionType} = ${SYMBOL_JOIN_REFUSED_ACTION} AND ${auditLogs.newValue} = ${incoming.slug} AND ${auditLogs.ipoId} = ${page.id} AND ${auditLogs.timestamp} > now() - interval '1 day'`)
+        .limit(1);
+      if (existing.length > 0) return;
+      await this.db.insert(auditLogs).values({
+        adminUser: 'SYSTEM',
+        actionType: SYMBOL_JOIN_REFUSED_ACTION,
+        ipoId: page.id,
+        tableName: 'ipos',
+        fieldName: 'symbol',
+        oldValue: page.slug,
+        newValue: incoming.slug,
+        details: { rule: 'requirement 1.18', reason, incoming },
+        success: false,
+        errorMessage: reason,
+      });
+    } catch (error) {
+      logger.error(
+        { incoming, pageSlug: page.slug, error: error instanceof Error ? error.message : String(error) },
+        '[1.18] could not record the refused symbol join - the admin digest will not list it'
+      );
+    }
   }
 
   /** A record that now joins its page is no longer waiting for a decision. */
