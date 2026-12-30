@@ -2374,6 +2374,7 @@ export async function triggerListingPerformanceUpdate(): Promise<StepResult> {
   try {
     const result = await updateListingPerformance();
     logger.info({ result }, 'Listing performance update triggered from one-shot cycle');
+    if (result.sourceReadFailure) return { status: 'failed', reason: result.sourceReadFailure };
     return { status: 'ok' };
   } catch (error) {
     logger.error(
