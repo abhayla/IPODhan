@@ -56,12 +56,15 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       expect(await nameRows(ipo)).toEqual(['SOURCE_CHANGED_OWN_VALUE']);
     });
 
-    it(`${s}: another company's record under the saved exchange number leaves a record for the admin`, async () => {
+    it(`${s}: another company's record under the saved exchange number is held whole, with one flag however often it comes`, async () => {
       const ipo = await H.seedIpo(env, t);
       await feed(s, ipo);
-      await feed(s, other(ipo));
+      const flagged = await holds();
+      const theirRecord = other(ipo);
+      for (let cycle = 0; cycle < 2; cycle++) await feed(s, theirRecord);
       expect((await page(ipo)).companyName).toBe(ipo.name);
-      expect(await nameRows(ipo)).toEqual(['SOURCE_CHANGED_OWN_VALUE']);
+      expect(await nameRows(ipo)).toEqual([]);
+      expect(await holds()).toBe(flagged + 1);
     });
 
     it(`${s}: a different spelling of a name with no tracked source leaves a record for the admin`, async () => {
@@ -76,6 +79,73 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       await feed(s, { ...ipo, name: ipo.name.replace(/ Industries Limited$/, ' Limited') });
       expect((await page(ipo)).companyName).toBe(ipo.name);
       expect((await page(ipo)).priceRangeMax).not.toBeNull();
+    });
+
+    // Saved key (row E-saved-key-other-company): the IPO's own record has been saved, so its exchange keys are known.
+    // `sameNumbers` sends the other company's record under those very numbers.
+    const intruder = (ipo: H.Ipo, sameNumbers: boolean) => ({ ...other(ipo), n: sameNumbers ? ipo.n : ipo.n + 700 });
+    const values = async (ipo: H.Ipo) => {
+      const p = await page(ipo);
+      return [p.companyName, p.priceRangeMin, p.priceRangeMax, p.lotSize, p.openDate, p.closeDate];
+    };
+    const theirs = () => ({ open: H.day(-2), close: H.day(5) });
+    const flagsFor = async (ipo: H.Ipo) => (await env.db.select().from(env.schema.auditLogs))
+      .filter((a) => a.actionType === 'IDENTITY_HELD_FOR_REVIEW' && a.ipoId === ipo.id).length;
+
+    for (const sameNumbers of [true, false]) {
+      const keys = sameNumbers ? 'same exchange numbers' : 'its own exchange numbers';
+
+      it(`${s}: saved key, no band yet: another company's record (${keys}) fills nothing and is flagged`, async () => {
+        const ipo = await H.seedIpo(env, t);
+        await feed(s, ipo);
+        await env.db.update(env.schema.ipos).set({ priceRangeMin: null, priceRangeMax: null, lotSize: null })
+          .where(eq(env.schema.ipos.id, ipo.id));
+        const before = await values(ipo);
+        await feed(s, intruder(ipo, sameNumbers), { floor: 200, cap: 210, lot: t === 'MB' ? 70 : 800, ...theirs() });
+        expect(await values(ipo)).toEqual(before);
+        expect(await flagsFor(ipo)).toBe(1);
+      });
+
+      it(`${s}: saved key, matching band: another company's record (${keys}) moves no date and is flagged`, async () => {
+        const ipo = await H.seedIpo(env, t, 'OPEN', STORED);
+        await feed(s, ipo);
+        const before = await values(ipo);
+        await feed(s, intruder(ipo, sameNumbers), { lot: t === 'MB' ? 120 : 1600, ...theirs() });
+        expect(await values(ipo)).toEqual(before);
+        expect(await flagsFor(ipo)).toBe(1);
+      });
+    }
+
+    for (const [label, rename] of [['Ltd for Limited', (n: string) => n.replace(/Limited$/, 'Ltd')],
+      ['a shortened name', (n: string) => n.replace(/ Industries Limited$/, ' Limited')]] as const) {
+      it(`${s}: saved key, ${label}: the record is still accepted`, async () => {
+        const ipo = await H.seedIpo(env, t);
+        await feed(s, ipo);
+        const { close } = H.window('OPEN');
+        await feed(s, { ...ipo, name: rename(ipo.name) }, { close: H.day(4) });
+        expect((await page(ipo)).closeDate).not.toBe(close);
+        expect(await flagsFor(ipo)).toBe(0);
+      });
+    }
+
+    it(`${s}: saved key, a page name the admin wrote: the unchanged offer is accepted, a different one is held`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      const adminName = H.inventName().name;
+      await env.db.update(env.schema.ipos).set({ companyName: adminName }).where(eq(env.schema.ipos.id, ipo.id));
+      await env.db.insert(env.schema.fieldSources)
+        .values({ ipoId: ipo.id, tableName: 'ipos', fieldName: 'companyName', source: 'ADMIN', confidence: 100 } as never)
+        .onConflictDoUpdate({
+          target: [env.schema.fieldSources.ipoId, env.schema.fieldSources.tableName, env.schema.fieldSources.rowKey, env.schema.fieldSources.fieldName],
+          set: { source: 'ADMIN' } as never,
+        });
+      await feed(s, ipo, { close: H.day(4) });
+      expect(await flagsFor(ipo)).toBe(0);
+      expect((await page(ipo)).companyName).toBe(adminName);
+      const before = await values(ipo);
+      await feed(s, intruder(ipo, true), { floor: 100, cap: 105, ...theirs() });
+      expect(await values(ipo)).toEqual(before);
+      expect(await flagsFor(ipo)).toBe(1);
     });
 
     it(`${s}: Ltd for Limited is the same company and is accepted`, async () => {

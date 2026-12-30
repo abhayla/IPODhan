@@ -42,6 +42,8 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
+import { and, eq } from 'drizzle-orm';
+import { fieldSources } from '../db/schema';
 import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
@@ -681,7 +683,8 @@ async function ownPageOverKey(
 /** An alias-only match the rule refused to bind: the record is held for review (OD-68). */
 interface AliasHold { candidate: IPO; reason: string }
 
-async function holdAliasOnlyMatch(ipoRepository: IPORepository, identity: IpoIdentity, hold: AliasHold): Promise<never> {
+/** The hold's row for the admin list (one per incoming name and page per day). */
+async function recordHoldFlag(ipoRepository: IPORepository, identity: IpoIdentity, hold: AliasHold) {
   const c = hold.candidate;
   const incoming = {
     companyName: identity.companyName,
@@ -703,6 +706,12 @@ async function holdAliasOnlyMatch(ipoRepository: IPORepository, identity: IpoIde
     'identity_held_for_review: identifier match not corroborated - NOT bound, NOT created (OD-68)');
   const recorder = (ipoRepository as { recordAliasIdentityHold?: (...a: unknown[]) => Promise<void> }).recordAliasIdentityHold;
   if (typeof recorder === 'function') await recorder.call(ipoRepository, incoming, candidates, hold.reason, identity.holdOrigin);
+  return { incoming, candidates };
+}
+
+async function holdAliasOnlyMatch(ipoRepository: IPORepository, identity: IpoIdentity, hold: AliasHold): Promise<never> {
+  const c = hold.candidate;
+  const { incoming, candidates } = await recordHoldFlag(ipoRepository, identity, hold);
   throw new IdentityHeldForReviewError(
     `resolveIpoRow: "${identity.companyName}" held for review (OD-68) - ${hold.reason}; candidate ${c.slug}; nothing written`,
     incoming,
@@ -914,6 +923,8 @@ async function resolveIpoRowVisibleOrHidden(
     case 'bound': {
       const row = await ipoRepository.findByIdUncached(byKey.ipoId);
       if (row) {
+        const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
+        await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
         if (byKey.revisionProven) noteExchangeRevisionProof(row.id);
@@ -945,7 +956,8 @@ async function resolveIpoRowVisibleOrHidden(
         byKey.keyIds
       );
     case 'held':
-      throw heldError(rawIdentity, { id: byKey.ipoId }, byKey.reason);
+      throw await heldAndFlagged(ipoRepository, rawIdentity,
+        (await ipoRepository.findByIdUncached(byKey.ipoId)) as IPO | null, byKey.ipoId, byKey.reason);
     case 'duplicate':
       throw new SourceKeyDuplicateError(
         `resolveIpoRow: "${rawIdentity.companyName}" source keys hit ${byKey.ipoIds.length} different rows (${byKey.ipoIds.join(', ')}) - duplicate reported, nothing written (OD-85)`,
@@ -959,6 +971,7 @@ async function resolveIpoRowVisibleOrHidden(
   const bound = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
   const row = bound.row;
   if (row) {
+    const held = (reason: string) => heldAndFlagged(ipoRepository, rawIdentity, row as IPO, row.id, reason);
     // A key this record carries is DISPUTED on the row the fallback picked: that row was already
     // proved wrong for this key (CIN/ISIN contradiction). Refuse it until an admin resolves it.
     const disputed = await findDisputedKeysOnRow(db, row.id, keys);
@@ -966,7 +979,7 @@ async function resolveIpoRowVisibleOrHidden(
       const reason = `key_disputed_rebind_refused: ${disputed.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ')} is DISPUTED on this row`;
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug, disputed: disputed.map((k) => k.id) },
         '[OD-85] key_disputed_rebind_refused: the fallback order picked a row this record key is DISPUTED on - held');
-      throw heldError(rawIdentity, row, reason);
+      throw await held(reason);
     }
     // OD-69 / the key re-check: a KNOWN ISIN that differs is another company, whichever tier bound it.
     const inIsin = normalizeSourceKeyValue(rawIdentity.isin);
@@ -975,12 +988,12 @@ async function resolveIpoRowVisibleOrHidden(
       const reason = `ISIN differs (${inIsin} vs ${rowIsin})`;
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug, reason },
         '[OD-69] isin_contradiction on a fallback bind - held');
-      throw heldError(rawIdentity, row, reason);
+      throw await held(reason);
     }
     const plan = await planSourceKeyWrite(db, row.id, keys);
     if (!plan.ok) {
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, reason: plan.reason }, '[OD-85] key_contradiction on a fallback bind - held');
-      throw heldError(rawIdentity, row, plan.reason ?? 'key_contradiction on a fallback bind');
+      throw await held(plan.reason ?? 'key_contradiction on a fallback bind');
     }
     await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
   }
@@ -1010,28 +1023,65 @@ interface OrderResolution {
   joinedSlug?: string;
 }
 
+const fromExchange = (identity: IpoIdentity): boolean =>
+  (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
+
+/** True when an admin wrote the page's name, so the exchange may rightly go on using a different one. */
+async function nameWrittenByAdmin(ipoRepository: IPORepository, ipoId: string): Promise<boolean> {
+  const db = sourceKeyDb(ipoRepository);
+  if (!db) return false;
+  const [hit] = await db.select({ source: fieldSources.source }).from(fieldSources)
+    .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'ipos'),
+      eq(fieldSources.fieldName, 'companyName'), eq(fieldSources.source, 'ADMIN')))
+    .limit(1);
+  return !!hit;
+}
+
 /**
- * Requirement 3.2: a symbol that points to another company is held. An exchange record bound by its symbol alone,
- * whose name is a different company's and whose CIN does not prove the same one, writes nothing: not the
- * name, not the band, and its keys are not saved. A shortened or one-letter-off name is left to the write doors.
+ * Requirement 3.2: a code that points to another company is held. An exchange record whose name is a different
+ * company's and whose CIN does not prove the same one writes nothing (not the name, band, lot or dates), its
+ * keys are not saved, and one flag goes to the admin list. A shortened or one-letter-off name is left to the
+ * write doors. Under a name an admin wrote, the same open date and price band still identify the offer.
  */
-async function holdSymbolBindOfAnotherCompany(
+async function holdRecordOfAnotherCompany(
   ipoRepository: IPORepository,
   rawIdentity: IpoIdentity,
-  bound: OrderResolution
+  row: IPO,
+  boundBy: string
 ): Promise<void> {
-  const { row, tier } = bound;
-  if (!row || tier !== 'symbol') return;
-  if (!(rawIdentity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE')) return;
+  if (!fromExchange(rawIdentity)) return;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
   if (!identity.companyName || !stored || companyNameRelation(stored, identity.companyName) !== 'DIFFERENT') return;
   if (strictIdentityCompanyName(stored) === strictIdentityCompanyName(identity.companyName)) return;
   if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
+  if (adminRemovedMatchCorroborated(identity, row as never) && await nameWrittenByAdmin(ipoRepository, row.id)) return;
   await holdAliasOnlyMatch(ipoRepository, identity, {
-    candidate: row as IPO,
-    reason: `symbol ${identity.symbol} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
+    candidate: row,
+    reason: `${boundBy} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
   });
+}
+
+/** A first record bound by its symbol alone (a saved key binds earlier, and is judged there). */
+async function holdSymbolBindOfAnotherCompany(
+  ipoRepository: IPORepository,
+  identity: IpoIdentity,
+  bound: OrderResolution
+): Promise<void> {
+  if (!bound.row || bound.tier !== 'symbol') return;
+  await holdRecordOfAnotherCompany(ipoRepository, identity, bound.row as IPO, `symbol ${identity.symbol}`);
+}
+
+/** The OD-85 hold, with a flag for the admin list when an exchange sent the record. */
+async function heldAndFlagged(
+  ipoRepository: IPORepository,
+  identity: IpoIdentity,
+  candidate: IPO | null,
+  ipoId: string,
+  reason: string
+): Promise<IdentityHeldForReviewError> {
+  if (candidate && fromExchange(identity)) await recordHoldFlag(ipoRepository, stripIncomingDecoration(identity), { candidate, reason });
+  return heldError(identity, { id: ipoId, slug: candidate?.slug }, reason);
 }
 
 /**
