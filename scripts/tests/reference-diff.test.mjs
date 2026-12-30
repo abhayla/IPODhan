@@ -2,8 +2,10 @@
 // Chittorgarh report 82 endpoint on 2026-12-12 (fixtures/chittorgarh-report82-2026-12-12.json).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { statedIsoDate, parseReport82Row, nameKey, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, parseKpiPage, kpiStaleRows, failureItems, diffAgainstBaseline, fieldCountDelta, coverageShrank, worseThan, guardExitCode, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, siteValueSuffixes } from '../lib/reference-diff.mjs';
 
@@ -553,6 +555,13 @@ test('a KPI check that judged nothing fails', () => {
   assert.equal(kpiCoverageShortfall({ total: 0, judged: 0 }), null);
 });
 
+test('D223: a handful of current pages is not judged by share, but a total wipe-out still fails', () => {
+  assert.equal(kpiCoverageShortfall({ total: 6, judged: 4 }), null);
+  assert.equal(kpiCoverageShortfall({ total: 2, judged: 0 }), null);
+  assert.match(kpiCoverageShortfall({ total: 6, judged: 0 }), /judged 0 of 6/);
+  assert.match(kpiCoverageShortfall({ total: 20, judged: 15 }), /judged 15 of 20/);
+});
+
 test('the listing date is the shown one, not the hidden ~ListingDate (F-253, Hannah Joseph)', () => {
   const rows = JSON.parse(readFileSync(new URL('../../scraper/tests/fixtures/chittorgarh-report82-listing-date-rows.json', import.meta.url), 'utf8'));
   const hannah = parseReport82Row(rows.find((r) => r['~URLRewrite_Folder_Name'] === 'hannah-joseph-ipo'));
@@ -572,4 +581,91 @@ test('a differing or invariant item carries the value the site shows, so a moved
   assert.equal(suffix.get('invariant lot_economics_window | a-ltd'), ' [site: "lot 100 x cap 340"]');
   assert.equal(suffix.get('lot blank | a-ipo'), undefined);
   assert.equal(suffix.get('invariant duplicate_reference_page | page 7'), undefined);
+});
+
+// D223: only open, upcoming and closed-within-7-days IPOs are compared. These run the real script.
+const WIN_NOW = '2027-01-15T06:00:00Z';
+const winRef = (slug, open, close, size = '100.00') => ({
+  Company: `<a href="/ipo/${slug}/1/">${slug}</a>`, '~IPO': slug, '~URLRewrite_Folder_Name': slug,
+  'Opening Date': open, '~Issue_Open_Date': `${open}T00:00:00`, 'Closing Date': close, '~IssueCloseDate': `${close}T00:00:00`,
+  'Total Issue Amount (Incl.Firm reservations) (Rs.cr.)': size,
+});
+const winSite = (slug, status, openDate, closeDate, issueSize = 1000000000) => ({ slug, companyName: slug, status, openDate, closeDate, listingDate: null, issueSize, verifierUrl: null });
+const WIN_IPOS = [
+  ['closed-eight-days', 'CLOSED', '2027-01-05', '2027-01-07'],
+  ['closed-seven-days', 'CLOSED', '2027-01-06', '2027-01-08'],
+  ['open-now', 'OPEN', '2027-01-14', '2027-01-18'],
+  ['opens-later', 'UPCOMING', '2027-01-25', '2027-01-27'],
+];
+const winWorld = (change = (r) => r) => ({
+  now: WIN_NOW,
+  report82: WIN_IPOS.map(([s, , o, c]) => winRef(s, o, c)),
+  site: WIN_IPOS.map(([s, st, o, c]) => change(winSite(s, st, o, c))),
+});
+
+function runScript(w, extra = []) {
+  const dir = mkdtempSync(join(tmpdir(), 'refdiff-'));
+  const file = join(dir, 'world.json');
+  writeFileSync(file, JSON.stringify(w));
+  const out = join(dir, 'out.json');
+  const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(here, 'fixtures', 'reference-diff-fake-fetch.mjs')).href, join(here, '..', 'audit-reference-diff.mjs'), '--base', 'https://slot.test', '--json', out, ...extra], { env: { ...process.env, FAKE_REFERENCE: file }, encoding: 'utf8' });
+  const report = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null;
+  return { code: run.status, report, log: `${run.stdout}${run.stderr}`, out, dir };
+}
+
+test('D223: closed 8 days ago is left out; closed 7 days ago, open and upcoming are in', () => {
+  const { code, report, log } = runScript(winWorld());
+  assert.equal(code, 0, log);
+  assert.deepEqual(report.results.map((r) => r.name).sort(), ['closed-seven-days', 'open-now', 'opens-later']);
+  assert.equal(report.window.since, '2027-01-08');
+});
+
+test('D223: a whole-site invariant of an old IPO is not judged, the same one on a current IPO is', () => {
+  const w = winWorld();
+  w.site.push({ ...winSite('old-twin', 'LISTED', '2026-03-01', '2026-03-03'), listingDate: null });
+  w.site.push({ ...winSite('new-twin', 'CLOSED', '2027-01-09', '2027-01-12'), listingDate: '2027-01-10' });
+  const checks = runScript(w).report.invariants.map((v) => `${v.check} ${v.slug}`);
+  assert.equal(checks.some((c) => c.includes('old-twin')), false, checks.join(', '));
+  assert.ok(checks.includes('listing_not_after_close new-twin'), checks.join(', '));
+});
+
+test('D223: a planted wrong value on a current IPO turns the run red', () => {
+  const clean = runScript(winWorld());
+  const wrong = runScript(winWorld((r) => (r.slug === 'open-now' ? { ...r, issueSize: 5550000000 } : r)), ['--baseline', clean.out]);
+  assert.equal(wrong.code, 1, wrong.log);
+  assert.match(wrong.log, /NEW {2}issueSizeCr differ \| open-now/);
+});
+
+test('D223: no current IPO in the list fails, it never passes', () => {
+  const w = winWorld();
+  w.report82 = [winRef('long-ago', '2026-06-01', '2026-06-03')];
+  const { code, log } = runScript(w);
+  assert.equal(code, 2, log);
+  assert.match(log, /no open, upcoming or recently closed IPO/);
+});
+
+test('D223: IPOs leaving the window do not count as a run that compared less', () => {
+  const before = runScript(winWorld());
+  const later = { ...winWorld(), now: '2027-01-20T06:00:00Z' };
+  const after = runScript(later, ['--baseline', before.out]);
+  assert.equal(after.code, 0, after.log);
+  assert.equal(after.report.results.some((r) => r.name === 'closed-seven-days'), false);
+});
+
+test('D223: a current IPO of the accepted run that vanished from the reference is a coverage failure', () => {
+  const before = runScript(winWorld());
+  const w = winWorld();
+  w.report82 = w.report82.filter((r) => r['~IPO'] !== 'open-now');
+  const after = runScript(w, ['--baseline', before.out]);
+  assert.equal(after.code, 2, after.log);
+  assert.match(after.log, /COVERAGE FAIL.*open-now/);
+});
+
+test('D223: the first windowed run reads an old 400-day baseline without a coverage failure', () => {
+  const now = runScript(winWorld());
+  const old = { ...now.report, window: undefined, coverage: { referenceRows: 410, siteRows: 4 } };
+  const oldFile = join(now.dir, 'old.json');
+  writeFileSync(oldFile, JSON.stringify(old));
+  const run = runScript(winWorld(), ['--baseline', oldFile]);
+  assert.equal(run.code, 0, run.log);
 });

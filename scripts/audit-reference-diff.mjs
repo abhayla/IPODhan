@@ -3,7 +3,8 @@
 // blank, never a bare count (signal-ownership R1).
 //
 //   node scripts/audit-reference-diff.mjs --base https://staging.ipodhan.com
-//   node scripts/audit-reference-diff.mjs --base https://ipodhan.com --since-days 90 --json out.json
+//   node scripts/audit-reference-diff.mjs --base https://ipodhan.com --json out.json
+// Only open, upcoming and closed-within-7-days IPOs are compared (D223, CLOSED_WITHIN_DAYS in lib/reference-diff.mjs).
 //   --gate   exit 1 when an IPO is missing, a value differs, a value the reference states is
 //            blank on the site, a detail read failed, or a whole-site invariant is broken
 //   --baseline <json>        compare with the last accepted run of the SAME slot; print NEW / GONE /
@@ -18,7 +19,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { LISTING_PRICE_WINDOW_DAYS, listingPriceBlankRows, withStrandedClosedRows } from './lib/listing-price-coverage.mjs';
-import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode, siteValueSuffixes } from './lib/reference-diff.mjs';
+import { parseReport82Row, indexSiteRows, matchSiteRow, compareRow, summarize, siteInvariants, registrarBlankRows, lotBlankRows, faceValueBlankRows, lotEconomicsRows, issuePriceBandRows, issuerAddressRows, nseDetailTickSizeBlankRows, parseKpiPage, kpiStaleRows, smeSplit, summarizeSmeSplit, newStoredNetLegs, attachReferencePages, windowStart, isCurrentIpo, currentInvariants, CLOSED_WITHIN_DAYS, kpiCoverageShortfall, diffAgainstBaseline, fieldCountDelta, coverageShrank, applyExceptions, worseThan, guardExitCode, siteValueSuffixes } from './lib/reference-diff.mjs';
 
 const REF_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
 const REF_HEADERS = {
@@ -112,28 +113,30 @@ async function readKpiPage(url) {
 
 async function main() {
   const base = String(arg('base', 'https://staging.ipodhan.com')).replace(/\/$/, '');
-  const sinceDays = Number(arg('since-days', '60'));
   const jsonOut = arg('json', null);
   const gate = process.argv.includes('--gate');
   const now = new Date();
-  const cutoff = new Date(now.getTime() - sinceDays * 86400000).toISOString().slice(0, 10);
+  const since = windowStart(now);
 
-  // This year and every earlier year the window reaches back into, merged by slug.
+  // Report 82 is keyed by the opening year: an IPO still in the window may have opened last year, and an
+  // announced one may open next year.
   const seen = new Map();
-  for (let year = now.getUTCFullYear(); year >= Number(cutoff.slice(0, 4)); year--) {
+  const oldestYear = new Date(now.getTime() - 60 * 86_400_000).getUTCFullYear();
+  for (let year = now.getUTCFullYear() + 1; year >= oldestYear; year--) {
     for (const category of ['mainboard', 'sme']) await fetchReport82(category, year, seen);
   }
   const refRaw = [...seen.values()];
   if (refRaw.length === 0) throw new Error('report 82 returned no rows: the reference is unreadable, not empty');
-  // In scope: opened on or after the cutoff, or not opened yet.
-  const parsedRefs = refRaw.map(parseReport82Row).filter((r) => !r.openDate || r.openDate >= cutoff);
+  const allRefs = refRaw.map(parseReport82Row);
+  const parsedRefs = allRefs.filter((r) => !r.openDate || isCurrentIpo(r, since));
   // An IPO announced with no open date has nothing to show and cannot be identified (OD-35: a row is told apart by its
   // open date; the scraper skips it). It is named here, never counted as missing, until a date is printed.
   const undated = parsedRefs.filter((r) => !r.openDate);
   const refs = parsedRefs.filter((r) => r.openDate);
+  if (refs.length === 0) throw new Error(`no open, upcoming or recently closed IPO (since ${since}) in report 82: nothing to compare is a failure, not a pass`);
   console.log(`Announced with no open date yet (${undated.length}, not expected on site): ${undated.map((r) => r.name).join('; ') || 'none'}`);
 
-  const siteRows = attachReferencePages(await fetchSiteList(base), parsedRefs);
+  const siteRows = attachReferencePages(await fetchSiteList(base), allRefs);
   const index = indexSiteRows(siteRows);
   const invariants = siteInvariants(siteRows);
   // B22: report 82 carries no listing price, so a missing one is a site-side invariant by slug (A38: 98 blank for weeks).
@@ -152,7 +155,7 @@ async function main() {
   for (const ref of refs) {
     const site = matchSiteRow(ref, index);
     if (!site) {
-      results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: null, fields: [] });
+      results.push({ name: ref.name, refSlug: ref.refSlug, openDate: ref.openDate, closeDate: ref.closeDate, siteSlug: null, fields: [] });
       continue;
     }
     let details;
@@ -179,7 +182,7 @@ async function main() {
     } catch (err) {
       detailError = err.message;
     }
-    results.push({ name: ref.name, refSlug: ref.refSlug, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details, issuePrice), smeSplit: smeSplit(ref, details) ?? undefined });
+    results.push({ name: ref.name, refSlug: ref.refSlug, openDate: ref.openDate, closeDate: ref.closeDate, siteSlug: site.slug, status: site.status, detailError, fields: compareRow(ref, site, details, issuePrice), smeSplit: smeSplit(ref, details) ?? undefined });
     await sleep(350);
   }
 
@@ -202,6 +205,8 @@ async function main() {
   invariants.push(...kpiUnread);
   const kpiJudged = kpiReads.length - kpiUnread.length - kpiNoTable.length;
   console.log(`KPI check: ${kpiJudged} of ${kpiReads.length} CLOSED/LISTED pages judged, ${kpiUnread.length} unread, ${kpiNoTable.length} print no KPI table${kpiNoTable.length ? ` (${kpiNoTable.join('; ')})` : ''}`);
+  const scopeSlugs = new Set([...results.map((r) => r.siteSlug).filter(Boolean), ...siteRows.filter((r) => isCurrentIpo(r, since)).map((r) => r.slug)]);
+  invariants.splice(0, invariants.length, ...currentInvariants(invariants, scopeSlugs));
   const exceptionsPath = arg('exceptions', fileURLToPath(new URL('../docs/reviews/reference-diff-exceptions.json', import.meta.url)));
   let exceptionList = [];
   try { exceptionList = JSON.parse(readFileSync(exceptionsPath, 'utf8')); } catch { /* no file: no exceptions */ }
@@ -210,10 +215,10 @@ async function main() {
   results.splice(0, results.length, ...excepted.results);
   const summary = summarize(results);
   const version = await getJson(`${base}/api/version`).catch(() => null);
-  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), sinceDays, coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, smeSplit: summarizeSmeSplit(results), results };
+  const report = { base, sha: version?.data?.sha ?? null, measuredAt: now.toISOString(), window: { closedWithinDays: CLOSED_WITHIN_DAYS, since }, scopeSlugs: [...scopeSlugs], coverage: { referenceRows: refs.length, siteRows: siteRows.length }, summary, invariants, smeSplit: summarizeSmeSplit(results), results };
   if (jsonOut) writeFileSync(jsonOut, JSON.stringify(report, null, 2));
 
-  console.log(`Reference diff: Chittorgarh report 82 vs ${base} (sha ${report.sha ?? 'unread'}), IPOs opened since ${cutoff} or upcoming`);
+  console.log(`Reference diff: Chittorgarh report 82 vs ${base} (sha ${report.sha ?? 'unread'}), open, upcoming or closed since ${since}`);
   console.log(`Reference rows in scope: ${summary.referenceRows}`);
   console.log(`Missing on site (${summary.missingOnSite.length}): ${summary.missingOnSite.join('; ') || 'none'}`);
   let differing = 0;
