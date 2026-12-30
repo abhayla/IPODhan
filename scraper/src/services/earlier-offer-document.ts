@@ -20,15 +20,15 @@ const serverDatePath = (storeDir: string, ipoId: string, url: string) =>
 
 /** The server's own date of the file we last downloaded from this address. */
 export async function noteServerDate(storeDir: string, ipoId: string, url: string, lastModified: string): Promise<void> {
-  if (Number.isNaN(Date.parse(lastModified))) return;
+  const at = Date.parse(lastModified);
+  if (Number.isNaN(at)) return;
   await fsp.mkdir(join(storeDir, ipoId), { recursive: true });
-  await fsp.writeFile(serverDatePath(storeDir, ipoId, url), new Date(lastModified).toISOString());
+  await fsp.writeFile(serverDatePath(storeDir, ipoId, url), String(at));
 }
 
 export async function notedServerDate(storeDir: string, ipoId: string, url: string): Promise<Date | null> {
   const text = await fsp.readFile(serverDatePath(storeDir, ipoId, url), 'utf8').catch(() => null);
-  const at = text ? new Date(text) : null;
-  return at && !Number.isNaN(at.getTime()) ? at : null;
+  return text && Number.isFinite(Number(text)) ? new Date(Number(text)) : null;
 }
 
 /**
