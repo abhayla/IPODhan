@@ -15,6 +15,9 @@ import {
 import { InMemoryDocumentFetchStateStore } from '../../../src/services/in-memory-document-fetch-state-store.js';
 import { NetworkCounter } from '../../../src/utils/network-counter.js';
 import { getMaxDocumentBytes } from '../../../src/services/document-download-verifier.js';
+import { notifyOwner } from '../../../src/services/owner-notify.js';
+
+vi.mock('../../../src/services/owner-notify.js', () => ({ notifyOwner: vi.fn() }));
 
 /**
  * T-403 round 1, M1 and M4. These exercise the DOWNLOAD path end-to-end through
@@ -575,6 +578,10 @@ describe('a document refused by a full store is tried again on the next run', ()
     expect(refused.found).toEqual([]);
     expect(refused.attempts.some((a) => a.outcome === 'store_full')).toBe(true);
     expect(documents.rows).toEqual([]);
+    const alerts = () => vi.mocked(notifyOwner).mock.calls.filter((c) => c[2]?.type === 'document-store-refused');
+    expect(alerts().length).toBeGreaterThan(0);
+    // One key per store and day, so Notifier sends it once.
+    expect(new Set(alerts().map((c) => c[2]?.dedupeKey)).size).toBe(1);
 
     vi.unstubAllEnvs();
     // The next run is the next slot: the rows carry the time they are next due.

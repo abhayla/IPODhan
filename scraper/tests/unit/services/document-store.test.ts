@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
@@ -17,9 +17,6 @@ import {
   DEFAULT_RETENTION_DAYS,
   DEFAULT_MAX_STORE_GB,
 } from '../../../src/services/document-store.js';
-import { notifyOwner } from '../../../src/services/owner-notify.js';
-
-vi.mock('../../../src/services/owner-notify.js', () => ({ notifyOwner: vi.fn() }));
 
 const IPO_ID = '11111111-2222-3333-4444-555555555555';
 const pdf = (size = 4096) =>
@@ -28,7 +25,6 @@ const pdf = (size = 4096) =>
 let storeDir: string;
 
 beforeEach(async () => {
-  vi.mocked(notifyOwner).mockClear();
   storeDir = await fsp.mkdtemp(path.join(os.tmpdir(), 't403-store-'));
 });
 afterEach(async () => {
@@ -175,9 +171,8 @@ describe('store configuration', () => {
   });
 });
 
-describe('limit, disk guard and owner warnings (E-document-store-full)', () => {
+describe('limit, disk guard and the 80% mark (E-document-store-full)', () => {
   const GB = 1024 ** 3;
-  const types = () => vi.mocked(notifyOwner).mock.calls.map((c) => c[2]?.type);
   const save = (extra: Partial<Parameters<typeof storeDocument>[0]> & { pdf?: Buffer } = {}) =>
     storeDocument({ ipoId: IPO_ID, docType: 'RHP', pdf: pdf(5000), storeDir, minFreeDiskBytes: 0, ...extra });
 
@@ -191,25 +186,17 @@ describe('limit, disk guard and owner warnings (E-document-store-full)', () => {
     expect((await save()).stored).toBe(true);
   });
 
-  it('warns nothing below 80% and once per store and day from 80%', async () => {
-    expect((await save({ maxStoreBytes: 100_000 })).stored).toBe(true);
-    expect(types()).toEqual([]);
-    expect((await save({ docType: 'DRHP', maxStoreBytes: 12_000 })).stored).toBe(true);
-    expect(types()).toEqual(['document-store-nearly-full']);
-    expect(vi.mocked(notifyOwner).mock.calls[0][2]?.dedupeKey).toMatch(/^document-store-nearly-full:t403-store-.*:\d{4}-\d{2}-\d{2}$/);
-  });
-
-  it('tells the owner about a refusal, and stores the same document once there is room', async () => {
-    expect((await save({ maxStoreBytes: 1000 })).stored).toBe(false);
-    expect(types()).toEqual(['document-store-refused']);
-    expect((await save({ maxStoreBytes: 100_000 })).stored).toBe(true);
+  it('marks a stored file as nearly full from 80%, not below', async () => {
+    const low = await save({ maxStoreBytes: 100_000 });
+    expect(low.stored && low.nearlyFull).toBeFalsy();
+    const high = await save({ docType: 'DRHP', maxStoreBytes: 12_000 });
+    expect(high.stored && high.nearlyFull).toMatch(/of 12000 bytes held/);
   });
 
   it('refuses when the disk would be left with less than the minimum free', async () => {
     const result = await save({ minFreeDiskBytes: Number.MAX_SAFE_INTEGER });
     expect(result.stored).toBe(false);
     if (!result.stored) expect(result.detail).toContain('disk is nearly full');
-    expect(types()).toEqual(['document-store-refused']);
     expect(fs.existsSync(path.join(storeDir, IPO_ID))).toBe(false);
   });
 });

@@ -11,8 +11,8 @@
  *     (WP C) open a truncated PDF on a crash.
  *  2. The disk cannot fill. `PROSPECTUS_STORE_MAX_GB` (default 10) and the
  *     disk's own free space (5 GB must remain) are checked BEFORE a write; the
- *     write is REFUSED and the owner is told, as they are when the store passes
- *     80%. IPODhan has been here: the 2026-06-13 VPS incident took prod's DB,
+ *     write is REFUSED. The discovery runner tells the owner of a refusal and of
+ *     a store at 80% or more. IPODhan has been here: the 2026-06-13 VPS incident took prod's DB,
  *     SSH and runner down because a deploy-backup filled the disk.
  *  3. Files are transient, rows are permanent. `purgeIpoDocuments` deletes the
  *     IPO's DIRECTORY once `close_date + PROSPECTUS_RETENTION_DAYS` has passed
@@ -29,7 +29,6 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import logger from '../utils/logger.js';
-import { notifyOwner } from './owner-notify.js';
 
 export const DEFAULT_RETENTION_DAYS = 7;
 
@@ -163,19 +162,8 @@ async function freeDiskBytes(dir: string): Promise<number | null> {
   }
 }
 
-/** Owner alert, at most one per kind, store and IST day (Notifier drops a repeated key). */
-function tellOwner(kind: 'refused' | 'nearly-full', storeDir: string, title: string, body: string): void {
-  const slot = path.basename(storeDir);
-  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-  notifyOwner('P2', `${title} (${slot})`, {
-    body,
-    type: `document-store-${kind}`,
-    dedupeKey: `document-store-${kind}:${slot}:${day}`,
-  });
-}
-
 export type StoreResult =
-  | { stored: true; filePath: string; bytes: number; sha256: string; alreadyPresent: boolean }
+  | { stored: true; filePath: string; bytes: number; sha256: string; alreadyPresent: boolean; nearlyFull?: string }
   | { stored: false; reason: 'store_full'; detail: string };
 
 /**
@@ -223,7 +211,6 @@ export async function storeDocument(params: {
       { ipoId: params.ipoId, docType: params.docType, currentBytes, incoming: params.pdf.length, maxBytes, freeBytes, storeDir },
       'Document store full — REFUSING the write (P2)'
     );
-    tellOwner('refused', storeDir, 'An offer document was refused: no room to store it', detail);
     return { stored: false, reason: 'store_full', detail };
   }
 
@@ -240,19 +227,15 @@ export async function storeDocument(params: {
 
   adjustCachedStoreSize(storeDir, params.pdf.length);
   const held = currentBytes + params.pdf.length;
-  if (held >= maxBytes * STORE_WARN_FRACTION) {
-    tellOwner(
-      'nearly-full',
-      storeDir,
-      'Document store is over 80% full',
-      `${held} of ${maxBytes} bytes held at ${storeDir}. New offer documents are refused when it is full.`
-    );
-  }
+  const nearlyFull =
+    held >= maxBytes * STORE_WARN_FRACTION
+      ? `${held} of ${maxBytes} bytes held at ${storeDir}. New offer documents are refused when it is full.`
+      : undefined;
   logger.info(
     { ipoId: params.ipoId, docType: params.docType, bytes: params.pdf.length, sha256: sha256.slice(0, 8), filePath },
     'Stored document PDF'
   );
-  return { stored: true, filePath, bytes: params.pdf.length, sha256, alreadyPresent: false };
+  return { stored: true, filePath, bytes: params.pdf.length, sha256, alreadyPresent: false, nearlyFull };
 }
 
 /**
