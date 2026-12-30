@@ -54,4 +54,44 @@ describe('writes over admin values in the digest (requirement 8.2)', () => {
     expect(body).toContain(`Written over an admin value (${30 - listed}):`);
     expect(body).not.toContain('Left out of an earlier message');
   });
+
+  it('different rows of one table are different records: no line joins their values', () => {
+    const rows = ['acme', 'bharat', 'coral'].map((peer, n) =>
+      event(1, { field: 'peer_companies.peRatio', rowKey: peer, auditId: `lock-p${n}`, change: { from: `old${n}`, to: `new${n}` } })
+    );
+    const { lines } = fitOverwritePart(rows, link);
+    expect(lines).toHaveLength(4);
+    expect(lines[1]).toContain('peer_companies.peRatio [acme] changed by ipodhan-scraper');
+    expect(lines[1]).toContain('old0 -> new0');
+    expect(lines.join('\n')).not.toContain('old0 -> new2');
+  });
+
+  it('a carried record is never merged with another or dropped at the carried limit', async () => {
+    const events = Array.from({ length: 150 }, (_, n) => event(n % 2, { auditId: `lock-${n}` }));
+    let carried: RecordedAdminEvent[] = [];
+    let body = '';
+    const deps: AdminDigestDeps = {
+      now: new Date('2026-12-31T04:00:00Z'),
+      env: 'test',
+      isClaimed: async () => false,
+      claim: async () => {},
+      send: async (_s, _t, o) => {
+        body = o.body!;
+        return { sent: true } as never;
+      },
+      loadQueueCounts: async () => [],
+      loadEvents: async () => [],
+      loadAuditEvents: async () => events,
+      // Room for one group only, so the second IPO's records are carried.
+      loadJobFailureLines: async () => [],
+      saveCarried: async (e) => void (carried = e),
+    };
+    const many = Array.from({ length: 12 }, (_, n) => event(n + 10, { auditId: `lock-m${n}` }));
+    await runAdminDigest({ ...deps, loadAuditEvents: async () => [...many, ...events] });
+    const listedNow = Number(/Written over an admin value \((\d+)\)/.exec(body)![1]);
+    const listedLines = body.split('\n').filter((l) => l.includes('ipos.closeDate changed by'));
+    expect(listedNow).toBe(162);
+    const counted = listedLines.reduce((n, l) => n + Number(/(\d+) times/.exec(l)?.[1] ?? 1), 0);
+    expect(counted + carried.length).toBe(162);
+  });
 });

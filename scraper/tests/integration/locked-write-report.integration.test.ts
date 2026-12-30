@@ -135,6 +135,19 @@ describe.skipIf(!DATABASE_URL)('writes over admin values reach the daily digest 
     expect(await recorded([KEEP, DROP])).toHaveLength(1);
   });
 
+  it('a row table keeps the row key, so two peers are two lines', async () => {
+    await pool.query(
+      `INSERT INTO locked_write_attempts (ipo_id, table_name, field_name, old_value, new_value, mode)
+       VALUES ($1, 'peer_companies:acme', 'peRatio', '1', '2', 'log'), ($1, 'peer_companies:bharat', 'peRatio', '3', '4', 'log')`,
+      [TYPES[0].id]
+    );
+    const events = (await dbLockedWriteLoader(db as never)(new Date(0))).filter((e) => e.ipoId === TYPES[0].id && e.field === 'peer_companies.peRatio');
+    expect(events.map((e) => [e.rowKey, e.change])).toEqual([
+      ['acme', { from: '1', to: '2' }],
+      ['bharat', { from: '3', to: '4' }],
+    ]);
+  });
+
   it('records older than the retention time are deleted, newer ones stay', async () => {
     await pool.query(`DELETE FROM locked_write_attempts WHERE ipo_id = ANY($1::uuid[])`, [IDS]);
     for (const [n, age] of [[0, LOCKED_WRITE_RETENTION_DAYS + 1], [1, LOCKED_WRITE_RETENTION_DAYS - 1]]) {

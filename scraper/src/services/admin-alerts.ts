@@ -133,8 +133,9 @@ export interface RecordedAdminEvent {
   record?: string;
   /** audit_logs.id (or 'lock-<id>' for a guard record); the digest dedupes the overlap by it. Absent on store events. */
   auditId?: string;
-  /** A guard record: the value before the write and the value it asked for. */
+  /** A guard record: the value before the write and the value it asked for, and the row of a row table. */
   change?: { from: string; to: string };
+  rowKey?: string;
 }
 
 type Send = (
@@ -488,6 +489,8 @@ export function eventDay(at: string): string {
 function eventKey(e: RecordedAdminEvent): string {
   // A refusal is a standing condition that comes back every day: one record and page is one line.
   if (isRefusal(e)) return `${e.ipoId}|${e.type}|${e.record ?? e.detail}`;
+  // Each guard record is its own fact: two are never merged into one carried entry.
+  if (e.type === 'admin-value-overwritten' && e.auditId) return e.auditId;
   return `${e.ipoId}|${e.type}|${e.field.split('.').pop()}|${eventDay(e.at)}|${e.record ?? ''}`;
 }
 
@@ -527,6 +530,9 @@ function fitCarried(carried: RecordedAdminEvent[], room: number): { lines: strin
 /** Events kept for a later message. Beyond this the oldest go, refusals first: audit_logs still holds them. */
 export const DIGEST_MAX_CARRIED = 100;
 
+/** Guard records have their own, higher cap: the audit log does not hold them, so a dropped one is never listed. */
+export const DIGEST_MAX_CARRIED_OVERWRITES = 2000;
+
 /** One saved event per line, the latest, and never more than the cap. */
 function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
   const lines = new Map<string, RecordedAdminEvent>();
@@ -534,14 +540,22 @@ function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
     const held = lines.get(eventKey(e));
     if (!held || held.at <= e.at) lines.set(eventKey(e), e);
   }
-  const kept = [...lines.values()];
+  const guard = [...lines.values()].filter((e) => e.type === 'admin-value-overwritten');
+  if (guard.length > DIGEST_MAX_CARRIED_OVERWRITES) {
+    logger.warn(
+      { dropped: guard.length - DIGEST_MAX_CARRIED_OVERWRITES },
+      'Admin digest: too many writes over admin values to list - the oldest are only in locked_write_attempts'
+    );
+  }
+  const keptGuard = guard.sort((a, b) => a.at.localeCompare(b.at)).slice(-DIGEST_MAX_CARRIED_OVERWRITES);
+  const kept = [...lines.values()].filter((e) => e.type !== 'admin-value-overwritten');
   const over = kept.length - DIGEST_MAX_CARRIED;
-  if (over <= 0) return kept;
+  if (over <= 0) return [...kept, ...keptGuard];
   const dropped = new Set(
     [...kept].sort((a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.at.localeCompare(b.at)).slice(0, over)
   );
   logger.warn({ dropped: over, cap: DIGEST_MAX_CARRIED }, 'Admin digest: more left-out events than are kept - the oldest are only in the audit log');
-  return kept.filter((e) => !dropped.has(e));
+  return [...kept.filter((e) => !dropped.has(e)), ...keptGuard];
 }
 
 /**

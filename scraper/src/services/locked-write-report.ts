@@ -7,6 +7,8 @@ import { lockedWriteAttempts } from '@ipodhan/shared/db/schema';
 import type { RecordedAdminEvent } from './admin-alerts.js';
 
 export const LOCKED_WRITE_RETENTION_DAYS = 90;
+/** Set once a digest that reads guard records was accepted; never expires. */
+export const lockedWritesListedKey = (env: string): string => `admin-digest-locked-writes-listed:${env}`;
 /** The most the section takes of the one digest message. */
 export const DIGEST_MAX_OVERWRITE_CHARS = 1200;
 const VALUE_CHARS = 30;
@@ -23,6 +25,12 @@ const short = (v: unknown): string => {
   const s = String(v);
   return s.length > VALUE_CHARS ? `${s.slice(0, VALUE_CHARS)}...` : s;
 };
+
+const rowKeyOf = (held: string): string | undefined => (held.includes(':') ? held.slice(held.indexOf(':') + 1) : undefined);
+
+/** A document's key is its id: the first part is enough to tell two apart. */
+const rowLabel = (key: string | undefined): string =>
+  key === undefined ? '' : ` [${/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(key) ? key.slice(0, 8) : short(key)}]`;
 
 /** Attempts since `since`, as digest events. `auditId` lets the digest list each record only once. */
 export function dbLockedWriteLoader(db: Db) {
@@ -41,8 +49,9 @@ export function dbLockedWriteLoader(db: Db) {
       ipoId: String(r.ipo_id),
       slug: (r.slug as string | null) ?? String(r.ipo_id),
       status: (r.status as string | null) ?? 'removed',
-      // A row table is held as '<table>:<row key>'; the key means nothing to a reader.
+      // A row table is held as '<table>:<row key>'; the key says which peer, document or pricing event.
       field: `${String(r.table_name).split(':')[0]}.${String(r.field_name)}`,
+      rowKey: rowKeyOf(String(r.table_name)),
       detail: OUTCOMES[String(r.mode)] ?? String(r.mode),
       companyName: (r.company_name as string | null) ?? undefined,
       record: (r.program as string | null) || (r.db_user as string | null) || 'unknown program',
@@ -62,7 +71,7 @@ const istTime = new Intl.DateTimeFormat('en-GB', {
 const ist = (at: string): string => (Number.isNaN(utcMs(at)) ? 'unknown time' : `${istTime.format(new Date(utcMs(at)))} IST`);
 
 /**
- * One line per IPO, field, writer and outcome: how often, the last time, the first value and the latest.
+ * One line per IPO, field, row, writer and outcome: how often, the last time, the first value and the latest.
  * What does not fit in `room` is returned in `left` for the next message.
  */
 export function fitOverwritePart(
@@ -73,7 +82,7 @@ export function fitOverwritePart(
   if (events.length === 0) return { lines: [], left: [] };
   const groups = new Map<string, RecordedAdminEvent[]>();
   for (const e of [...events].sort((a, b) => utcMs(a.at) - utcMs(b.at))) {
-    const key = [e.ipoId, e.field, e.record, e.detail].join('|');
+    const key = [e.ipoId, e.field, e.rowKey ?? '', e.record, e.detail].join('|');
     groups.set(key, [...(groups.get(key) ?? []), e]);
   }
   const lines = [`Written over an admin value (${events.length}):`];
@@ -85,7 +94,7 @@ export function fitOverwritePart(
     const last = group[group.length - 1];
     const times = group.length > 1 ? `${group.length} times, last ` : '';
     const change = first.change && last.change ? `, ${first.change.from} -> ${last.change.to}` : '';
-    const line = `- ${last.companyName ?? last.slug} (${last.status}): ${last.field} ${last.detail} by ${last.record}, ${times}${ist(last.at)}${change} - ${link(last.slug)}`;
+    const line = `- ${last.companyName ?? last.slug} (${last.status}): ${last.field}${rowLabel(last.rowKey)} ${last.detail} by ${last.record}, ${times}${ist(last.at)}${change} - ${link(last.slug)}`;
     if (missing === 0 && used + line.length + 1 <= room) {
       used += line.length + 1;
       lines.push(line);
