@@ -27,6 +27,25 @@ export type ClosedRemovalVerdict =
   /** Closed one month ago or less: the purge's own rule. */
   | 'within_month';
 
+/**
+ * The latest day NSE or BSE itself shows the share trading, for the IPO row aliased `i`. Only two
+ * stored records count, both written from an exchange's own answer, never from a date rule: a daily
+ * closing price (a day read with no trade has none), and a listing price whose field record names
+ * NSE or BSE as its source or as having confirmed that same figure.
+ */
+export const TRADED_DAY_SQL = `(SELECT max(x.d)::text FROM (
+  SELECT c.trade_date AS d FROM listing_daily_closes c
+   WHERE c.ipo_id = i.id AND c.exchange IN ('NSE', 'BSE') AND c.close_price > 0
+  UNION ALL
+  SELECT p.listing_date AS d FROM listing_performance p
+    JOIN field_sources f ON f.ipo_id = p.ipo_id AND f.table_name = 'listing_performance' AND f.row_key = ''
+     AND f.field_name = 'listingPrice'
+   WHERE p.ipo_id = i.id AND p.listing_price > 0
+     AND (f.source::text IN ('NSE', 'BSE')
+          OR (f.data_lineage->>'confirmedBy' IN ('NSE', 'BSE')
+              AND f.data_lineage->>'confirmedValue' = p.listing_price::numeric(10,2)::text))
+) x)`;
+
 /** The IST day one calendar month before `todayIst` ("YYYY-MM-DD"), clamped to that month's last day. */
 export function oneMonthBefore(todayIst: string): string {
   const [y, m, d] = todayIst.split('-').map(Number);

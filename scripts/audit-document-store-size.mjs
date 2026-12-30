@@ -154,8 +154,18 @@ export function dryRunRemoval(perFolder, byId, verdict, todayIst) {
   return { remove, kept };
 }
 
-const SQL = `
-  SELECT i.id, i.company_name, i.status::text AS status, i.close_date::text AS close_date, i.open_date::text AS open_date,
+const sqlFor = (tradedDaySql) => `
+  SELECT i.listing_date::text AS listing_date, ${tradedDaySql} AS traded_day,
+         concat_ws(' ',
+           (SELECT 'daily_rows=' || count(*) || ' with_close=' || count(c.close_price) FROM listing_daily_closes c WHERE c.ipo_id = i.id),
+           (SELECT 'price=' || coalesce(p.listing_price::text, '-') || ' row_source=' || coalesce(p.data_source::text, '-') ||
+                   ' quote_nse=' || coalesce(p.current_price_nse_as_of::date::text, '-') || ' quote_bse=' || coalesce(p.current_price_bse_as_of::date::text, '-')
+              FROM listing_performance p WHERE p.ipo_id = i.id),
+           (SELECT 'price_field_source=' || f.source::text FROM field_sources f WHERE f.ipo_id = i.id
+               AND f.table_name = 'listing_performance' AND f.row_key = '' AND f.field_name = 'listingPrice'),
+           'isin=' || (coalesce(i.isin, '') <> '')::text, 'bse_code=' || (coalesce(i.bse_scrip_code, '') <> '')::text,
+           'postponed=' || (i.postponed_at IS NOT NULL)::text) AS proof_detail,
+         i.id, i.company_name, i.status::text AS status, i.close_date::text AS close_date, i.open_date::text AS open_date,
          (i.postponed_at + interval '330 minutes')::date::text AS postponed_day,
          (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS purge_eligible,
          (SELECT count(*) FROM document_fetch_state s WHERE s.ipo_id = i.id
@@ -173,6 +183,12 @@ const SQL = `
                AND NOT EXISTS (SELECT 1 FROM document_pages p WHERE p.document_id = d.id)
              GROUP BY d.type ORDER BY 1) x) AS textless
     FROM ipos i WHERE i.id = ANY($1::uuid[])`;
+
+/** Exchange trading seen on or after the listing date, and after any postponement. */
+export function hasTradeProof(row) {
+  return Boolean(row.traded_day && row.listing_date && row.traded_day >= row.listing_date &&
+    (!row.postponed_day || row.traded_day > row.postponed_day));
+}
 
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
 const istDay = (ms) => new Date(ms + 5.5 * 3600_000).toISOString().slice(0, 10);
@@ -203,6 +219,8 @@ async function main() {
   // The release's copy, so `pg` resolves from the release: this checkout has no node_modules.
   const { createUtcPool, installUtcTimestampParsing } = await import(pathToFileURL(join(release, 'scripts/lib/pg-utc.mjs')).href);
   installUtcTimestampParsing();
+  const tsx = await import(pathToFileURL(createRequire(join(release, 'scraper/package.json')).resolve('tsx/esm/api')).href);
+  const rule = await tsx.tsImport(new URL('../scraper/src/services/closed-ipo-removal.ts', import.meta.url).href, import.meta.url);
   const pool = createUtcPool({ connectionString: url, max: 1 });
   const client = await pool.connect();
   let rows;
@@ -210,7 +228,7 @@ async function main() {
   let currentRows;
   try {
     await client.query('BEGIN READ ONLY');
-    rows = (await client.query(SQL, [s.perFolder.map((f) => f.name).filter((n) => UUID.test(n))])).rows;
+    rows = (await client.query(sqlFor(rule.TRADED_DAY_SQL), [s.perFolder.map((f) => f.name).filter((n) => UUID.test(n))])).rows;
     currentRows = (await client.query(
       `SELECT id, status::text AS status, close_date::text AS close_date FROM ipos
         WHERE offering_type = 'IPO' AND (status::text IN ('OPEN', 'UPCOMING') OR close_date >= current_date - 7)`
@@ -250,14 +268,16 @@ async function main() {
   for (const [why, v] of [...reasons].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`reason ${why}: ${v.folders} IPOs ${mb(v.bytes)}`);
   for (const line of lines) console.log(line);
 
-  const tsx = await import(pathToFileURL(createRequire(join(release, 'scraper/package.json')).resolve('tsx/esm/api')).href);
-  const rule = await tsx.tsImport(new URL('../scraper/src/services/closed-ipo-removal.ts', import.meta.url).href, import.meta.url);
   const todayIst = istDay(now);
   const plan = dryRunRemoval(s.perFolder, byId, rule.closedRemovalVerdict, todayIst);
   const sum = (list, key) => list.reduce((n, f) => n + f[key], 0);
   console.log(`DRY RUN D292 (nothing deleted), IST day ${todayIst}, removes closed before ${rule.oneMonthBefore(todayIst)}`);
   for (const f of plan.remove) console.log(`would_remove ${mb(f.bytes)} files=${f.files} close=${f.row.close_date} status=${f.row.status} ${f.row.company_name}`);
   for (const f of plan.kept) if (f.why !== 'within_month') console.log(`kept ${f.why}: ${mb(f.bytes)} files=${f.files} close=${f.row?.close_date ?? '-'} ${f.row?.company_name ?? f.name}`);
+  const proven = plan.remove.filter((f) => hasTradeProof(f.row));
+  const unproven = plan.remove.filter((f) => !hasTradeProof(f.row));
+  for (const f of unproven) console.log(`no_proof ${mb(f.bytes)} listing=${f.row.listing_date ?? '-'} traded=${f.row.traded_day ?? '-'} ${f.row.proof_detail} ${f.row.company_name}`);
+  console.log(`proof_total proven=${proven.length} ${mb(sum(proven, 'bytes'))}; unproven=${unproven.length} ${mb(sum(unproven, 'bytes'))}`);
   console.log(`would_remove_total ipos=${plan.remove.length} files=${sum(plan.remove, 'files')} ${mb(sum(plan.remove, 'bytes'))}; store before ${mb(s.bytes)} after ${mb(s.bytes - sum(plan.remove, 'bytes'))}`);
 }
 
