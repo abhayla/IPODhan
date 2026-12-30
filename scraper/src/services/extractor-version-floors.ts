@@ -150,8 +150,11 @@
  *
  * The 27 December release (row C39) takes one step, '@2026-12-27a', for every document type: its readers
  * changed offer documents, price band adverts and anchor reports, so each is read once again.
+ *
+ * '@2026-12-30a' (the reader release after C39): the advert's holding and market cap with wrapped
+ * borrowings rows (2B.14), and anchor investor names read whole or left blank (2B.11).
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-27a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-30a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -263,6 +266,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-26b': ['ANCHOR_ALLOCATION_REPORT'],
   // 27 December release (row C39): the one step for all of its reader changes.
   'extract_filing.py@2026-12-27a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
+  // Advert holding, market cap and wrapped borrowings (PR 2341 put back); anchor investor names (PR 2374).
+  'extract_filing.py@2026-12-30a': ['RHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
