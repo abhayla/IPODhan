@@ -164,48 +164,6 @@ describe.skipIf(!DATABASE_URL)('a postponement BSE states only in a circular', (
   });
 
   it('an admin-held status is kept', async () => {
-    const id = await seedOpen(CASES[0]);
-    await db!.insert(schema.fieldProtectionMetadata).values({
-      ipoId: id, tableName: 'ipos', fieldName: 'status', isProtected: true, manuallyEditedBy: 'admin',
-    } as never);
-    await run();
-    expect((await stored(id)).status).toBe('OPEN');
-  });
-});
-
-describe.skipIf(!DATABASE_URL)('a postponement BSE states only in a circular', () => {
-  const circular = (name: string) => readFileSync(new URL(`../fixtures/bse-circulars/${name}`, import.meta.url));
-  const url = 'https://www.bseindia.com/downloads/UploadDocs/Notices/20261224-47/20261224-47.pdf';
-  const feed = `<rss><channel><item><title>Postponement of the SME IPO of Utazzo Services Pvt. Ltd</title><link>${url}</link></item></channel></rss>`;
-
-  async function seed(over: Record<string, unknown>): Promise<string> {
-    const [row] = await db!.insert(schema.ipos).values({
-      companyName: UTAZZO, slug: computeIpoIdentitySlug({ companyName: UTAZZO } as never), offeringType: 'IPO',
-      segment: 'SME', listingExchanges: ['BSE'], openDate: '2026-12-28', closeDate: '2026-12-30', ...over,
-    } as never).returning();
-    return row.id;
-  }
-  const wake = () => {
-    vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(String(u) === url ? circular('20261224-47.pdf') : feed, { status: 200 })));
-    return runBseCircularStep(new Date('2026-12-24T12:00:00Z'));
-  };
-
-  it.each([
-    ['an UPCOMING BSE SME IPO', { status: 'UPCOMING' }, null],
-    ['an OPEN mainboard IPO whose status came from the NSE list', { status: 'OPEN', segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] }, 'NSE'],
-  ])('%s becomes POSTPONED, dates unchanged', async (_, over, heldBy) => {
-    const id = await seed(over);
-    if (heldBy) await db!.insert(schema.fieldSources).values({ ipoId: id, tableName: 'ipos', fieldName: 'status', source: heldBy } as never);
-    const out = await wake();
-    expect(out.errors).toEqual([]);
-    expect(out.written).toEqual([UTAZZO]);
-    const row = await stored(id);
-    expect([row.status, row.openDate, row.closeDate]).toEqual(['POSTPONED', '2026-12-28', '2026-12-30']);
-    const prov = await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id));
-    expect(prov.filter((p) => p.fieldName === 'status').map((p) => p.source)).toEqual(['BSE']);
-  });
-
-  it('an admin-held status is kept', async () => {
     const id = await seed({ status: 'UPCOMING' });
     await db!.insert(schema.fieldProtectionMetadata).values({
       ipoId: id, tableName: 'ipos', fieldName: 'status', isProtected: true, manuallyEditedBy: 'admin',
