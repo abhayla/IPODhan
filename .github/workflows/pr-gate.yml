@@ -152,6 +152,7 @@ jobs:
         run: |
           python3 scripts/tests/page_score_test.py
           python3 scripts/tests/page_proofs_test.py
+          python3 scripts/tests/progress_facts_test.py
 
       - name: "Token limit guard plugin (row E-token-limit-hook)"
         run: node --test scripts/tests/token-limit-guard.test.mjs
