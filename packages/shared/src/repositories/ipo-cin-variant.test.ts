@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { resolveIpoRow, type IpoIdentity } from './ipo-identity';
 import { slugTakenReason, type IPORepository } from './ipo-repository';
-import { recheckKeyBind } from './ipo-source-keys';
+import { recheckKeyBind, sameIpoByOwnKey } from './ipo-source-keys';
 import { matchIpo, checkDocumentCover } from '../write-path/identity/ipo-match';
 import type { IPO } from './types';
 
@@ -54,6 +54,12 @@ describe('a changed CIN spelling is the same company', () => {
   it('a key bind is kept, another company is still a contradiction', () => {
     expect(recheckKeyBind({ cin: NEWER }, { cin: STORED } as never).ok).toBe(true);
     expect(recheckKeyBind({ cin: OTHER }, { cin: STORED } as never)).toMatchObject({ ok: false, identifierContradiction: true });
+  });
+
+  it('an exchange record with the newer spelling is proven to be this IPO, another company is not', () => {
+    const hits = [{ keyType: 'NSE_ISSUE' }];
+    expect(sameIpoByOwnKey({ cin: NEWER }, { cin: STORED }, hits)).toBe(true);
+    expect(sameIpoByOwnKey({ cin: OTHER }, { cin: STORED }, hits)).toBe(false);
   });
 
   it('matcher and cover check read it', () => {
