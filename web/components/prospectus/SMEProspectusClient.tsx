@@ -187,6 +187,7 @@ export function SMEProspectusClient() {
             type="text"
             placeholder="Search by company name..."
             value={companyName}
+            addressKey={searchParams.toString()}
             onChange={handleCompanyNameChange}
             debounceMs={300}
           />

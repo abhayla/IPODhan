@@ -1,5 +1,6 @@
 'use client';
 
+import { useReaderStatus } from '@/components/listing/ipo-status';
 import { IPO, IPOStatus, ListingPerformance, IPOScore } from '@/lib/db/types';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { Card, CardContent } from '@/components/ui/card';
@@ -106,9 +107,10 @@ const RatingHiStars = ({ rating }: { rating: number | null }) => {
 };
 
 export function IPOCard({ ipo, searchQuery, onClick }: IPOCardProps) {
+  const status = useReaderStatus(ipo.status, ipo.closeDate);
   const statusConfig = ipo.listingNotConfirmed
     ? { color: 'bg-amber-50 text-amber-800', label: 'Listing not confirmed' }
-    : getStatusConfig(ipo.status);
+    : getStatusConfig(status);
   const offeringTypeConfig = getOfferingTypeConfig(ipo.offeringType);
 
   const handleClick = () => {

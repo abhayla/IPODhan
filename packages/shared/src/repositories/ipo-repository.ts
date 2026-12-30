@@ -235,6 +235,7 @@ import { findMostSimilarName } from '../utils/company-name-similarity';
 import { filterPatchUnderHold } from '../services/field-hold';
 import { guardWriterIdentifiers } from '../services/admin-identifier-alias';
 import { syncBrlmChildRows } from '../services/brlm-child-row-sync';
+import { markAdminTransaction } from '../services/admin-txn-mark';
 import { getIntermediariesKey } from './ipo-intermediaries-repository';
 
 /** #1376: the identifier columns whose writes take the per-value lock (guardWriterIdentifiers). */
@@ -3284,6 +3285,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const declaredIpoColumns = getTableColumns(ipos);
     const result = await this.db.transaction(async (tx) => {
       const rows = <T>(r: unknown) => ((r as { rows?: T[] }).rows ?? []) as T[];
+      // Requirement 8.2: an undo puts back what the merge changed, so the lock guard must not record it.
+      // The merge itself is NOT marked: what the guard records there is a held value really being changed.
+      await markAdminTransaction(tx as never);
       const [log] = await tx.select().from(ipoMergeLog).where(eq(ipoMergeLog.id, mergeId)).for('update');
       if (!log) throw new DatabaseError(`unmergeDuplicate: no merge log entry ${mergeId}`, undefined);
       if (log.unmergedAt) {
