@@ -101,6 +101,11 @@ describe('with the join switch on', () => {
       expect(held).toHaveLength(1);
     });
 
+    it('leaves a one-day-window record on its own page too', async () => {
+      const oneDay = { isin: ISIN, closeDate: current.openDate };
+      expect(await arrive(repository([old, page('own', NAME, { nseKey: true })]).repo, NAME, oneDay)).toBe('own');
+    });
+
     it('still joins that page when the record has no page of its own', async () => {
       expect(await arrive(repository([old]).repo, NAME, { isin: ISIN })).toBe('old');
     });

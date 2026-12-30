@@ -8,6 +8,9 @@ import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-n
 import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
 import { DEFAULT_IDENTITY_RULES } from '@ipodhan/shared/write-path';
 import { syncHolds } from '../../src/services/identity-holds-job.js';
+import { upsertIPO } from '../../src/services/data-persister.js';
+import { DataConsolidationOrchestrator } from '../../src/services/data-consolidation-orchestrator.js';
+import { DataConflictsRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { normalizeIdentityCompanyName } from '../../../packages/shared/src/utils/identity-decoration';
 
 /**
@@ -347,6 +350,29 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
     await seed(1, page, segment);
     expect(await outcome(arrive(exchangeName, { segment, openDate }))).toBe(`joined ${page}`);
   });
+
+  // Requirement 1.18 reads the record before the write paths remove a refused one-day window (release review REL22b-2).
+  it.each([['short', 'Shriram Food'], ['one-slip', 'Shriran Food Industry']])(
+    'a one-day window makes no second page beside the %s-name early page, on either write path',
+    async (_kind, page) => {
+      await seed(1, page, 'SME');
+      const record = () => ({
+        companyName: 'Shriram Food Industry Limited', segment: 'SME', offeringType: 'IPO', status: 'CLOSED',
+        openDate: soon, closeDate: soon, priceRangeMin: 100, priceRangeMax: 105,
+        sourceKeys: [{ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'T255ONEDAY' }],
+      }) as never;
+      const count = async () => ((await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE company_name ILIKE 'Shri%'`)) as unknown as { rows: { n: number }[] }).rows[0].n;
+      const orchestrator = new DataConsolidationOrchestrator(repo!, new FieldSourcesRepository(db as never, null as never), new DataConflictsRepository(db as never, null as never), null);
+      try {
+        await upsertIPO(repo!, record(), 'NSE').catch(() => undefined);
+        expect(await count()).toBe(1);
+        await orchestrator.consolidatedUpsertIPO(record(), 'NSE').catch(() => undefined);
+        expect(await count()).toBe(1);
+      } finally {
+        await db!.execute(sql`DELETE FROM ipos WHERE company_name ILIKE 'Shri%'`);
+      }
+    }
+  );
 
   it('is off without the switch', async () => {
     delete process.env.ENABLE_EARLY_PAGE_JOIN;
