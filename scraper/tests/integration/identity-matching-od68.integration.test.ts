@@ -10,6 +10,7 @@ import { DEFAULT_IDENTITY_RULES } from '@ipodhan/shared/write-path';
 import { syncHolds } from '../../src/services/identity-holds-job.js';
 import { upsertIPO } from '../../src/services/data-persister.js';
 import { DataConsolidationOrchestrator } from '../../src/services/data-consolidation-orchestrator.js';
+import { FEATURE_FLAGS } from '../../src/config/feature-flags.js';
 import { DataConflictsRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { normalizeIdentityCompanyName } from '../../../packages/shared/src/utils/identity-decoration';
 
@@ -352,27 +353,48 @@ describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipo
   });
 
   // Requirement 1.18 reads the record before the write paths remove a refused one-day window (release review REL22b-2).
-  it.each([['short', 'Shriram Food'], ['one-slip', 'Shriran Food Industry']])(
-    'a one-day window makes no second page beside the %s-name early page, on either write path',
-    async (_kind, page) => {
-      await seed(1, page, 'SME');
-      const record = () => ({
-        companyName: 'Shriram Food Industry Limited', segment: 'SME', offeringType: 'IPO', status: 'CLOSED',
-        openDate: soon, closeDate: soon, priceRangeMin: 100, priceRangeMax: 105,
-        sourceKeys: [{ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'T255ONEDAY' }],
-      }) as never;
-      const count = async () => ((await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE company_name ILIKE 'Shri%'`)) as unknown as { rows: { n: number }[] }).rows[0].n;
-      const orchestrator = new DataConsolidationOrchestrator(repo!, new FieldSourcesRepository(db as never, null as never), new DataConflictsRepository(db as never, null as never), null);
+  // Each path is its own case: one test running both would never reach the second when the first fails.
+  // With consolidation off the orchestrator returns before it looks for the page, which would pass the count below.
+  const CONSOLIDATION_ON = { ENABLE_DATA_CONSOLIDATION: true, CONSOLIDATION_PERCENTAGE: 100, ENABLE_SOURCE_TRACKING: true };
+  const ONE_DAY_PATHS = {
+    persister: (record: never) => upsertIPO(repo!, record, 'NSE'),
+    orchestrator: async (record: never) => {
+      const flags = FEATURE_FLAGS as unknown as Record<string, unknown>;
+      const before = Object.fromEntries(Object.keys(CONSOLIDATION_ON).map((k) => [k, flags[k]]));
+      Object.assign(flags, CONSOLIDATION_ON);
       try {
-        await upsertIPO(repo!, record(), 'NSE').catch(() => undefined);
-        expect(await count()).toBe(1);
-        await orchestrator.consolidatedUpsertIPO(record(), 'NSE').catch(() => undefined);
-        expect(await count()).toBe(1);
+        const writer = new DataConsolidationOrchestrator(repo!, new FieldSourcesRepository(db as never, null as never), new DataConflictsRepository(db as never, null as never), null);
+        const result = await writer.consolidatedUpsertIPO(record, 'NSE');
+        // It reports a held record as a result, not as a throw; no other skip is a right answer here.
+        if (result.skipped) expect(result.skipReason).toMatch(/^HELD_FOR_REVIEW/);
       } finally {
-        await db!.execute(sql`DELETE FROM ipos WHERE company_name ILIKE 'Shri%'`);
+        Object.assign(flags, before);
       }
+    },
+  };
+  it.each([
+    ['persister', 'short', 'Shriram Food'],
+    ['persister', 'one-slip', 'Shriran Food Industry'],
+    ['orchestrator', 'short', 'Shriram Food'],
+    ['orchestrator', 'one-slip', 'Shriran Food Industry'],
+  ] as const)('a one-day window on the %s path makes no second page beside the %s-name early page', async (path, _kind, page) => {
+    await seed(1, page, 'SME');
+    const record = {
+      companyName: 'Shriram Food Industry Limited', segment: 'SME', offeringType: 'IPO', status: 'CLOSED',
+      openDate: soon, closeDate: soon, priceRangeMin: 100, priceRangeMax: 105,
+      sourceKeys: [{ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'T255ONEDAY' }],
+    } as never;
+    try {
+      await ONE_DAY_PATHS[path](record).catch((e: unknown) => {
+        // A held record is the other right answer; any other failure would pass the count below for nothing.
+        if (!(e instanceof IdentityHeldForReviewError)) throw e;
+      });
+      const pages = (await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE company_name ILIKE 'Shri%'`)) as unknown as { rows: { n: number }[] };
+      expect(pages.rows[0].n).toBe(1);
+    } finally {
+      await db!.execute(sql`DELETE FROM ipos WHERE company_name ILIKE 'Shri%'`);
     }
-  );
+  });
 
   it('is off without the switch', async () => {
     delete process.env.ENABLE_EARLY_PAGE_JOIN;
