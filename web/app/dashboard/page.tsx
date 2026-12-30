@@ -10,7 +10,6 @@ import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/servi
 
 // SEO Metadata - Using centralized SEO utilities
 const listingMetadata = generateIPOListingMetadata();
-// The generator names /ipos, which is not a route; this page is /dashboard.
 export const metadata: Metadata = {
   ...listingMetadata,
   alternates: { canonical: './' },
