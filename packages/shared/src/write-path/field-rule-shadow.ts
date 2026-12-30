@@ -1,8 +1,9 @@
+import { sql } from 'drizzle-orm';
 import { logger } from '../logger';
-import { RegulatoryLimitsRepository } from '../repositories/regulatory-limits-repository';
 import { istDayIso } from '../utils/ist-day';
 import { validateFieldRules, type FieldRuleIssue, type IpoFieldInput } from './field-rules';
-import { LIMIT_KEYS, type RegulatoryLimitRow } from './regulatory-limits';
+import type { AdminClaimDb } from './admin-claim';
+import type { RegulatoryLimitRow } from './regulatory-limits';
 import type { WinnerCompareInput } from './shadow-winner-compare';
 
 // Requirement 4.3 (row E-W3-field-checks): every door's write is judged by `validateFieldRules` with
@@ -22,12 +23,14 @@ let warnedNoLimits = false;
 
 const readers = new WeakMap<object, LimitsLoader>();
 
-/** The limits reader for one database handle. */
-export function dbLimitsLoader(db: object): LimitsLoader {
+/** The limits reader for one database handle, read the way the rank rules are (rank-rule-store.ts). */
+export function dbLimitsLoader(db: AdminClaimDb): LimitsLoader {
   let reader = readers.get(db);
   if (!reader) {
-    const repository = new RegulatoryLimitsRepository(db as never, undefined as never);
-    reader = async () => (await Promise.all(Object.values(LIMIT_KEYS).map((key) => repository.listByRule(key)))).flat();
+    reader = async () => {
+      const result = (await db.execute(sql`SELECT rule_key AS "ruleKey", segment, value, effective_from::text AS "effectiveFrom", effective_to::text AS "effectiveTo", verified, source FROM regulatory_limits`)) as { rows?: RegulatoryLimitRow[] } | RegulatoryLimitRow[];
+      return Array.isArray(result) ? result : (result.rows ?? []);
+    };
     readers.set(db, reader);
   }
   return reader;

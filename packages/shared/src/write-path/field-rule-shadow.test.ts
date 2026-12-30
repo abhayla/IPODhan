@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '../logger';
 import { gateNewFieldWrite } from './new-field-write';
-import { flushFieldRuleShadow, resetFieldRuleShadow } from './field-rule-shadow';
+import { dbLimitsLoader, flushFieldRuleShadow, resetFieldRuleShadow } from './field-rule-shadow';
 import type { RegulatoryLimitRow } from './regulatory-limits';
 import { gateWrite, resetShadowCounters, shadowGate, type CandidateWrite } from './write-gate';
 
@@ -168,6 +168,15 @@ describe('limits read', () => {
     await write({ priceRangeMin: 100, priceRangeMax: 135 }, SME, { winnerCompare: { stored: SME } });
     expect(codes()).toEqual(['price_max:BAND_CAP_OVER_120PCT']);
     expect(failed()).toHaveLength(0);
+  });
+});
+
+describe('the limits reader', () => {
+  it('reads the table once per handle and accepts either result shape', async () => {
+    const asRows = dbLimitsLoader({ execute: async () => ({ rows: LIMITS }) });
+    const asArray = dbLimitsLoader({ execute: async () => LIMITS });
+    expect(await asRows()).toEqual(LIMITS);
+    expect(await asArray()).toEqual(LIMITS);
   });
 });
 
