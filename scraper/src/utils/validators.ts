@@ -138,6 +138,17 @@ export const ScrapedIPOSchema = z.object({
 
 export type ScrapedIPO = z.infer<typeof ScrapedIPOSchema>;
 
+// E-bse-missing-date-today: BSE alone may send no status (no window and no stated withdrawal or
+// postponement), so the stored one stays. Every other source is still refused without one.
+export const BSEScrapedIPOSchema = ScrapedIPOSchema.safeExtend({
+  status: ScrapedIPOSchema.shape.status.optional(),
+});
+
+export function validateBSEIPOData(data: unknown): ReturnType<typeof validateIPOData> {
+  const parsed = BSEScrapedIPOSchema.safeParse(data);
+  return parsed.success ? { success: true, data: parsed.data as ScrapedIPO } : { success: false, error: parsed.error };
+}
+
 // ==================== MONEYCONTROL IPO SCHEMA ====================
 
 export const MoneycontrolIPOSchema = ScrapedIPOSchema.merge(z.object({

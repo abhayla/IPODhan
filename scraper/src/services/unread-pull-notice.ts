@@ -98,11 +98,12 @@ export async function reportUnreadNotice(input: UnreadNoticeInput, deps?: Unread
 
 /** The data job's read of a BSE record: only an upcoming or open issue (a pulled or closed one needs no alert). */
 export async function reportUnreadBseNotice(
-  ipo: { companyName: string; status: string },
+  ipo: { companyName: string; status?: string },
   detail: { ScripName?: string; Notes?: string; Remarks?: string; Public_Notices?: string },
   deps?: UnreadNoticeDeps,
 ): Promise<void> {
-  if (ipo.status !== 'UPCOMING' && ipo.status !== 'OPEN') return;
+  // No status (a BSE record without dates) says nothing about the issue being over: still report.
+  if (ipo.status && ipo.status !== 'UPCOMING' && ipo.status !== 'OPEN') return;
   const texts = [detail.Notes, detail.Remarks, detail.Public_Notices];
   await reportUnreadNotice({ companyName: ipo.companyName, recordNames: [detail.ScripName], source: 'BSE', texts }, deps);
 }

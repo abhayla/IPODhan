@@ -8,6 +8,8 @@ import { applyExchangeListingPrice, type ExchangeListingPriceResult } from '@ipo
 import { getListingPerformanceKey } from '@ipodhan/shared/cache/cache-keys';
 import { listingGain } from '@ipodhan/shared/utils/listing-day';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
+import { listingPerformance } from '@ipodhan/shared/db/schema';
+import type { ListingDayQuoteWrite } from '../scrapers/listing-day-quote.js';
 import type { ListingDayCandidate, ListingDayPrice, ListingDayWritten } from '../scrapers/listing-day-price-step.js';
 import { sqlRows } from './identity-db.js';
 import { webClaim } from './write-source-claims.js';
@@ -30,7 +32,7 @@ async function alertReplacedPrice(deps: ListingPriceAlertDeps, ipoId: string, so
   try {
     if (await deps.isClaimed(key)) return;
     const out = await deps.send('P2', `[${env}] ${r.companyName}: ${source} replaced the admin's listing price`, {
-      body: `${r.companyName} (${r.slug}): the ${source} daily file says the listing price is ${r.newPrice}; the admin had ${was}. The exchange value is live${result.ipoLocked ? ' and the IPO stays locked' : ''} (D233). Audit row ${r.auditId}.`,
+      body: `${r.companyName} (${r.slug}): the ${source} daily file says the listing price is ${r.newPrice}; the admin had ${was}. The listing gain was worked again from it. The exchange value is live${result.ipoLocked ? ' and the IPO stays locked' : ''} (D233). Audit row ${r.auditId}.`,
       type: 'admin-listing-price',
       dedupeKey: key,
     });
@@ -62,6 +64,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
            i.listing_date::text AS "listingDate", NULLIF(i.isin, '') AS isin, NULLIF(i.bse_scrip_code, '') AS "bseScripCode",
            NULLIF(i.symbol, '') AS symbol, COALESCE(p.issue_price,
              CASE WHEN i.price_range_min = i.price_range_max THEN i.price_range_max END)::float8 AS "issuePrice",
+           i.price_range_min::float8 AS "priceBandMin", i.price_range_max::float8 AS "priceBandMax", i.segment::text AS segment,
            i.listing_exchanges AS "listingExchanges", d.designated_exchange AS "designatedExchange",
            p.data_source::text AS "storedSource", p.listing_price::float8 AS "storedListingPrice", p.listing_open_price::text AS "storedOpen", p.listing_close_price::text AS "storedClose", p.listing_high_price::text AS "storedHigh", p.listing_low_price::text AS "storedLow",
            EXISTS (SELECT 1 FROM field_protection_metadata h WHERE h.ipo_id = i.id AND h.table_name = 'listing_performance'
@@ -88,6 +91,7 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
   return rows.map((r) => ({
     ...r,
     ipoLocked: scraperWriteBlockedRaw(r).locked,
+    hidden: scraperWriteBlockedRaw(r).hidden,
     dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,
     fileConfirmedBy:
       // An admin save keeps the file's tool on the record: only the value-matched mark below confirms an admin's price.
@@ -96,6 +100,63 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
         : Number(r.confirmedValue) === Number(r.storedListingPrice) ? r.confirmedBy : null,
     closeUnconfirmed: !!r.closeSource && r.closeSource !== 'ADMIN' && r.closeTool !== LISTING_DAY_TOOL,
   })) as unknown as ListingDayCandidate[];
+}
+
+export const LISTING_DAY_QUOTE_TOOL = 'listing-day-quote';
+
+/**
+ * Writes the intraday listing price and closing price into blanks only. A hold, a lock, a hidden IPO, an admin's
+ * price or a figure already stored keeps what is there. The daily file later confirms or replaces both (D216).
+ */
+export function listingDayQuoteWriter(redis: Redis) {
+  return async (c: ListingDayCandidate, q: ListingDayQuoteWrite): Promise<ListingDayWritten> => {
+    const nothing = { open: false, close: false };
+    const written = await db.transaction(async (tx) => {
+      const block = sqlRows<Parameters<typeof scraperWriteBlockedRaw>[0]>(await tx.execute(
+        sql`SELECT ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${c.id}::uuid FOR NO KEY UPDATE`))[0];
+      const state = scraperWriteBlockedRaw(block);
+      if (!block || state.hidden || state.locked) return nothing;
+      const held = sqlRows(await tx.execute(sql`SELECT 1 FROM field_protection_metadata
+        WHERE ipo_id = ${c.id}::uuid AND table_name = 'listing_performance' AND is_protected
+          AND field_name IN ('listingPrice', 'listingOpenPrice', 'listingGainPercent', 'listingClosePrice')`));
+      if (held.length > 0) return nothing;
+      const [stored] = sqlRows<{ price: number | null; open: number | null; close: number | null; source: string | null }>(await tx.execute(sql`
+        SELECT listing_price::float8 AS price, listing_open_price::float8 AS open, listing_close_price::float8 AS close, data_source::text AS source
+          FROM listing_performance WHERE ipo_id = ${c.id}::uuid FOR UPDATE`));
+      if (stored?.source === 'MANUAL' && Number(stored.price) > 0) return nothing;
+      const open = !(Number(stored?.open) > 0);
+      const price = open ? q.open : Number(stored!.open);
+      const close = q.close !== null && !(Number(stored?.close) > 0 && Number(stored?.open) > 0);
+      if (!open && !close) return nothing;
+      const gain = q.issuePrice ? listingGain(price, q.issuePrice) : null;
+      const figures = {
+        ...(open
+          // A MANUAL row with no price (the admin typed only an issue price) must not turn this quote into an admin's price.
+          ? { dataSource: 'SCRAPER' as const, listingPrice: price, listingOpenPrice: price.toFixed(2), listingGainPercent: gain === null ? null : gain.toFixed(2), ...(q.issuePrice ? { issuePrice: q.issuePrice } : {}) }
+          : {}),
+        ...(close ? { listingClosePrice: q.close!.toFixed(2) } : {}),
+      };
+      await tx
+        .insert(listingPerformance)
+        .values({ ipoId: c.id, symbol: c.symbol, companyName: c.companyName, listingDate: c.listingDate, dataSource: 'SCRAPER', ...figures })
+        .onConflictDoUpdate({ target: listingPerformance.ipoId, set: { ...figures, lastUpdated: sql`now()` } });
+      const sources = new FieldSourcesRepository(tx, redis);
+      for (const [fieldName, value] of [['listingPrice', open ? price : null], ['listingClosePrice', close ? q.close : null]] as const) {
+        if (value === null) continue;
+        await sources.trackFieldUpdate({
+          ipoId: c.id, tableName: 'listing_performance', fieldName, source: q.exchange, confidence: 90, incomingValue: value.toFixed(2),
+          previousValue: null, dataLineage: { tool: LISTING_DAY_QUOTE_TOOL, url: q.url }, updatedBy: LISTING_DAY_QUOTE_TOOL,
+        });
+      }
+      return { open, close };
+    });
+    if (written.open || written.close) {
+      await new IPORepository(db, redis).invalidateIpoCache(c.id, c.slug);
+      await redis.del(getListingPerformanceKey(c.id)).catch(() => undefined);
+      await redis.del(`ipo:detail:${c.slug}`).catch(() => undefined);
+    }
+    return written;
+  };
 }
 
 /** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */

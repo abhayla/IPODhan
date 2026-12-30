@@ -250,6 +250,7 @@ describe('reportUnreadBseNotice (the data job reads upcoming and open records)',
     ['OPEN', 1],
     ['CLOSED', 0],
     ['WITHDRAWN', 0],
+    [undefined, 1], // a record without dates carries no status
   ])('%s -> %i alert', async (status, calls) => {
     const send = vi.fn().mockResolvedValue({ sent: true });
     await reportUnreadBseNotice({ companyName: 'Alpha Limited', status }, detail, {
