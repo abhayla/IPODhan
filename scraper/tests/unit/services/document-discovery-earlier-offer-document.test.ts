@@ -64,9 +64,15 @@ const bseCore = (url: string) => {
 type Row = DocumentSinkInput & { id: string; createdAt: Date };
 function sink() {
   const rows: Row[] = [];
+  const faults = { failNextSave: false };
   return {
     rows,
+    faults,
     async upsertDocument(doc: DocumentSinkInput) {
+      if (faults.failNextSave) {
+        faults.failNextSave = false;
+        throw new Error('save failed');
+      }
       const hit = rows.find((r) => r.url === doc.url);
       if (hit) {
         Object.assign(hit, { sha256: doc.sha256, type: doc.type });
@@ -202,6 +208,20 @@ describe('earlier offer document answered under the Prospectus link', () => {
     h.source.lastModified = 'Thu, 17 Aug 2034 07:00:00 GMT';
     await h.run();
     await h.run();
+    expect(h.gets).toHaveLength(3);
+  });
+
+  it('fetches a revised document again when saving it failed', async () => {
+    const h = await harness('MAINBOARD', ['BSE']);
+    await h.run();
+    h.source.zip = zipOf('Red Herring Prospectus.pdf', pdf('S'));
+    h.source.lastModified = 'Fri, 28 Aug 2026 12:00:00 GMT';
+    const before = h.documents.rows[0].sha256;
+    h.documents.faults.failNextSave = true;
+    await h.run().catch(() => undefined);
+    await h.run();
+    await h.run();
+    expect(h.documents.rows[0].sha256).not.toBe(before);
     expect(h.gets).toHaveLength(3);
   });
 

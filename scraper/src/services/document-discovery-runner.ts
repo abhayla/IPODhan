@@ -1632,8 +1632,8 @@ export class DocumentDiscoveryRunner {
       thirdPartyCopy,
     });
     if (identity.verdict === 'refused') {
-      // refused bytes are still downloaded bytes: without this they are fetched again on every run
-      await this.rememberServerDate(ipo.id, candidate.url);
+      // Another company's CIN is final for these bytes; "unverified" or a date refusal can pass later.
+      if (identity.reason === 'identity_cin_mismatch') await this.rememberServerDate(ipo.id, candidate.url);
       attempts.push({
         source: candidate.source,
         http: 200,
@@ -1664,7 +1664,6 @@ export class DocumentDiscoveryRunner {
       return null;
     }
 
-    await this.rememberServerDate(ipo.id, candidate.url);
     const doc = await this.deps.documents.upsertDocument({
       ipoId: ipo.id,
       type: storedType,
@@ -1684,6 +1683,8 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       ...(verdict.zipPosition ? { partNumber: verdict.zipPosition } : {}),
     });
+    // Only once the row holds this file: noted earlier, a failed save would hide it until it is re-dated.
+    await this.rememberServerDate(ipo.id, candidate.url);
     if (thirdPartyCopy) noteThirdPartyCopy(doc.id);
     seenBySha.set(verdict.sha256, { documentId: doc.id, docType: storedType });
 
