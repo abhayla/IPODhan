@@ -178,6 +178,16 @@ describe('scraper/src/index.ts one-shot --source=all path', () => {
     expect(exitSpy).toHaveBeenCalledWith(0);
   });
 
+  it('reports the step as failed when the listing report could not be read (W2A-13)', async () => {
+    updateListingPerformanceMock.mockResolvedValueOnce({ sourceReadFailure: 'Chittorgarh listing report read failed: no table' });
+    const { triggerListingPerformanceUpdate } = await import('../../src/index.js');
+
+    await expect(triggerListingPerformanceUpdate()).resolves.toEqual({
+      status: 'failed',
+      reason: 'Chittorgarh listing report read failed: no table',
+    });
+  });
+
   it('skips the update (without failing the run) when the cadence guard says no', async () => {
     shouldRunListingPerformanceUpdateMock.mockReturnValueOnce(false);
 

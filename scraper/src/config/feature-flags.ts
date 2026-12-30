@@ -146,6 +146,13 @@ export const FEATURE_FLAGS = {
   ENABLE_HOLIDAY_LIST_SYNC: slotAwareFlagDefault('ENABLE_HOLIDAY_LIST_SYNC'),
 
   /**
+   * W11-01 (requirement 11.3): the daily run clears what another company's document wrote
+   * (scheduler/jobs/foreign-document-job.ts). OFF: it only lists what it would clear. On by default on staging,
+   * off on production until the test-site list has been checked row by row.
+   */
+  ENABLE_FOREIGN_DOCUMENT_CLEAR: slotAwareFlagDefault('ENABLE_FOREIGN_DOCUMENT_CLEAR'),
+
+  /**
    * OD-187 (owner, 2026-12-13): the daily reconcile also re-corrects value fields (issue size first) of
    * IPOs listed under 30 days ago, not only CLOSED ones. Same slot-aware default as the reconcile itself.
    */

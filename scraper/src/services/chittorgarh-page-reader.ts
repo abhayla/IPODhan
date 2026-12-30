@@ -1,3 +1,5 @@
+import { ChittorgarhIpoPageGone } from '../scrapers/nse-host-guard.js';
+
 /**
  * One reader for the Chittorgarh detail pages of a cycle, shared by every fill step (R-group14 W1, W2): each page is
  * asked once, requests are spaced, and a site that stops answering costs a few timeouts, not the whole cycle.
@@ -37,7 +39,8 @@ export interface PageReaderOptions {
 }
 
 /** The site answered and has no such page: that says nothing about the next one. */
-const pageMissing = (err: unknown): boolean => /\bHTTP (404|410)\b/.test(err instanceof Error ? err.message : String(err));
+export const pageMissing = (err: unknown): boolean =>
+  err instanceof ChittorgarhIpoPageGone || /\bHTTP (404|410)\b/.test(err instanceof Error ? err.message : String(err));
 
 export function createCyclePageReader(fetchHtml: (url: string) => Promise<string>, opts: PageReaderOptions = {}) {
   const pauseMs = opts.pauseMs ?? PAGE_PAUSE_MS;

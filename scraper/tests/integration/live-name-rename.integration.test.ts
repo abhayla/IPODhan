@@ -1,7 +1,7 @@
 // Requirement 3.2 (row E-symbol-match-renames-ipo): through the real live save, an exchange record that
 // carries the IPO's symbol but another company's name is held and flagged; it never renames the page.
-import { beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, like } from 'drizzle-orm';
 import * as H from './live-save-harness';
 
 let env: H.Env;
@@ -200,4 +200,63 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       expect(await holds()).toBe(flagged);
     });
   }
+});
+
+// Requirement 3.2: another symbol is held before any name step can write it onto the page (row E-shree-shri-held).
+const ANOTHER_SYMBOL = [
+  ['the same spelling', (x: string) => `Jai Shree ${x} Limited`, (x: string) => `Jai Shree ${x} Limited`],
+  ['Sri, first word', (x: string) => `Shree ${x} Limited`, (x: string) => `Sri ${x} Limited`],
+  ['Sri, middle word', (x: string) => `Jai Shree ${x} Limited`, (x: string) => `Jai Sri ${x} Limited`],
+  ['Sri, last word', (x: string) => `${x} Shree Limited`, (x: string) => `${x} Sri Limited`],
+] as const;
+
+// Shree and Sri are read as one name only by the early-page join, so both switch settings are run.
+for (const join of ['true', 'false']) for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(`${t}: another symbol, early-page join ${join}`, () => {
+  let before: string | undefined;
+  beforeAll(() => { before = process.env.ENABLE_EARLY_PAGE_JOIN; process.env.ENABLE_EARLY_PAGE_JOIN = join; });
+  afterAll(() => { if (before === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = before; });
+  for (const s of EXCHANGES[t]) {
+    it.each(ANOTHER_SYMBOL)(`${s}: a record under another symbol writes nothing on any of three sends (%s)`, async (_what, stored, sent) => {
+      // Two invented words, as in the failed test case: long enough for the fuzzy name step to reach across one Shree-to-Sri change.
+      const word = H.inventName().name.replace(/ Industries Limited$/, '');
+      // The record sends the usual lot (H.base), which is a possible one, so validation lets it reach identity.
+      const lotSize = H.base(t).lot - (t === 'MB' ? 40 : 200);
+      const seeded = await H.seedIpo(env, t, 'OPEN', { ...STORED, lotSize, companyName: stored(word), slug: `${stored(word)} ${t} ${s} ${join}`.toLowerCase().replace(/ /g, '-') });
+      const ipo = { ...seeded, name: stored(word) };
+      const theirs = { ...ipo, name: sent(word), symbol: `ZZ${seeded.n}Q` };
+      const flagged = await holds();
+      for (let cycle = 0; cycle < 3; cycle++) {
+        await feed(s, theirs);
+        const after = await page(ipo);
+        expect([after.companyName, after.symbol, after.lotSize]).toEqual([ipo.name, ipo.symbol, lotSize]);
+      }
+      // Read as one name: held and flagged. With the join off a Sri spelling is simply another name.
+      if (join === 'true' || stored(word) === sent(word)) expect(await holds()).toBeGreaterThan(flagged);
+      await env.db.delete(env.schema.ipos).where(like(env.schema.ipos.companyName, `%${word}%`));
+    });
+  }
+});
+
+// OD-83: the live-figures and opening-day runs save the relaunch's NSE number without writing the symbol.
+for (const t of ['MB', 'NSE'] as H.Type[]) describe(`${t}: a relaunch under a new symbol, saved first by a run that writes no symbol`, () => {
+  it('is written by the full run on every send, and never held', async () => {
+    const ipo = await H.seedIpo(env, t, 'OPEN');
+    await feed('NSE', ipo);
+    const keys = () => env.db.select().from(env.schema.ipoSourceKeys).where(eq(env.schema.ipoSourceKeys.ipoId, ipo.id));
+    const [first] = await keys();
+    const symbol = `NW${ipo.n}Q`;
+    const relaunch = { ...ipo, symbol, phase: 'UPCOMING' as const };
+    const next = H.base(t, 'UPCOMING');
+    const repo = new scope.IPORepository(env.db, env.redis as never);
+    await repo.bindSourceKeys(ipo.id, [{
+      source: 'NSE', keyType: 'NSE_ISSUE', keyValue: first.keyValue.replace(ipo.symbol, symbol),
+      attrs: first.attrs as never, recordOpenDate: next.open,
+    }], { boundVia: 'NAME', boundBy: 'scraper:NSE' });
+    expect((await keys()).map((k) => k.state).sort()).toEqual(['ACTIVE', 'SUPERSEDED']);
+    const flagged = await holds();
+    for (let cycle = 0; cycle < 3; cycle++) await feed('NSE', relaunch);
+    const after = await page(ipo);
+    expect([after.symbol, after.openDate]).toEqual([symbol, next.open]);
+    expect(await holds()).toBe(flagged);
+  });
 });

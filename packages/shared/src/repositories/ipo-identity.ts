@@ -44,7 +44,13 @@ import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-wr
 import { logger } from '../logger';
 import { and, eq, inArray } from 'drizzle-orm';
 import { auditLogs, fieldSources, ipoSourceKeys } from '../db/schema';
-import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
+import {
+  companyNameRelation,
+  decideEarlyJoin,
+  differsOnlyInShriSpelling,
+  EARLY_HOLD_MARK,
+  judgeEarlyPage,
+} from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
@@ -74,6 +80,9 @@ import {
   SourceKeySupersededError,
   IpoHiddenError,
   sameIpoBySymbol,
+  od83Supersedes,
+  isAdminRemovedSourceKey,
+  sameKeyValue,
   type SourceKeyRef,
 } from './ipo-source-keys';
 import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
@@ -547,7 +556,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   // A known CIN or ISIN that differs proves another company (OD-69): that page is neither joined nor waited for.
   const isin = normalizeSourceKeyValue(identity.isin);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin));
-  const decision = decideEarlyJoin(earlyRecord(identity), candidates, rules);
+  const decision = decideEarlyJoin(earlyRecord(identity), await withVariantSymbols(repo, identity.companyName, candidates), rules);
   if (decision.verdict === 'NONE') return null;
   if (decision.verdict === 'BIND') {
     const row = await ipoRepository.findByIdUncached(decision.id);
@@ -603,8 +612,19 @@ const earlyRecord = (identity: IpoIdentity) => {
     closeDate: oneDay ? null : close,
     priceMin: Number(identity.priceRangeMin) || null,
     priceMax: Number(identity.priceRangeMax) || null,
+    symbol: identity.symbol ?? null,
   };
 };
+
+/** The early rows carry no symbol; it is read where the spelling makes it decide (requirement 3.2). */
+function withVariantSymbols<T extends { id: string; name: string }>(
+  repo: Pick<IPORepository, 'findByIdUncached'>,
+  name: string,
+  rows: T[]
+): Promise<Array<T & { symbol?: string | null }>> {
+  return Promise.all(rows.map(async (r) =>
+    differsOnlyInShriSpelling(r.name, name) ? { ...r, symbol: (await repo.findByIdUncached(r.id))?.symbol ?? null } : r));
+}
 
 /** The symbol is not used: rule 1.18 would not join its page to this record. */
 interface KeyRefused { refusedPageId: string }
@@ -632,6 +652,7 @@ async function ownPageOverKey(
     name: keyPage.companyName, status: keyPage.status, offeringType: keyPage.offeringType, segment: keyPage.segment,
     openDate: day(keyPage.openDate), closeDate: day(keyPage.closeDate), listingDate: day(keyPage.listingDate),
     priceMin: Number(keyPage.priceRangeMin) || null, priceMax: Number(keyPage.priceRangeMax) || null,
+    symbol: keyPage.symbol,
   };
   const record = earlyRecord(identity);
   const typed = { ...record, offeringType: identity.offeringType };
@@ -649,8 +670,10 @@ async function ownPageOverKey(
     .map((r) => ({ ...r, early: true }));
   // A symbol page the rule joins is itself the record's own: only a page of the very same name outranks it.
   const symbolJoins = key === 'symbol' && judgeEarlyPage(record, page, rules).verdict === 'JOIN';
-  const rivals = symbolJoins ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME') : others;
-  const decision = decideEarlyJoin(record, rivals, rules);
+  const rivals = symbolJoins
+    ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME' && !differsOnlyInShriSpelling(r.name, record.name))
+    : others;
+  const decision = decideEarlyJoin(record, await withVariantSymbols(repo, record.name, rivals), rules);
   if (decision.verdict === 'HOLD') {
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', decision.ids.map((id) => others.find((r) => r.id === id)!), decision.reason);
   }
@@ -915,6 +938,7 @@ async function resolveIpoRowVisibleOrHidden(
   const db = keys.length > 0 ? sourceKeyDb(ipoRepository) : null;
   if (!db) {
     const ordered = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
+    if (ordered.row) await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, ordered.row as IPO);
     return closingJoinHold(ipoRepository, rawIdentity, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
   }
 
@@ -926,6 +950,7 @@ async function resolveIpoRowVisibleOrHidden(
         if (!(await keysSetByAdmin(db, byKey.keyIds))) {
           const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
           await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
+          await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
         }
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
@@ -998,6 +1023,7 @@ async function resolveIpoRowVisibleOrHidden(
       throw await held(plan.reason ?? 'key_contradiction on a fallback bind');
     }
     await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
+    await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
   }
   return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
@@ -1061,6 +1087,69 @@ async function namesBeforeAdminName(ipoRepository: IPORepository, ipoId: string)
 /** A shortened or one-letter-off name, or a company suffix, does not make another company. */
 const isSameCompanyName = (a: string, b: string): boolean =>
   companyNameRelation(a, b) !== 'DIFFERENT' || strictIdentityCompanyName(a) === strictIdentityCompanyName(b);
+
+/** OD-83: the record is the relaunch of the offering this page's saved NSE symbol stands for. */
+async function relaunchedUnderNewSymbol(
+  db: Parameters<typeof resolveBySourceKeys>[0],
+  identity: IpoIdentity,
+  ipoId: string,
+  pageSymbol: string
+): Promise<boolean> {
+  const refs = normalizeSourceKeyRefs(identity.sourceKeys ?? []).filter((k) => k.keyType === 'NSE_ISSUE');
+  if (refs.length === 0) return false;
+  const saved = await db.select().from(ipoSourceKeys).where(eq(ipoSourceKeys.ipoId, ipoId));
+  const underPageSymbol = saved.filter((k) => k.keyType === 'NSE_ISSUE' && k.keyValue.split('|')[0] === pageSymbol);
+  return underPageSymbol.some((old) => {
+    if (old.state === 'ACTIVE') return refs.some((ref) => od83Supersedes(old, ref).ok);
+    // The relaunch may already be saved by a run that writes no symbol (live figures, opening day).
+    let next = old;
+    for (let hop = 0; hop < saved.length && next.state === 'SUPERSEDED' && !isAdminRemovedSourceKey(next); hop++) {
+      const newer = saved.find((k) => k.id === next.supersededBy);
+      if (!newer) return false;
+      next = newer;
+    }
+    return next.state === 'ACTIVE' && refs.some((ref) => sameKeyValue('NSE_ISSUE', ref.keyValue, next.keyValue));
+  });
+}
+
+/**
+ * Requirement 3.2: a record under another symbol than the page's writes nothing, whichever step bound it, so
+ * this runs before the caller can write and before any name step's write can make the two symbols agree. Only
+ * symbols of one exchange are compared. Two rules explain a difference: a symbol the page is remembered under
+ * (spec 9.2 item 26) and an NSE relaunch under a new symbol (OD-83).
+ */
+async function holdRecordUnderAnotherSymbol(
+  ipoRepository: IPORepository,
+  rawIdentity: IpoIdentity,
+  row: IPO
+): Promise<void> {
+  const incoming = normalizeSourceKeyValue(rawIdentity.symbol);
+  const stored = normalizeSourceKeyValue(row.symbol);
+  if (!incoming || !stored || incoming === stored) return;
+  const sources: string[] = (rawIdentity.sourceKeys ?? []).map((k) => k.source);
+  // A record that names no source may be an exchange's; a hidden page takes no write anyway.
+  if (sources.length > 0 && !sources.includes('NSE') && !sources.includes('BSE')) return;
+  if (rawIdentity.holdOrigin === 'admin-create' || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
+  const identity = stripIncomingDecoration(rawIdentity);
+
+  const db = sourceKeyDb(ipoRepository);
+  if (db) {
+    const [written] = await db.select({ source: fieldSources.source }).from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, row.id), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.fieldName, 'symbol')))
+      .limit(1);
+    const otherExchange = (written?.source === 'NSE' || written?.source === 'BSE')
+      && sources.length > 0 && !sources.includes(written.source);
+    if (otherExchange || await relaunchedUnderNewSymbol(db, identity, row.id, stored)) return;
+  }
+  if (judgeAliasMatch(identity, row as never, 'SYMBOL', stored).kind === 'bind') {
+    const holders = await keyTierCandidates(ipoRepository, 'symbol', incoming, identity.offeringType);
+    if (holders.some((h) => h.id === row.id)) return;
+  }
+  await holdAliasOnlyMatch(ipoRepository, identity, {
+    candidate: row,
+    reason: `symbol ${incoming} is not ${stored}, the symbol of "${row.companyName}" (requirement 3.2)`,
+  });
+}
 
 /**
  * Requirement 3.2: a code that points to another company is held. An exchange record whose name is a different
