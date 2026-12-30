@@ -139,6 +139,7 @@ describe.skipIf(!DATABASE_URL)('admin-alert loaders on a real database', () => {
     const events = (await dbAuditEventsLoader(db as never)(new Date(Date.now() - 3_600_000)))
       .filter((e) => e.ipoId === IPO_OPEN && e.type === 'symbol-join-refused');
     expect(events).toHaveLength(1);
+    expect(events[0].record).toBe('Item16 Open Limited');
     const digest = buildAdminDigest([], events, { env: 'test', day: '2026-09-29' });
     expect(digest.body).toContain('Item16 Open Ltd (OPEN): A record with this symbol was not joined, check for a second page');
   });
