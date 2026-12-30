@@ -137,6 +137,7 @@ function getPool(): Pool {
         ? {
             ...resolveDiscreteDbParams(),
             options: '-c timezone=UTC', // Force session UTC (#28)
+            application_name: process.env.name || 'web', // named in the lock guard's log
             // ==================== CONNECTION POOL SIZE (T-242 M3) ====================
             // Env-driven so the Linux deploy's worst-case connection count (web
             // instances x pool + shared + calendar) can be capped under the
@@ -159,6 +160,7 @@ function getPool(): Pool {
         : {
             connectionString: process.env.DATABASE_URL,
             options: '-c timezone=UTC', // Force session UTC (#28)
+            application_name: process.env.name || 'web', // named in the lock guard's log
             max: poolMax,
             min: poolMin,
             idleTimeoutMillis: 30000,

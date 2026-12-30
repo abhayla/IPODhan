@@ -137,6 +137,8 @@ function initPool(): Pool {
       ? {
           ...resolveDiscreteDbParams(),
           options: '-c timezone=UTC',
+          // Named so the lock guard's log says which program tried (pm2 sets `name`).
+          application_name: process.env.name || process.argv[1]?.split('/').slice(-2).join('/'),
           max,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis,
@@ -146,6 +148,8 @@ function initPool(): Pool {
       : {
           connectionString: process.env.DATABASE_URL,
           options: '-c timezone=UTC',
+          // Named so the lock guard's log says which program tried (pm2 sets `name`).
+          application_name: process.env.name || process.argv[1]?.split('/').slice(-2).join('/'),
           max,
           idleTimeoutMillis: 30000,
           connectionTimeoutMillis,
