@@ -53,6 +53,7 @@ import {
 } from '../utils/identity-decoration';
 import { normalizeCompanyNameForMatching } from '../utils/company-name-normalizer';
 import { normalizeCin } from '../utils/cin';
+import { slotAwareSwitch } from '../utils/slot-switches';
 import { generateIPOSlug } from '../utils/slug';
 import { classifyPrefixBoundary } from './ipo-repository';
 import type { IPORepository } from './ipo-repository';
@@ -497,7 +498,7 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
 
 /** OD-111: an admin create is not an exchange record, so it is created as with the switch off. */
 const earlyPageJoinOn = (identity: Pick<IpoIdentity, 'holdOrigin'>) =>
-  process.env.ENABLE_EARLY_PAGE_JOIN === 'true' && identity.holdOrigin !== 'admin-create';
+  slotAwareSwitch('ENABLE_EARLY_PAGE_JOIN') && identity.holdOrigin !== 'admin-create';
 
 /**
  * The exchange whose record the early-page rule judges. UNKNOWN: no source key at all, so it may be an exchange's.
@@ -528,7 +529,7 @@ async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, 
 
 /**
  * OD-255 / OD-256: an exchange record that nothing else binds is judged against the early pages made
- * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (off unless 'true'). A failed lookup
+ * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (unset: test site only). A failed lookup
  * fails the record, never creates: creating blind is how a page gets doubled.
  */
 async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, cin: string | null): Promise<IPO | null> {
