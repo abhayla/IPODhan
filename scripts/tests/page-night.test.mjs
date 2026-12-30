@@ -84,7 +84,7 @@ test('a value check that read too few offer documents is not a check', () => {
 
 test('the job log carries the result, since the morning routine cannot download the artifact', () => {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,falseAbsence,total:\.counts\.total\}' tonight\/result\.json\)"/);
+  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
 });
 
 // W12-01, requirement 12.7: the morning advert check reaches the run record and the tracker rows
@@ -185,4 +185,21 @@ test('a row only when a claim is new; a standing one is not reported as new agai
   assert.deepEqual(rows.map((r) => [r.id, r.newIpos, r.allIpos, r.count]), [['E-npc-lotSize-false-not-stated', ['b'], ['a', 'b'], 2]]);
   assert.deepEqual(falseAbsenceRows(two, two), []);
   assert.equal(falseAbsenceRows(undefined, two)[0].newIpos.length, 2);
+});
+
+test('the report writes the list, its rows and the job-log line, and keeps the night before out of the new ones', () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'night-'));
+  const [cur, prev, out] = ['tonight', 'previous', 'out'].map((n) => join(dir, n));
+  for (const d of [cur, prev]) fs.mkdirSync(d);
+  const current = { summary: { currentIpos: 1, pagesRead: 1 }, ...claimNight('a', 'SME', { cg: true, pageHtml: gone }) };
+  fs.writeFileSync(join(cur, 'page-completeness.json'), JSON.stringify(current));
+  const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('../page-night-report.mjs', import.meta.url)), '--current', cur, '--previous', join(prev, 'page-completeness.json'), '--out', out], { encoding: 'utf8' });
+  const read = () => JSON.parse(fs.readFileSync(join(out, 'result.json'), 'utf8'));
+  const first = run();
+  assert.match(first.stdout, /FALSE_ABSENCE \{"named":\[\{"slug":"a"/);
+  assert.deepEqual(read().newRows.map((r) => r.id), ['E-npc-lotSize-false-not-stated']);
+  assert.match(fs.readFileSync(join(out, 'result.md'), 'utf8'), /a: lotSize \(Chittorgarh shows a value\)/);
+  fs.writeFileSync(join(prev, 'result.json'), JSON.stringify(read()));
+  run();
+  assert.deepEqual([read().newRows, read().falseAbsence.named.length], [[], 1]);
 });

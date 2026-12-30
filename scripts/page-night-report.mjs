@@ -131,5 +131,7 @@ const md = [
 mkdirSync(a.out, { recursive: true });
 writeFileSync(`${a.out}/result.json`, JSON.stringify(result, null, 1));
 writeFileSync(`${a.out}/result.md`, `${md}\n`);
+// The job log is what a cloud session can read: the whole list, not only tonight's new rows.
+console.log(`FALSE_ABSENCE ${JSON.stringify(absence)}`);
 console.log(JSON.stringify({ ok: result.ok, problems: bad, pages: result.pages, total: result.counts?.total ?? null, newRows: result.newRows.length }));
 if (!result.ok) { console.error(`nightly page check FAILED: ${bad.join('; ')}`); process.exit(2); }
