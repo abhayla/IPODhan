@@ -608,6 +608,7 @@ function runScript(w, extra = []) {
   const file = join(dir, 'world.json');
   writeFileSync(file, JSON.stringify(w));
   const out = join(dir, 'out.json');
+  // install-order-ok: the preload and the audit script import node builtins and local lib files only
   const run = spawnSync(process.execPath, ['--import', pathToFileURL(join(here, 'fixtures', 'reference-diff-fake-fetch.mjs')).href, join(here, '..', 'audit-reference-diff.mjs'), '--base', 'https://slot.test', '--json', out, ...extra], { env: { ...process.env, FAKE_REFERENCE: file }, encoding: 'utf8' });
   const report = existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null;
   return { code: run.status, report, log: `${run.stdout}${run.stderr}`, out, dir };
