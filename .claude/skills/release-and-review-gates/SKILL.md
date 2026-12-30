@@ -33,6 +33,20 @@ The test site is held only for what needs it. `release-brief.mjs` runs from a ch
 
 A command without `--stage` runs everything in one go: only for a release already under way.
 
+## Running the check on GitHub (requirement 14.5)
+
+The same stages run in `release-brief.yml`, which needs no thread once started. Make the files as above, then:
+
+1. `node scripts/ci/release-reviews.mjs pack --candidate <C> --out <dir> --reviews <page> ... --known-red <file> --tests-prod <file> --tests-candidate <file> --last-old-tests <file|none> --live-values <lv.json> --push`.
+   It prints `inputs=release-inputs/<...>`. The repository is public: only the fields the checks read are sent.
+2. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f inputs=<that branch> -f stage=1`.
+   For stage 2 add `-f stage=2 -f stage1_run=<run id of stage 1>` and pack again if the review records changed
+   (the release review GO is a review record).
+3. The brief is in the run summary and the `release-brief-<C>` artifact. A check whose file was not sent reads INPUT MISSING.
+
+A candidate whose `ci.yml` run skipped Build or Lighthouse reads CI FAIL: run `ci.yml` on a version that has them run
+after a red browser step.
+
 ## Plain-document PRs (owner 2026-12-26, row E-docs-only-checks)
 
 A PR whose every changed file is a plain document merges on "Review lines" alone, which runs the secret scan, decision-number
