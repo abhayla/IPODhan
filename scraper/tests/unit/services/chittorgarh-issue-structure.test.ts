@@ -502,6 +502,15 @@ describe('the fresh share count is not the offer total', () => {
     expect(planIssueStructureFill(page, withSale, nothingMine).disagreements[0]).toMatch(/offer of 5600000/);
   });
 
+  it("does not let a superseded prospectus total unsettle the current one", () => {
+    const current = { ...receipt('totalSharesAtCap', 5641600), isActive: true };
+    const superseded = { ...receipt('totalSharesAtCap', 5600000), isActive: false };
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [current, superseded] }, nothingMine);
+    expect(p.disagreements.join()).not.toMatch(/our document prints/);
+    const both = planIssueStructureFill(page, { ...empty(), receipts: [current, { ...superseded, isActive: true }] }, nothingMine);
+    expect(both.disagreements[0]).toMatch(/two different offer totals/);
+  });
+
   it.each([
     ['the page split is unread', { freshShares: null, ofsShares: null }, []],
     ['an older filing read an offer for sale', { freshShares: 5641600, ofsShares: 0 }, [{ ...receipt('ofsShares', 1080000), docType: 'RHP' }]],
