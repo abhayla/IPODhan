@@ -272,17 +272,20 @@ function planReservation(page: CgIssueStructure, stored: StoredStructure, last: 
 const OFFER_SLACK = 10;
 
 /**
- * The offer figure our own document prints, when the page's differs from it; else null. `sharesAtCap` is the fresh
- * count under its earlier name, so it is held against the page's fresh count, not its total. A draft's figure is not
- * held against the page: the offer may have been resized since.
+ * The offer figure our own document prints, when the page's differs from it; else null. Where a total was read, the
+ * newest filing's total alone decides: an agreeing fresh count says nothing about an offer for sale. `sharesAtCap`,
+ * the fresh count under its earlier name, is held against the page's fresh count only when no total was read. A
+ * draft's figure is not held against the page: the offer may have been resized since.
  */
 function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): number | null {
   if (page.totalShares === null) return null;
-  const printed = (stored.receipts ?? [])
-    .filter((r) => r.table === 'ipo_valuation' && (r.field === 'totalSharesAtCap' || r.field === 'sharesAtCap') && r.docType !== 'DRHP' && Number(r.value) > 0)
-    .map((r) => ({ value: Number(r.value), page: r.field === 'sharesAtCap' ? (page.freshShares ?? page.totalShares!) : page.totalShares! }));
-  if (printed.length === 0 || printed.some((v) => Math.abs(v.value - v.page) <= OFFER_SLACK)) return null;
-  return filedOfferTotal(stored) ?? printed[0].value;
+  const total = filedOfferTotal(stored);
+  if (total !== null) return Math.abs(total - page.totalShares) <= OFFER_SLACK ? null : total;
+  const fresh = (stored.receipts ?? [])
+    .filter((r) => r.table === 'ipo_valuation' && r.field === 'sharesAtCap' && r.docType !== 'DRHP' && Number(r.value) > 0)
+    .map((r) => Number(r.value));
+  const pageFresh = page.freshShares ?? page.totalShares;
+  return fresh.length === 0 || fresh.some((v) => Math.abs(v - pageFresh) <= OFFER_SLACK) ? null : fresh[0];
 }
 
 /** The offer total the newest filing prints: the prospectus's, else the RHP's, else another final document's. */

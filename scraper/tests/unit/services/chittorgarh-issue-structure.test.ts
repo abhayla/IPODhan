@@ -476,4 +476,19 @@ describe('the fresh share count is not the offer total', () => {
     const p = planIssueStructureFill(page, { ...empty(), receipts: [receipt('sharesAtCap', 4640000), receipt('totalSharesAtCap', 5640000)] }, nothingMine);
     expect(p.disagreements[0]).toMatch(/offer of 5640000/);
   });
+
+  // An offer for sale: the fresh count can agree while the page's total is wrong.
+  it('raises the clash when the fresh count agrees and the total differs, and takes back its own counts', () => {
+    const stored = { ...empty(), receipts: [receipt('sharesAtCap', 4641600), receipt('totalSharesAtCap', 5600000)], details: { marketMakerShares: 283200 } };
+    const mine: LastWritten = (t, f) => (t === 'ipo_details' && f === 'marketMakerShares' ? '283200' : undefined);
+    const p = planIssueStructureFill({ ...page, marketMakerShares: 283200 }, stored, mine);
+    expect(p.disagreements[0]).toMatch(/offer of 5600000/);
+    expect(p.ipo_details.marketMakerShares).toBeNull();
+  });
+
+  it("takes the prospectus total over an RHP total equal to the page's", () => {
+    const rhp = { ...receipt('totalSharesAtCap', 5641600), docType: 'RHP' };
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [rhp, receipt('totalSharesAtCap', 5600000)] }, nothingMine);
+    expect(p.disagreements[0]).toMatch(/offer of 5600000/);
+  });
 });
