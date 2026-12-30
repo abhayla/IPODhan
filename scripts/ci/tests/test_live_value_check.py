@@ -840,9 +840,11 @@ class TesterFindings(Repo):
                   'exercised': ['scraper/src/services/saver.ts']}
         later = self.commit({'docs/x.md': 'x'})
         body = (f'Live values: WAIVED @ {head[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST\n'
-                f'Live value waived @ {head[:12]}: x ipos.lot_size :: page 4 of the advert coordinator (owner) 10:00 IST\n')
+                f'Live value waived @ {head[:12]}: x ipos.lot_size :: page 4 of the advert coordinator (owner) 10:00 IST\n'
+                f'Live IPO not judged @ {head[:12]}: y :: no filing document is stored coordinator (owner) 10:00 IST\n')
         out = lvc.carry(self.repo, report, later, 'main', body=body)
         self.assertIn(f'Live values: WAIVED @ {later[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST', out)
+        self.assertIn(f'Live IPO not judged @ {later[:12]}: y :: no filing document is stored coordinator (owner) 10:00 IST', out)
         self.assertEqual(sum(x.startswith('Live values:') for x in out), 1)  # two different ones conflict in the PR body
 
     def test_a_reading_with_unread_pages_is_not_cached(self):
@@ -857,6 +859,24 @@ class TesterFindings(Repo):
         with open(path, 'w') as fh:
             fh.write('not json')
         self.assertFalse(lvc.whole_reading(path))
+
+
+class RunLineNamesUnjudged(unittest.TestCase):
+    """The line a waiver is checked against names every IPO the run did not judge (requirement 13.7)."""
+
+    HEAD = 'h' * 40
+
+    def test_every_unjudged_ipo_is_named(self):
+        line = lvc.run_line(self.HEAD, [], lvc.not_judged(['a', 'b', 'c'], ['c'], {'b': 'x', 'a': 'y'}), True)
+        self.assertEqual(line, f"Live values run: @ {'h' * 12} 0 values need a waiver; IPOs not judged: a, b; cannot judge")
+
+    def test_an_ipo_with_no_document_is_named_beside_the_unjudged_ones(self):
+        self.assertEqual(lvc.not_judged(['a', 'b', 'c'], ['c'], {'b': 'x'}), ['a', 'b'])
+        self.assertEqual(lvc.not_judged(['b', 'a'], [], {}), ['a', 'b'])
+
+    def test_a_full_run_says_none_and_a_try_out_says_so(self):
+        self.assertTrue(lvc.run_line(self.HEAD, [], lvc.not_judged(['a'], ['a'], {})).endswith('IPOs not judged: none'))
+        self.assertTrue(lvc.run_line(self.HEAD, [], [], try_out=True).endswith('IPOs not judged: none; try-out only'))
 
 
 if __name__ == '__main__':

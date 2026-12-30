@@ -91,4 +91,6 @@ its switches, its packages or the file changes.
 Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
 all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>
 coordinator (owner) <HH:MM> IST` on one line; and one line per value,
-`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
+`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`; and, for every slug the run line
+lists after `IPOs not judged:`, one line `Live IPO not judged @ <head>: <slug> :: <reason> coordinator (owner) <HH:MM> IST`.
+`--slugs` or `--base` give a try-out only, which cannot be waived.
