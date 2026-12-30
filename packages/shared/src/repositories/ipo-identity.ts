@@ -1071,20 +1071,15 @@ const isSameCompanyName = (a: string, b: string): boolean =>
   companyNameRelation(a, b) !== 'DIFFERENT' || strictIdentityCompanyName(a) === strictIdentityCompanyName(b);
 
 /**
- * A Shree / Shri / Sri variant is the page's own name only while no symbol, open date or band known on both
- * sides disagrees; otherwise it may be another current company.
+ * Every record judged here reached the page by a code, so a Shree / Shri / Sri variant is the page's own name
+ * (a postponed or re-priced IPO keeps receiving its record) unless the two symbols differ.
  */
 function isThisPagesName(name: string, identity: IpoIdentity, row: IPO): boolean {
   if (!isSameCompanyName(name, identity.companyName)) return false;
   if (!differsOnlyInShriSpelling(name, identity.companyName)) return true;
-  const record = earlyRecord(identity);
-  const disagrees = (a: unknown, b: unknown) => Boolean(a && b && a !== b);
-  return !(
-    disagrees(normalizeSourceKeyValue(identity.symbol), normalizeSourceKeyValue(row.symbol))
-    || disagrees(record.openDate, toCalendarDateString(row.openDate))
-    || disagrees(record.priceMin, Number(row.priceRangeMin))
-    || disagrees(record.priceMax, Number(row.priceRangeMax))
-  );
+  const inSymbol = normalizeSourceKeyValue(identity.symbol);
+  const rowSymbol = normalizeSourceKeyValue(row.symbol);
+  return !(inSymbol && rowSymbol && inSymbol !== rowSymbol);
 }
 
 /**

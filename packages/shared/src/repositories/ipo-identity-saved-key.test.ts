@@ -76,11 +76,21 @@ describe('saved exchange key, a Shree / Shri / Sri spelling (requirement 3.2)', 
   });
 
   it.each([
+    ['a postponed open date', { openDate: '2026-12-30', closeDate: '2027-01-01' }],
+    ['a raised upper band', { priceRangeMax: 110 }],
+  ])('binds its own record with %s', async (_what, over) => {
+    for (const board of boards) {
+      for (const symbol of ['KWAL', null]) {
+        const { flag, bound } = send(board, { ...over, symbol });
+        await expect(bound).resolves.toMatchObject({ id: 'ipo-1' });
+        expect(flag).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it.each([
     ['another rest of the name', { companyName: 'Shri Oswal Wires Limited' }],
     ['another symbol', { symbol: 'SOWL' }],
-    ['another open date', { openDate: '2026-12-29', closeDate: '2026-12-31' }],
-    ['another lower band', { priceRangeMin: 90 }],
-    ['another upper band', { priceRangeMax: 110 }],
   ])('holds a record with %s', async (_what, over) => {
     for (const board of boards) {
       const { flag, bound } = send(board, over);
@@ -89,11 +99,9 @@ describe('saved exchange key, a Shree / Shri / Sri spelling (requirement 3.2)', 
     }
   });
 
-  it('binds when the record or the page states no symbol, date or band', async () => {
-    const bare = send(boards[0], { symbol: null, openDate: null, closeDate: null, priceRangeMin: null, priceRangeMax: null });
-    await expect(bare.bound).resolves.toMatchObject({ id: 'ipo-1' });
-    const thin = send(boards[0], {}, { ...page, symbol: null, openDate: null, priceRangeMin: null, priceRangeMax: null });
-    await expect(thin.bound).resolves.toMatchObject({ id: 'ipo-1' });
+  it('binds when the page states no symbol, date or band', async () => {
+    const thin = { ...page, symbol: null, openDate: null, priceRangeMin: null, priceRangeMax: null };
+    await expect(send(boards[0], {}, thin).bound).resolves.toMatchObject({ id: 'ipo-1' });
   });
 
   it('the exact spelling is not held for a moved date or band', async () => {
