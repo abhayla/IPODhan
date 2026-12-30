@@ -1,5 +1,5 @@
-// The once-a-day identity work: the BSE number and ISIN fill (writes blanks only), the key lookup in shadow
-// (OD-248, OD-249) and the early-row recorder (OD-255). Only the fill writes an ipos column.
+// The once-a-day identity work: the BSE number and ISIN fill, the proof lookup (OD-248, OD-249, requirement 3.4) and the
+// early-row recorder (OD-255). The fill and, behind its switch, the lookup write ipos columns, into blanks only.
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
@@ -30,7 +30,7 @@ const NO_CACHE = { get: async () => null, set: async () => 'OK', setex: async ()
 
 export interface KeyRowLite {
   id: string; slug: string; name: string; status: string; isin: string | null; bseScripCode: string | null; cin: string | null;
-  bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean; offeringType?: string;
+  bseIpoNo: number | null; verifierUrl: string | null; isinTaken?: boolean; blocked?: boolean; offeringType?: string; closeDate?: string | null;
 }
 
 /** One exchange's own record of a security. An NSE-only issue has no BSE scrip code (OD-283). */
@@ -107,7 +107,7 @@ export async function keyFillReportLookbackDays(db: IdentityDb, rules: IdentityR
 async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = sql`TRUE`, types = "('IPO')", window = sql`COALESCE(i.listing_date, i.open_date) >= current_date - ${Math.ceil(rules['fill.recent_days'])}::int`): Promise<KeyRowLite[]> {
   return sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS name, i.status::text AS status, i.isin, i.bse_scrip_code AS "bseScripCode",
-           i.cin, i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", i.offering_type::text AS "offeringType", ${scraperWriteBlockSqlColumns()}
+           i.cin, i.close_date::text AS "closeDate", i.bse_ipo_no AS "bseIpoNo", i.verifier_url AS "verifierUrl", i.offering_type::text AS "offeringType", ${scraperWriteBlockSqlColumns()}
       FROM ipos i
      WHERE i.offering_type IN ${sql.raw(types)} AND i.hidden_at IS NULL
        AND (COALESCE(i.isin, '') = '' OR COALESCE(i.bse_scrip_code, '') = '' OR COALESCE(i.cin, '') = '')
@@ -117,7 +117,7 @@ async function recentKeyRows(db: IdentityDb, rules: IdentityRules, extraWhere = 
     id: String(r.id), slug: String(r.slug), name: String(r.name), status: String(r.status), isin: (r.isin as string) || null,
     bseScripCode: (r.bseScripCode as string) || null, cin: (r.cin as string) || null,
     bseIpoNo: r.bseIpoNo == null ? null : Number(r.bseIpoNo), verifierUrl: (r.verifierUrl as string) ?? null,
-    blocked: scraperWriteBlockedRaw(r as never).blocked, offeringType: String(r.offeringType),
+    blocked: scraperWriteBlockedRaw(r as never).blocked, offeringType: String(r.offeringType), closeDate: (r.closeDate as string) ?? null,
   }));
 }
 
@@ -229,28 +229,49 @@ export async function writeExchangeKeys(
   }
 }
 
+/** The stored offer document's cover, with the document it was read from. */
+export type CoverReading = ProofReading & { documentType?: string; sourceUrl?: string | null };
+
 export interface LookupReaders {
   master: BseScripMaster;
+  /** NSE's equity lists, the exchange reading of an NSE-only listed issue. */
+  nseRows?: readonly NseMasterRow[];
   /** The issue name on BSE's own issue page, for a row not yet listed. */
   readBseIssueName?: (bseIpoNo: number) => Promise<string | null>;
   /** The name and CIN the stored offer document's cover prints; null when there is none or it is unreadable. */
-  readCover: (ipoId: string, companyName: string) => Promise<ProofReading | null>;
+  readCover: (ipoId: string, companyName: string) => Promise<CoverReading | null>;
 }
 
-export interface LookupResult { looked: number; verdicts: Record<string, number> }
+export interface LookupResult { looked: number; verdicts: Record<string, number>; filed: Array<{ slug: string; fields: string[] }>; failed: string[] }
 
-/** OD-248 / OD-249 in shadow: what the proof lookup would answer for each recent row with a missing key. */
-export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, today: string, readers: LookupReaders, pages: readonly ReportPage[]): Promise<LookupResult> {
+const PROOF_TOOL = 'identity-proof-lookup';
+
+/** Requirement 3.4 covers upcoming, open and closed-within-7-days IPOs (D177); `today` is the IST day. */
+function isCurrent(row: KeyRowLite, today: string): boolean {
+  if (row.status === 'UPCOMING' || row.status === 'OPEN') return true;
+  const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+  return !!row.closeDate && row.closeDate >= weekAgo;
+}
+
+/**
+ * OD-248 / OD-249: what the proof lookup answers for each recent row with a missing key. Without `filing` it only
+ * records the answer. With it (requirement 3.4) a proven claim of a current IPO is written into the blank keys, and
+ * one the readings disagree on without a majority is held for the admin.
+ */
+export async function runKeyLookup(
+  db: IdentityDb, rules: IdentityRules, today: string, readers: LookupReaders, pages: readonly ReportPage[], filing?: { redis: Redis | null }
+): Promise<LookupResult> {
   const cap = rules['lookup.daily_cap_per_claim'];
   const done = new Map(sqlRows<{ key: string; n: number }>(await db.execute(sql`
     SELECT claim_key AS key, count(*)::int AS n FROM identity_observations WHERE kind = 'KEY_PROOF' AND observed_on = ${today} GROUP BY 1`)).map((r) => [r.key, r.n]));
   const listIsins = await ownListIsins(db, rules, pages);
   const rows = (await recentKeyRows(db, rules)).filter((r) => (done.get(r.id) ?? 0) < cap).slice(0, rules['lookup.claims_per_run']);
-  const out: LookupResult = { looked: 0, verdicts: {} };
+  const out: LookupResult = { looked: 0, verdicts: {}, filed: [], failed: [] };
   for (const row of rows) {
-    const scrip = scripFor(row, readers.master);
-    let exchange: ProofReading | null = scrip ? { name: scrip.name, isin: scrip.isin || null, scripCode: scrip.scripCode } : null;
-    let cover: ProofReading | null = null;
+    const listIsin = listIsins.get(row.id) ?? null;
+    const scrip: KeyScrip | null = scripFor(row, readers.master) ?? nseScripFor(readers.nseRows ?? [], listIsin);
+    let exchange: ProofReading | null = scrip ? { name: scrip.name, isin: scrip.isin || null, scripCode: scrip.scripCode || null } : null;
+    let cover: CoverReading | null = null;
     const errors: string[] = [];
     try {
       if (!exchange && row.bseIpoNo && readers.readBseIssueName) {
@@ -262,14 +283,94 @@ export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, t
       // A source that could not be read is "not found", never a guess; its cause is kept.
       errors.push(error instanceof Error ? error.message : String(error));
     }
-    const listIsin = listIsins.get(row.id) ?? null;
     const proof = proveKeys(row.name, exchange, cover, listIsin ? { isin: listIsin } : null);
     const label = proof.verdict === 'BIND' ? (proof.odd ? `BIND_ODD_${proof.odd.toUpperCase()}` : 'BIND') : proof.reason;
     out.verdicts[label] = (out.verdicts[label] ?? 0) + 1;
     out.looked++;
-    await saveObservation(db, { kind: 'KEY_PROOF', claimKey: row.id, ipoId: row.id, observedOn: today, payload: { slug: row.slug, exchange, cover, third: listIsin, proof, errors } });
+    let filed: string[] | undefined;
+    if (filing && !row.blocked && isCurrent(row, today)) {
+      try {
+        if (proof.verdict === 'BIND') {
+          filed = await fileProvenKeys(db, filing.redis, row, proof.keys, { exchange, cover, odd: proof.odd }, scrip);
+          if (filed.length) out.filed.push({ slug: row.slug, fields: filed });
+          await closeProofHold(db, row.id);
+        } else if (proof.reason === 'NO_MAJORITY' && (!row.isin || !row.cin)) {
+          await holdProofClaim(db, row, `proof lookup NO_MAJORITY: exchange reads "${exchange?.name}", offer-document cover ${cover?.name ? `reads "${cover.name}"` : 'does not name the company'}; no third reading decides.`);
+        }
+      } catch (error) {
+        const message = `${row.slug}: ${error instanceof Error ? error.message : String(error)}`;
+        out.failed.push(message);
+        errors.push(message);
+      }
+    }
+    await saveObservation(db, { kind: 'KEY_PROOF', claimKey: row.id, ipoId: row.id, observedOn: today, payload: { slug: row.slug, exchange, cover, third: listIsin, proof, errors, ...(filed ? { filed } : {}) } });
   }
   return out;
+}
+
+/** Writes the blank keys a proof gives, each with its source and both readings. A stored value is never replaced. */
+async function fileProvenKeys(
+  db: IdentityDb, redis: Redis | null, row: KeyRowLite, keys: { isin: string | null; cin: string | null; scripCode: string | null },
+  proofs: { exchange: ProofReading | null; cover: CoverReading | null; odd: 'exchange' | 'cover' | null }, scrip: KeyScrip | null
+): Promise<string[]> {
+  // app-clock-ok: read time of the two proofs for the gate's provenance, never ordered against a database time
+  const readAt = new Date();
+  const exchange = scrip?.exchange ?? 'BSE';
+  const stored = await db.transaction(async (tx) => {
+    const cur = sqlRows<{ isin: string | null; code: string | null; cin: string | null; taken: boolean }>(await tx.execute(sql`
+      SELECT isin, bse_scrip_code AS code, cin,
+             EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${keys.isin} OR o.bse_scrip_code = ${keys.scripCode})) AS taken
+        FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
+    if (!cur) return [];
+    if (cur.taken) throw new Error(`proven ISIN ${keys.isin} or BSE code ${keys.scripCode} is on another IPO; nothing written`);
+    const fields = [
+      // Two IPOs of one company share its CIN, so the CIN has no "taken" test.
+      { name: 'cin', value: keys.cin, blank: !cur.cin, source: 'DRHP', url: proofs.cover?.sourceUrl, winnerSource: proofs.cover?.documentType },
+      // The cover's ISIN is filed only when it won two against one; it is then the document's value, not the exchange's.
+      keys.isin === proofs.exchange?.isin?.toUpperCase()
+        ? { name: 'isin', value: keys.isin, blank: !cur.isin, source: exchange, url: scrip?.sourceUrl, winnerSource: undefined }
+        : { name: 'isin', value: keys.isin, blank: !cur.isin, source: 'DRHP', url: proofs.cover?.sourceUrl, winnerSource: proofs.cover?.documentType },
+      { name: 'bseScripCode', value: keys.scripCode, blank: !cur.code, source: 'BSE', url: scrip?.sourceUrl, winnerSource: undefined },
+    ].filter((f) => f.value && f.blank);
+    const written: string[] = [];
+    for (const source of new Set(fields.map((f) => f.source))) {
+      const own = fields.filter((f) => f.source === source);
+      const options = exchangeKeyFillWriteOptions(PROOF_TOOL, source === 'NSE' ? 'NSE' : 'BSE', own[0].url ?? undefined, readAt);
+      const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, Object.fromEntries(own.map((f) => [f.name, f.value])) as never, {
+        ...options, claim: { ...options.claim, source, winnerSource: own[0].winnerSource },
+      });
+      for (const f of own.filter((x) => !dropped.includes(x.name))) {
+        const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
+          ipoId: row.id, tableName: 'ipos', fieldName: f.name, source: f.source as 'BSE', confidence: 95, previousValue: null, incomingValue: f.value!,
+          dataLineage: { tool: PROOF_TOOL, method: 'PROOF_LOOKUP', od: 'OD-248', documentType: proofs.cover?.documentType, documentUrl: proofs.cover?.sourceUrl, proofs }, updatedBy: PROOF_TOOL,
+        });
+        if (!stamped) throw new Error(`provenance row of ${row.slug} ${f.name} was not written; nothing written`);
+        written.push(f.name);
+      }
+    }
+    return written;
+  });
+  if (stored.length && redis) {
+    await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
+    await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
+  }
+  return stored;
+}
+
+const proofHoldKey = (ipoId: string) => `proof:${ipoId}`;
+
+/** One held claim per IPO, in the same list as every other hold: the holds step announces it (OD-256). */
+async function holdProofClaim(db: IdentityDb, row: KeyRowLite, reason: string): Promise<void> {
+  const key = proofHoldKey(row.id);
+  await db.execute(sql`
+    INSERT INTO identity_holds (claim_key, ipo_id, incoming_slug, claim, reason, candidates, first_seen_at, last_seen_at)
+    SELECT ${key}, ${row.id}, ${row.slug}, ${JSON.stringify({ companyName: row.name })}::jsonb, ${reason}, ${JSON.stringify([{ id: row.id, slug: row.slug }])}::jsonb, now(), now()
+     WHERE NOT EXISTS (SELECT 1 FROM identity_holds h WHERE h.claim_key = ${key} AND h.state = 'DECIDED')
+    ON CONFLICT (claim_key) WHERE state = 'OPEN' DO UPDATE SET last_seen_at = excluded.last_seen_at, reason = excluded.reason`);
+}
+
+async function closeProofHold(db: IdentityDb, ipoId: string): Promise<void> {
+  await db.execute(sql`UPDATE identity_holds SET state = 'RESOLVED', closed_at = now() WHERE claim_key = ${proofHoldKey(ipoId)} AND state = 'OPEN'`);
 }
 
 /**

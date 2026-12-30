@@ -5,21 +5,21 @@ import { coverNamesCompany } from './document-download-verifier.js';
 import { collectReportPagesFor, type IdentityCycleDeps } from './identity-cycle-types.js';
 import { recheckHolds, syncHolds } from './identity-holds-job.js';
 import { runListingDebutKeyFill } from './listing-debut-key.js';
-import { keyFillReportLookbackDays, runBseKeyFill, runEarlyRowRecorder, runKeyLookupShadow } from './identity-daily.js';
+import { keyFillReportLookbackDays, runBseKeyFill, runEarlyRowRecorder, runKeyLookup, type CoverReading } from './identity-daily.js';
 import { loadIdentityRules, saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
 import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
-import type { ProofReading } from '@ipodhan/shared/write-path';
+import { FEATURE_FLAGS } from '../config/feature-flags.js';
 
 const MAX_COVER_BYTES = 40 * 1024 * 1024;
 const CIN = /\b[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}\b/;
 
 /** Page 1 of the newest stored offer document: the name it carries and the CIN it prints. */
-export async function readStoredCover(db: IdentityDb, ipoId: string, companyName: string): Promise<ProofReading | null> {
-  const docs = sqlRows<{ type: string; sha256: string }>(await db.execute(sql`
-    SELECT type::text AS type, sha256 FROM documents
+export async function readStoredCover(db: IdentityDb, ipoId: string, companyName: string): Promise<CoverReading | null> {
+  const docs = sqlRows<{ type: string; sha256: string; url: string | null }>(await db.execute(sql`
+    SELECT type::text AS type, sha256, url FROM documents
      WHERE ipo_id = ${ipoId} AND is_active IS NOT FALSE AND sha256 IS NOT NULL AND type::text IN ('PROSPECTUS','RHP','DRHP')
      ORDER BY CASE type::text WHEN 'PROSPECTUS' THEN 1 WHEN 'RHP' THEN 2 ELSE 3 END LIMIT 3`));
   for (const d of docs) {
@@ -29,7 +29,7 @@ export async function readStoredCover(db: IdentityDb, ipoId: string, companyName
     if (size > MAX_COVER_BYTES) continue;
     const cover = await extractCoverText(fs.readFileSync(file));
     if (cover.usable === false) continue;
-    return { name: coverNamesCompany(cover.text, companyName) ? companyName : null, cin: CIN.exec(cover.text.toUpperCase())?.[0] ?? null };
+    return { name: coverNamesCompany(cover.text, companyName) ? companyName : null, cin: CIN.exec(cover.text.toUpperCase())?.[0] ?? null, documentType: d.type, sourceUrl: d.url };
   }
   return null;
 }
@@ -98,11 +98,16 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
       if (result.sourceError) { errors.push(`identity bse-key-fill: ${result.sourceError}`); ok = false; }
       return result;
     })) && ok;
-    ok = (await part('key-lookup-shadow', () => runKeyLookupShadow(deps.db, rules, deps.today, {
-      master: scrips,
-      readBseIssueName: deps.readBseIssueName,
-      readCover: (ipoId, name) => readStoredCover(deps.db, ipoId, name),
-    }, pages))) && ok;
+    ok = (await part('key-lookup', async () => {
+      const result = await runKeyLookup(deps.db, rules, deps.today, {
+        master: scrips,
+        nseRows,
+        readBseIssueName: deps.readBseIssueName,
+        readCover: (ipoId, name) => readStoredCover(deps.db, ipoId, name),
+      }, pages, FEATURE_FLAGS.ENABLE_PROOF_LOOKUP_FILING ? { redis: deps.redis } : undefined);
+      if (result.failed.length) { errors.push(`identity key-lookup: ${result.failed.join('; ')}`); ok = false; }
+      return result;
+    })) && ok;
   }
   // Outside the block above: NSE listings need no scrip master. A failed daily file never holds the whole day.
   ok = (await part('debut-key-fill', () => debutFill(deps, errors, master, nseRows))) && ok;

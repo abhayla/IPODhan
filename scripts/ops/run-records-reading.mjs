@@ -333,7 +333,7 @@ async function readDb(env) {
     console.log(`KEY_PROOF_CURRENT lines=${proofs.length} ipos=${new Set(proofs.map((r) => r.slug)).size}`);
     for (const r of proofs) {
       const { payload, ...stored } = r;
-      print('KEY_PROOF', { ...stored, exchange: payload.exchange, cover: payload.cover, third: payload.third, proof: payload.proof, errors: payload.errors });
+      print('KEY_PROOF', { ...stored, exchange: payload.exchange, cover: payload.cover, third: payload.third, proof: payload.proof, errors: payload.errors, filed: payload.filed });
     }
     await client.query('ROLLBACK');
     return 0;
