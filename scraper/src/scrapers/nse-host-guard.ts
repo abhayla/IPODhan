@@ -126,6 +126,9 @@ export async function readChittorgarhReport<T extends { reportTableData: unknown
   return json as T;
 }
 
+/** A dead IPO id: Chittorgarh sends it to a report list page. As good as a 404, the site itself is answering. */
+export class ChittorgarhIpoPageGone extends Error {}
+
 /**
  * An IPO detail page names itself in its canonical link. A home, list or block page answers 200 too (a dead
  * IPO id is redirected to a report list), and reading it would report every field as not printed.
@@ -135,9 +138,10 @@ export function assertChittorgarhIpoPage(html: string, url: string): void {
   const canonical = /\bhref="([^"]*)"/i.exec(tag)?.[1] ?? '';
   const named = isAllowedChittorgarhUrl(canonical) ? ipoPageId(canonical) : null;
   const asked = ipoPageId(url);
-  if (named === null || (asked !== null && asked !== named)) {
-    throw new Error(`Chittorgarh answered ${url} with a page that is not that IPO's detail page`);
-  }
+  if (named !== null && (asked === null || asked === named)) return;
+  const message = `Chittorgarh answered ${url} with a page that is not that IPO's detail page`;
+  const listPage = isAllowedChittorgarhUrl(canonical) && new URL(canonical).pathname.startsWith('/report/');
+  throw listPage ? new ChittorgarhIpoPageGone(message) : new Error(message);
 }
 
 function ipoPageId(url: string): string | null {

@@ -13,6 +13,7 @@ import { fetchChittorgarhAPI, scrapeChittorgarhIPOs } from '../../../src/scraper
 import { fetchChittorgarhDetailHtml } from '../../../src/scrapers/chittorgarh-detail-sector.js';
 import { fetchChittorgarhListingRows } from '../../../src/scrapers/chittorgarh-listing-scraper.js';
 import { fetchChittorgarhProspectusRows } from '../../../src/scrapers/chittorgarh-document-scraper.js';
+import { createCyclePageReader } from '../../../src/services/chittorgarh-page-reader.js';
 
 const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url)), 'utf8');
 const report82 = JSON.parse(fixture('chittorgarh/report82-live-2026-12-18.json')).rows.concat(
@@ -129,6 +130,23 @@ describe('Chittorgarh reports', () => {
     const scraped = await scrapeChittorgarhIPOs();
     expect(scraped.ipos.length).toBeGreaterThan(0);
     expect(scraped.readFailures).toBeUndefined();
+  });
+});
+
+describe('Chittorgarh page reader', () => {
+  const reading = async (html: string) => {
+    serve(() => answer(html));
+    const reader = createCyclePageReader(fetchChittorgarhDetailHtml, { pauseMs: 0 });
+    for (const id of [1, 2, 3]) await reader.fetchHtml(`https://www.chittorgarh.com/ipo/a-ipo/${id}/`).catch(() => {});
+    return reader.summary().stopped;
+  };
+
+  it('three dead IPO links do not stop the cycle', async () => {
+    await expect(reading(fixture('chittorgarh/chittorgarh-dead-ipo-link-head-2026-12-30.html'))).resolves.toBeNull();
+  });
+
+  it('three block pages still stop it', async () => {
+    await expect(reading(BLOCK_PAGE)).resolves.toBe('failures');
   });
 });
 

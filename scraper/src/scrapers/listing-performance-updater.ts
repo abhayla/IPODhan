@@ -76,6 +76,8 @@ export interface ListingPerformanceUpdateResult {
   failures: number;
   duration: number;
   timestamp: string;
+  /** Why the listing report could not be read; the rest of the step still ran. */
+  sourceReadFailure?: string;
 }
 
 /**
@@ -170,7 +172,15 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     const exchangeWritten = await readListingDayPrices(redis);
 
     // Step 2: the aggregator's day-1 close: evidence that an IPO listed, never shown as its listing price.
-    const listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
+    let listingRows: Awaited<ReturnType<typeof fetchChittorgarhListingRows>> = [];
+    let sourceReadFailure: string | undefined;
+    try {
+      listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
+    } catch (error) {
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
+      sourceReadFailure = `${error instanceof Error ? error.message : String(error)}${cause ? `: ${cause}` : ''}`;
+      logger.error({ error: sourceReadFailure }, 'Listing report read failed - the other listing reads still run');
+    }
     logger.info({ listingRows: listingRows.length }, 'Chittorgarh listing rows fetched');
 
     if (listingRows.length === 0) {
@@ -287,6 +297,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       failures,
       duration,
       timestamp,
+      ...(sourceReadFailure && { sourceReadFailure }),
     };
 
     logger.info(result, 'Listing performance update completed');

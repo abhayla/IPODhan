@@ -157,4 +157,22 @@ describe('updateListingPerformance — history cache invalidation (F1)', () => {
     expect(result.recordsUpdated).toBe(0);
     expect(invalidateHistoryCache).not.toHaveBeenCalled();
   });
+
+  it('a failed listing report read still reads daily closes and purges, and is reported (W2A-13)', async () => {
+    const { fetchChittorgarhListingRows } = await import('../../../src/scrapers/chittorgarh-listing-scraper.js');
+    const { loadDailyCloseCandidates } = await import('../../../src/services/daily-close-store.js');
+    const { loadShareActionCandidates } = await import('../../../src/services/share-action-store.js');
+    vi.mocked(fetchChittorgarhListingRows).mockRejectedValueOnce(
+      new Error('Chittorgarh listing report read failed', { cause: new Error('no table') })
+    );
+    planResult = { records: [planRecord], skipped: [] };
+
+    const { updateListingPerformance } = await import('../../../src/scrapers/listing-performance-updater.js');
+    const result = await updateListingPerformance();
+
+    expect(result.sourceReadFailure).toBe('Chittorgarh listing report read failed: no table');
+    expect(loadShareActionCandidates).toHaveBeenCalled();
+    expect(loadDailyCloseCandidates).toHaveBeenCalled();
+    expect(invalidateHistoryCache).toHaveBeenCalledTimes(1);
+  });
 });
