@@ -138,12 +138,12 @@ export function generateIPOListingMetadata(): Metadata {
       'IPO calendar',
     ],
     alternates: {
-      canonical: `${BASE_URL}/ipos`,
+      canonical: `${BASE_URL}/dashboard`,
     },
     openGraph: {
       type: 'website',
       locale: 'en_IN',
-      url: `${BASE_URL}/ipos`,
+      url: `${BASE_URL}/dashboard`,
       siteName: 'IPO Dhan',
       title: 'Current IPOs - Live Subscription Data',
       description,

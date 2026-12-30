@@ -58,7 +58,7 @@ describe('SEO Metadata Generation', () => {
 
       expect(metadata.title).toContain('IPO');
       expect(metadata.description).toBeDefined();
-      expect(metadata.alternates?.canonical).toContain('/ipos');
+      expect(metadata.alternates?.canonical).toContain('/dashboard');
     });
 
     it('should have proper SEO tags', () => {
