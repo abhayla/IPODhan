@@ -1759,6 +1759,7 @@ jobs:
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts
+          tests/integration/source-rows.integration.test.ts
           tests/integration/one-day-exchange-window.integration.test.ts
           tests/integration/cg-new-row-dates.integration.test.ts
           tests/integration/hard-date-source-order.integration.test.ts
