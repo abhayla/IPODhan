@@ -20,6 +20,14 @@
 //           checks read the runs already made since --since (default: the candidate's commit time); audit:prod and
 //           the value check only read the public sites. Its verdict says "would be", for comparison with the release.
 // Exit 0 = GO-READY, 1 = NOT-READY, 2 = the brief could not be built.
+//
+// Two stages (D289, requirement 14.3): the test site is held only for what needs it.
+//   --stage 1 [--live-values <report of live-value-check.py>]   before taking the test site, also while another release
+//             holds it: CI on the version, live values, pre-flight and every git and record check. Asks the test site
+//             for nothing. Writes <out>/stage1.json. Exit 0 = passed.
+//   --stage 2 --stage1 <out>/stage1.json   once the version is on the test site. Refuses unless stage 1 passed for
+//             this version within 24 h. Its brief carries stage 1's results and is the one the release review reads.
+// Without --stage every check runs in one go, for a release that began before the stages existed.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -187,9 +195,12 @@ export function sizeOfRelease({ prodSha, candidate, pulls, gone = new Set(), uni
 
 export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
 
-export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines, warnings = [] }) {
+export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines, warnings = [], stage }) {
   const v = verdict(checks);
-  const result = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
+  const full = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
+  // Stage 1 alone is never the release verdict, so it never says GO.
+  const early = v.ready ? 'STAGE 1 PASS (no test site used; not the release verdict)' : `STAGE 1 NOT PASSED: ${v.failed.join('; ')}`;
+  const result = stage === '1' ? early : full;
   const head = shadow ? `SHADOW (deploys nothing, not the release verdict): would be ${result}` : result;
   const out = [
     `# Release brief ${candidate.slice(0, 12)}`,
@@ -198,7 +209,7 @@ export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst
     '',
     ...warnings.flatMap((w) => [`**WARNING: ${w}**`, '']),
     `Candidate ${candidate}`,
-    `Production serves ${prodSha} (rollback sha). Staging serves ${stagingSha}.`,
+    `Production serves ${prodSha} (rollback sha).${stagingSha ? ` Staging serves ${stagingSha}.` : ''}`,
     `Started ${startedIst}, finished ${finishedIst}.`,
     '',
     '| Check | Result |',
@@ -213,6 +224,70 @@ export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst
 export function capped(list, n = 25) {
   return list.length > n ? [...list.slice(0, n), `... and ${list.length - n} more (see the run log)`] : list;
 }
+
+// ---- the two stages ----
+
+const DAY_MS = 24 * 3_600_000;
+const tooOld = (iso, now) => !(now - Date.parse(iso) <= DAY_MS);
+const sameSha = (a, b) => Boolean(a && b) && (a.startsWith(b) || b.startsWith(a));
+
+/** Why stage 2 may not start, or null. `contains(older, newer)` = older is an ancestor of newer. */
+export function stageRefusal({ record, candidate, prodSha, now, contains }) {
+  if (!record) return 'stage 1 has not run (no stage 1 record): run --stage 1 on this version first';
+  if (record.candidate !== candidate) return `stage 1 ran on the other version ${String(record.candidate).slice(0, 12)}, not ${candidate.slice(0, 12)}`;
+  if (record.passed !== true) return `stage 1 did not pass on this version: ${(record.failed ?? []).join('; ')}`;
+  if (tooOld(record.finishedAt, now)) return `stage 1 finished ${record.finishedAt}, older than 24 h: run it again`;
+  // The release holding the test site usually goes live in between. Stage 1 still covers the change only when live
+  // moved toward this version: what is left to release is then part of what stage 1 read.
+  if (prodSha !== record.prodSha && !(contains(record.prodSha, prodSha) && contains(prodSha, candidate))) {
+    return `production moved from ${String(record.prodSha).slice(0, 12)} to ${prodSha.slice(0, 12)}, which is not on the way to this version: run stage 1 again`;
+  }
+  return null;
+}
+
+const CI_CHECK = 'CI on the version';
+const BROWSER_STEP = 'Run E2E tests';
+
+/** Only the browser step may be red: old browser failures are judged by the two test lists (D178). */
+export function judgeCi({ run, jobs, candidate }) {
+  if (!run) return check(CI_CHECK, 'NOT RUN', ['no ci.yml run of this version']);
+  if (run.head_sha !== candidate) return check(CI_CHECK, 'FAIL', [`the run is of ${run.head_sha.slice(0, 12)}, not of this version: ${run.html_url}`]);
+  if (run.status !== 'completed') return check(CI_CHECK, 'NOT RUN', [`still ${run.status}: ${run.html_url}`]);
+  if (run.conclusion === 'success') return check(CI_CHECK, 'PASS', [run.html_url]);
+  const red = jobs.flatMap((j) => (j.steps ?? []).filter((s) => s.conclusion === 'failure').map((s) => s.name));
+  if (run.conclusion === 'failure' && red.length && red.every((n) => n === BROWSER_STEP)) {
+    return check(CI_CHECK, 'PASS', [`only "${BROWSER_STEP}" is red; browser tests are judged by the two test lists (D178): ${run.html_url}`]);
+  }
+  return check(CI_CHECK, 'FAIL', [`${run.conclusion}: ${red.join(', ') || 'no failed step named'}: ${run.html_url}`]);
+}
+
+const LIVE_CHECK = 'Live values: this version against live (D179)';
+
+/**
+ * The report of live-value-check.py. A value it cannot pass is listed for the release review, as before; it is
+ * not a new stop. A report of another version, another live version or another day does not count.
+ */
+export function judgeLiveValues({ report, candidate, prodSha, now }) {
+  if (!report) return inputMissing(LIVE_CHECK, [`input missing: --live-values <file> (live-value-check.py run --base ${prodSha.slice(0, 12)} --head ${candidate.slice(0, 12)} --report <file>)`]);
+  const wrong = [];
+  if (!sameSha(report.head, candidate)) wrong.push(`the report is of version ${String(report.head).slice(0, 12)}`);
+  if (!sameSha(report.base, prodSha)) wrong.push(`the report is against ${String(report.base).slice(0, 12)}, live is ${prodSha.slice(0, 12)}`);
+  if (tooOld(report.takenAt, now)) wrong.push(`the live values were read ${report.takenAt}, older than 24 h`);
+  if (wrong.length) return check(LIVE_CHECK, 'FAIL', wrong);
+  if (report.verdict === 'PASS' && !report.partial && !report.unexercised?.length) return check(LIVE_CHECK, 'PASS', ['verdict PASS']);
+  const values = (report.findings ?? []).filter((f) => ['FAIL', 'CANNOT'].includes(f.verdict));
+  return check(LIVE_CHECK, 'LISTED', [
+    `verdict ${report.verdict}: the release review judges each line below`,
+    // A release compares against live with --base, which the report marks the same way as a narrowed --slugs run.
+    ...(report.partial ? [`marked partial (--base or --slugs): ${report.slugs?.length ?? 0} IPOs read (${capped(report.slugs ?? [], 30).join(', ')}); the review checks that is every current IPO`] : []),
+    ...capped(values.map((f) => `${f.verdict} ${f.at}: ${f.why}`), 40),
+    ...Object.entries(report.unjudged ?? {}).map(([slug, why]) => `not judged ${slug}: ${why}`),
+    ...(report.unexercised ?? []).map((f) => `not run by the check, needs its tester line: ${f}`),
+  ]);
+}
+
+// GitHub drops the older waiting run of a queue when a new one arrives, so a waiting run means: wait.
+export const queueBusy = (runs) => runs.some((r) => ['queued', 'pending', 'waiting', 'requested'].includes(r.status));
 
 // ---- collectors ----
 
@@ -541,11 +616,33 @@ async function rereads(candidate, prodSha, mode) {
   return check(name, got.status, got.lines);
 }
 
-async function preflight(candidate, ref, shadow) {
+// The pre-flight shares the live deploy queue with the release that holds the test site.
+async function liveQueueFree(minutes = 20) {
+  const until = Date.now() + minutes * 60_000;
+  for (;;) {
+    let busy = false;
+    for (const w of ['deploy-linux.yml', 'release-preflight.yml', 'audit-readings.yml', 'provenance-readings.yml']) busy ||= queueBusy(await runsOf(w));
+    if (!busy) return;
+    if (Date.now() > until) throw new Error(`another run is still waiting in a server queue after ${minutes} min: run again later`);
+    await sleep(60_000);
+  }
+}
+
+async function ciCheck(candidate, ref, shadow) {
+  let run = (await runsOf('ci.yml', `&head_sha=${candidate}`)).find((r) => r.conclusion !== 'cancelled') ?? null;
+  if (!shadow && !run) run = await dispatch('ci.yml', ref, {});
+  else if (!shadow && run.status !== 'completed') run = await waitFor(run.id, 40);
+  const jobs = run && run.conclusion === 'failure' ? (await api(`actions/runs/${run.id}/jobs?per_page=50`)).jobs : [];
+  return judgeCi({ run, jobs, candidate });
+}
+
+// `fresh` = live moved since stage 1, so an earlier pass judged another live state.
+async function preflight(candidate, ref, shadow, { fresh = false, waitForQueue = false } = {}) {
   const name = 'Pre-flight (production settings and migration replay)';
   const list = () => runsOf('release-preflight.yml', `&head_sha=${candidate}`);
   let found = findPassingPreflight(await list(), candidate, 24, Date.now());
-  if (!found.ok && !shadow) {
+  if ((fresh || !found.ok) && !shadow) {
+    if (waitForQueue) await liveQueueFree();
     await dispatch('release-preflight.yml', ref, { slot: 'prod' });
     found = findPassingPreflight(await list(), candidate, 24, Date.now());
   }
@@ -715,8 +812,14 @@ async function main() {
       reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
       'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
+      stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
     },
   });
+  const { stage } = args;
+  if (stage !== undefined && !['1', '2'].includes(stage)) {
+    console.error('--stage is 1 or 2');
+    process.exit(2);
+  }
   if (!args.candidate || !process.env.GH_TOKEN) {
     console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso] --reviews file...');
     process.exit(2);
@@ -726,7 +829,14 @@ async function main() {
   mkdirSync(args.out, { recursive: true });
   const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
-  const stagingSha = await servedSha(STAGING);
+  let record = null;
+  if (stage === '2') {
+    record = args.stage1 && existsSync(args.stage1) ? readJson(args.stage1) : null;
+    const refusal = stageRefusal({ record, candidate, prodSha, now: Date.now(), contains: isAncestor });
+    if (refusal) throw new Error(`stage 2 refused: ${refusal}`);
+  }
+  // Stage 1 asks the test site nothing: another release may hold it.
+  const stagingSha = stage === '1' ? null : await servedSha(STAGING);
   const mode = { shadow, candidate, prodSha, prodIsCandidate: candidate.startsWith(await servedSha(PROD)), since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
   mode.knownRed = readKnownRed(args['known-red']);
   mode.knownRedGiven = Boolean(args['known-red']);
@@ -741,9 +851,38 @@ async function main() {
   }
 
   const change = await changes(candidate, prodSha, args.reviews);
-  const checks = [];
+  const finish = (checks) => {
+    const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, stage, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
+    writeFileSync(`${args.out}/brief.md`, brief);
+    console.log('-----BEGIN RELEASE BRIEF-----');
+    console.log(brief);
+    console.log('-----END RELEASE BRIEF-----');
+    return verdict(checks);
+  };
+
+  if (stage === '1') {
+    const early = [
+      await guarded(CI_CHECK, () => ciCheck(candidate, args.ref, shadow)),
+      await guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() })),
+    ];
+    const rest = [
+      await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow, { waitForQueue: true })),
+      await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)),
+      await guarded('Rollback', () => rollback(candidate, prodSha)),
+      await noGmp(),
+      ...change.checks,
+    ];
+    const v = finish([...early, ...rest]);
+    const saved = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: new Date().toISOString(), checks: early };
+    writeFileSync(`${args.out}/stage1.json`, `${JSON.stringify(saved, null, 1)}\n`);
+    process.exit(v.ready ? 0 : 1);
+  }
+
+  // Stage 2 carries what stage 1 ran and cannot cheaply run again; git and record checks are read again, since
+  // live and the review records may have changed while the test site was held by another release.
+  const checks = [...(record?.checks ?? [])];
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
-  checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
+  checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow, { fresh: Boolean(record) && record.prodSha !== prodSha })));
   checks.push(await guarded('Chittorgarh list comparison (staging against production)', () => comparison(args.ref, mode)));
   checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
   checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed, mode.knownRedGiven)));
@@ -763,12 +902,7 @@ async function main() {
     checks.push(after);
   }
 
-  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
-  writeFileSync(`${args.out}/brief.md`, brief);
-  console.log('-----BEGIN RELEASE BRIEF-----');
-  console.log(brief);
-  console.log('-----END RELEASE BRIEF-----');
-  process.exit(verdict(checks).ready ? 0 : 1);
+  process.exit(finish(checks).ready ? 0 : 1);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

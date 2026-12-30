@@ -395,6 +395,10 @@ test('live values: the report must be of this version against live, and its valu
   assert.equal(got({ head: P }).status, 'FAIL');
   assert.equal(got({ base: C }).status, 'FAIL');
   assert.equal(got({ takenAt: '2026-12-29T10:00:00Z' }).status, 'FAIL');
+  // A release run uses --base, which live-value-check.py marks partial: listed with the IPOs read, never a silent pass.
+  const based = got({ verdict: 'PARTIAL-PASS', partial: true, slugs: ['abc-ltd'] });
+  assert.equal(based.status, 'LISTED');
+  assert.match(based.lines.join('\n'), /1 IPOs read \(abc-ltd\)/);
   const judged = got({ verdict: 'CANNOT-JUDGE', findings: [{ verdict: 'CANNOT', at: 'x lot size', why: 'not read' }], unexercised: ['scraper/src/jobs/a.ts'] });
   assert.equal(judged.status, 'LISTED');
   assert.match(judged.lines.join('\n'), /x lot size/);
@@ -411,7 +415,7 @@ function runBrief(args) {
   const { dir, prod } = groupRepo();
   const log = join(dir, 'fetch.log');
   writeFileSync(log, '');
-  const env = { ...process.env, GH_TOKEN: 'x', FETCH_LOG: log, FAKE_LIVE_SHA: prod };
+  const env = { ...process.env, GH_TOKEN: 'x', FETCH_LOG: log, FAKE_LIVE_SHA: prod, FAKE_CANDIDATE: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dir, encoding: 'utf8' }).trim() };
   const preload = new URL('./fixtures-release-stage-fetch.mjs', import.meta.url).href;
   const script = fileURLToPath(new URL('../release-brief.mjs', import.meta.url));
   const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...args], { cwd: dir, env, encoding: 'utf8' });
@@ -421,7 +425,7 @@ function runBrief(args) {
 test('stage 1 runs while another release holds the test site and starts nothing on it', () => {
   const got = runBrief(['--stage', '1', '--out', 'out']);
   assert.notEqual(got.status, 2, got.stderr);
-  assert.ok(got.requests.length > 0);
+  assert.deepEqual(got.requests.filter((r) => r.startsWith('POST')).map((r) => r.split('/workflows/')[1]), ['ci.yml/dispatches', 'release-preflight.yml/dispatches']);
   assert.deepEqual(got.requests.filter((r) => r.includes('staging.ipodhan.com')), []);
   assert.deepEqual(got.requests.filter((r) => /deploy-linux|audit-readings|reference-diff|provenance|scraper-run/.test(r) && r.startsWith('POST')), []);
   const saved = JSON.parse(readFileSync(join(got.dir, 'out', 'stage1.json'), 'utf8'));
