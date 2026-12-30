@@ -65,7 +65,7 @@ describe('restorePurgedFinals (OD-317)', () => {
 
 describe('a restored file is not purged before it is read (OD-317)', () => {
   const inputs = {
-    closeDate: '2026-11-30', withdrawn: false, unreadCount: 0, textlessCount: 0,
+    closeDate: '2026-11-30', status: 'CLOSED', withdrawn: false, unreadCount: 0, textlessCount: 0,
     latestExtractedAt: '2026-11-01T00:00:00Z', documentCount: 1, unextractedCount: 0, rereadPending: true,
   };
   const at = { now: NOW };

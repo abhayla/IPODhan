@@ -48,8 +48,10 @@ describe('selectLinkedFinalDocs', () => {
   });
 
   it('takes none for an IPO closed over one month ago, whose files are removed (D292)', () => {
-    expect(select([row({ closeDate: '2025-12-19' })])).toHaveLength(0);
-    expect(select([row({ closeDate: '2025-12-20' })])).toHaveLength(1);
+    expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-19' })])).toHaveLength(0);
+    // Dates that disagree (opens after it closed) are doubt, so nothing is skipped as removed.
+    expect(select([row({ openDate: '2026-01-01', closeDate: '2025-12-19' })])).toHaveLength(1);
+    expect(select([row({ openDate: '2025-12-15', closeDate: '2025-12-20' })])).toHaveLength(1);
   });
 
   it('never takes a third-party link', () => {

@@ -8,7 +8,8 @@ import { decideIpoPurge, purgeIpoDocuments, type IpoPurgeInputs } from '../../..
 
 const TODAY = '2026-12-31';
 const NOW = new Date('2026-12-31T06:00:00Z');
-const verdict = (closeDate: string | null, status = 'LISTED') => closedRemovalVerdict({ closeDate, status, todayIst: TODAY });
+const verdict = (closeDate: string | null, status = 'LISTED') =>
+  closedRemovalVerdict({ closeDate, openDate: null, status, todayIst: TODAY });
 /** Every hold at once: no stored text, unread, re-read waiting, read a moment ago. */
 const held = (closeDate: string | null, extra: Partial<IpoPurgeInputs> = {}): IpoPurgeInputs => ({
   closeDate, status: 'LISTED', withdrawn: false, unreadCount: 1, textlessCount: 1,
@@ -31,8 +32,8 @@ describe('D292: one calendar month after close', () => {
 
   it.each([
     ['postponed', '2026-01-01', 'POSTPONED', 'keep_postponed'],
-    ['no close date', null, 'UPCOMING', 'keep_no_close_date'],
-    ['close date ahead', '2027-01-02', 'UPCOMING', 'keep_future_close'],
+    ['no close date', null, 'LISTED', 'keep_no_close_date'],
+    ['close date ahead', '2027-01-02', 'CLOSED', 'keep_future_close'],
   ])('never deletes: %s', (_name, close, status, reason) => {
     // Read 60 days ago with nothing else holding it: the 30-day cap alone would have taken it.
     const inputs = held(close, {
@@ -40,6 +41,36 @@ describe('D292: one calendar month after close', () => {
       latestExtractedAt: new Date('2026-11-01T00:00:00Z'),
     });
     expect(decideIpoPurge(inputs, { now: NOW })).toEqual({ purge: false, reason });
+  });
+
+  // Test case 8: the IPO's own state must say it has ended, and its dates must agree.
+  it.each(['UPCOMING', 'OPEN', 'DELISTED', ''])('never deletes while the state does not say ended: "%s"', (status) => {
+    expect(verdict('2025-12-31', status)).toBe('keep_state_not_ended');
+    expect(decideIpoPurge(held('2025-12-31', { status, rereadPending: false }), { now: NOW })).toEqual({
+      purge: false,
+      reason: 'keep_state_not_ended',
+    });
+  });
+
+  it('never deletes an open IPO on its closing day, by the 7-day rule either', () => {
+    const inputs = held(TODAY, {
+      status: 'OPEN', unreadCount: 0, textlessCount: 0, unextractedCount: 0, rereadPending: false,
+      latestExtractedAt: new Date('2026-12-23T00:00:00Z'),
+    });
+    expect(decideIpoPurge(inputs, { now: NOW })).toEqual({ purge: false, reason: 'keep_state_not_ended' });
+  });
+
+  it.each(['CLOSED', 'LISTED'])('removes an ended IPO: %s', (status) => {
+    expect(verdict('2026-11-29', status)).toBe('remove');
+  });
+
+  it('a relaunched IPO whose open date is after the stored close date is kept, whatever its state', () => {
+    const relaunch = { closeDate: '2026-01-10', openDate: '2026-12-28', status: 'CLOSED', todayIst: TODAY };
+    expect(closedRemovalVerdict(relaunch)).toBe('keep_dates_disagree');
+    expect(decideIpoPurge(held('2026-01-10', { status: 'CLOSED', openDate: '2026-12-28' }), { now: NOW })).toEqual({
+      purge: false,
+      reason: 'keep_dates_disagree',
+    });
   });
 
   it('withdrawn keeps the purge rule it had', () => {

@@ -31,7 +31,7 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import logger from '../utils/logger.js';
-import { closedRemovalVerdict } from './closed-ipo-removal.js';
+import { closedRemovalVerdict, type ClosedRemovalVerdict } from './closed-ipo-removal.js';
 
 export const DEFAULT_RETENTION_DAYS = 7;
 
@@ -434,8 +434,9 @@ export function decidePurge(params: {
 export interface IpoPurgeInputs {
   closeDate: Date | string | null;
   withdrawn: boolean;
-  /** `ipos.status`, read by the D292 rule. */
+  /** `ipos.status` and `ipos.open_date`, read by the D292 rule. */
   status?: string | null;
+  openDate?: Date | string | null;
   /** `document_fetch_state` rows not EXTRACTED / NOT_APPLICABLE. */
   unreadCount: number;
   /** COMPLETED documents with no stored page text (item 18 slice 2 veto). */
@@ -457,7 +458,7 @@ export type IpoPurgeDecision =
   | PurgeDecision
   | {
       purge: false;
-      reason: 'held_own_window' | 'not_a_purge_candidate' | 'keep_postponed' | 'keep_no_close_date' | 'keep_future_close';
+      reason: 'held_own_window' | 'not_a_purge_candidate' | Extract<ClosedRemovalVerdict, `keep_${string}`>;
     };
 
 /**
@@ -475,13 +476,12 @@ export function decideIpoPurge(
   // D292: decided on the stored close date alone, above every hold (no text, unread, re-read, 7-day clock).
   const closed = closedRemovalVerdict({
     closeDate: inputs.closeDate,
+    openDate: inputs.openDate,
     status: inputs.withdrawn ? 'WITHDRAWN' : inputs.status,
     todayIst: istDayIso(now),
   });
   if (closed === 'remove') return { purge: true, reason: 'closed_over_one_month' };
-  if (closed === 'keep_postponed' || closed === 'keep_no_close_date' || closed === 'keep_future_close') {
-    return { purge: false, reason: closed };
-  }
+  if (closed !== 'withdrawn' && closed !== 'within_month') return { purge: false, reason: closed };
   const decision = decidePurge({
     closeDate: inputs.closeDate,
     withdrawn: inputs.withdrawn,

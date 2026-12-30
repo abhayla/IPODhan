@@ -1281,6 +1281,7 @@ export async function loadCandidateIpos(deps: {
       // D292: its files are removed, so nothing is fetched, re-fetched or demoted for it.
       const closed = closedRemovalVerdict({
         closeDate: r.close_date as Date | string | null,
+        openDate: r.open_date as Date | string | null,
         status: r.status as string | null,
         todayIst,
       });
@@ -1797,7 +1798,7 @@ export function selectRereadCandidates(
     const requested = options.requested?.has(ipo.id) === true;
     const inWindow = requested || inRereadWindow({ status, closeDate: close }, now);
     // D292: its files are about to go and are not read again; a named single-IPO correction still is.
-    const goes = ipo.purgeInputs?.eligible !== false && closedRemovalVerdict({ closeDate: ipo.closeDate, status, todayIst: istDayIso(now) }) === 'remove';
+    const goes = ipo.purgeInputs?.eligible !== false && closedRemovalVerdict({ closeDate: ipo.closeDate, openDate: ipo.openDate, status, todayIst: istDayIso(now) }) === 'remove';
     if (goes && !requested) continue;
     let pendingDocuments = 0;
     let anchorPending = false;
@@ -1962,6 +1963,7 @@ export function purgeInputsFromRow(row: Record<string, unknown>): IpoPurgeInputs
     // #1298: a POSTPONED issue comes back (§2.9); its files are not purged as a withdrawn one's are.
     withdrawn: String(row.status ?? '').toUpperCase() === 'WITHDRAWN',
     status: (row.status as string | null) ?? null,
+    openDate: (row.open_date as Date | string | null) ?? null,
     unreadCount: Number(row.unread_count ?? 0),
     textlessCount: Number(row.textless_count ?? 0),
     latestExtractedAt: (row.latest_extracted_at as Date | string | null) ?? null,
@@ -3569,6 +3571,7 @@ export const PURGE_INPUTS_SELECT_SQL = `
     SELECT i.id,
            i.slug,
            i.close_date,
+           i.open_date,
            i.status,
            count(s.id) FILTER (
              WHERE s.state NOT IN ('EXTRACTED', 'NOT_APPLICABLE')
@@ -3629,7 +3632,7 @@ export const PURGE_CANDIDATES_SQL = `${PURGE_INPUTS_SELECT_SQL}     WHERE i.offe
               AND d2.extracted_at < now() - make_interval(days => {{RETENTION_DAYS}})
          )
        )
-     GROUP BY i.id, i.close_date, i.status
+     GROUP BY i.id, i.close_date, i.open_date, i.status
 `;
 
 /**

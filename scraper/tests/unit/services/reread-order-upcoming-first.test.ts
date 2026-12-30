@@ -27,7 +27,7 @@ const ipo = (
 ): RereadIpoRow => ({
   id, companyName: id, slug: id, segment: 'MAINBOARD', status, openDate, closeDate,
   purgeInputs: {
-    closeDate, withdrawn: false, unreadCount: 0, textlessCount: 0, latestExtractedAt,
+    closeDate, status, withdrawn: false, unreadCount: 0, textlessCount: 0, latestExtractedAt,
     documentCount: 1, unextractedCount: 0, eligible: true,
   },
 });
