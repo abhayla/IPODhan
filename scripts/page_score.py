@@ -5,7 +5,7 @@
   python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-completeness.json --out tonight \\
       [--values tonight/values/release-values.json] [--filings dir ...] [--fields scripts/data/page-fields.csv]
       [--api dir of /api/ipos/<slug> answers, or one {slug: answer} file] [--anchors dir of <slug>.anchor.txt] [--bhav cache dir]
-      [--previous the last run's page-score.json, for the change column]
+      [--previous the last run's page-score.json, for the change column and the values that lost their proof]
 
 The headline (D165) is proven values: the page value matches the offer document (its printed row and column), NSE or
 BSE, or our own calculation from proven inputs (lib/page_proofs.py and the release value check, --values). Agreeing
@@ -23,6 +23,7 @@ from page_score_differs import fingerprint
 METHOD = 3   # what "proven" means; a previous run counted another way gives no "change"
 PROVEN = ['right_document', 'right_exchange', 'right_calculation']
 UNPROVEN = ['right_chittorgarh', 'right_fixed_limit', 'our_reading_only', 'not_compared']
+PRINTED = PROVEN + UNPROVEN + ['differs', 'wrong']
 TYPE_ORDER = ['Mainboard', 'NSE SME', 'BSE SME']
 COLUMNS = PROVEN + ['right_chittorgarh', 'right_fixed_limit', 'wrong', 'differs', 'our_reading_only', 'not_compared', 'blank_reason', 'blank_no_reason', 'not_shown']
 PROVEN_WORDS = {'Not announced yet', 'Not applicable to this IPO', 'Not stated in the offer document'}
@@ -90,7 +91,7 @@ def verdict(state, shown, other, doc, not_applicable, proof=None):
 
 def bhav_reader(cache):
     """(exchange, date) -> {symbol or ISIN: prices}; files are fetched once and kept."""
-    memo = {}
+    memo, failed = {}, set()
     def read(exchange, date):
         if (exchange, date) in memo: return memo[exchange, date]
         url = (f'https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{date:%d%m%Y}.csv' if exchange == 'NSE' else
@@ -99,8 +100,10 @@ def bhav_reader(cache):
         if not os.path.exists(path) and date.weekday() < 6 and date <= dt.date.today():
             os.makedirs(cache, exist_ok=True)
             subprocess.run(['curl', '-sS', '-f', '-m', '60', '-A', 'Mozilla/5.0', '-o', path, url], capture_output=True)
+            if not os.path.exists(path): failed.add((exchange, date))
         memo[exchange, date] = P.bhav_rows(exchange, open(path, errors='replace').read()) if os.path.exists(path) else {}
         return memo[exchange, date]
+    read.failed = failed
     return read
 
 def read_text(dirs, slug, suffix):
@@ -149,7 +152,7 @@ def cause(column, state, doc, proof, has_text):
     if state == 'in_document': return 'appears in a document, but not in a labelled row or column'
     return 'no source compared it' if has_text else 'no offer document text on file'
 
-def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True, keep_other=False):
+def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True, keep_other=False, record=None):
     """(Counter of columns, unlisted field types, page faults) for one IPO."""
     count, unlisted, faults = collections.Counter(), collections.Counter(), []
     junk = set()
@@ -165,6 +168,7 @@ def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, od
         na = bool(old) and checker_fields.get(old, {}).get('class') == 'not_applicable'
         column = verdict('wrong_rule' if k in junk else state, shown, other, docs.get((slug, k)), na, (proofs or {}).get(k))
         count[column] += 1
+        if record is not None and column in PRINTED: record[k] = [column, str(shown)[:200]]
         if unproven is not None and column in UNPROVEN:
             unproven.append((slug, kind, k, column, cause(column, state, docs.get((slug, k)), (proofs or {}).get(k), has_text), str(shown)[:80]))
         if odd is not None and column in ('wrong', 'differs'):
@@ -210,6 +214,49 @@ def proven_rows(now, previous):
                    [r[c] for c in PROVEN + ['right_chittorgarh', 'right_fixed_limit', 'not_proven', 'differs', 'wrong']])
     return out
 
+def lost_proofs(previous, current):
+    """Every value proven the night before and not now, named; for each IPO type lost - gained is the fall.
+    A night is {values: {slug: {type, document, price_file_missing, cells: {cell: [column, shown]}}}, unread: [slug]}."""
+    before, now = previous['values'], current['values']
+    def proven(night):
+        return {(v['type'], slug, k) for slug, v in night.items() for k, (column, _) in v['cells'].items() if column in PROVEN}
+    had, has = proven(before), proven(now)
+    lost = []
+    for kind, slug, k in sorted(had - has):
+        column, shown = before[slug]['cells'][k]
+        ipo, detail = now.get(slug), []
+        if slug in current.get('unread', []):
+            reason, detail = 'lost its proof', ['page not read tonight']
+        elif not ipo:
+            reason = 'the IPO left the list'
+        else:
+            cell = ipo['cells'].get(k)
+            if not cell:
+                reason, detail = 'changed', ['no longer printed']
+            else:
+                reason = 'changed' if cell[1] != shown or ipo['type'] != kind else 'lost its proof'
+                detail = [f"now listed as {ipo['type']}" if ipo['type'] != kind else f'now {cell[0]}']
+            if not ipo['document']: detail.append('no offer document text tonight')
+            if column == 'right_exchange' and ipo['price_file_missing']: detail.append('exchange price file not fetched')
+        lost.append(dict(slug=slug, type=kind, cell=k, reason=reason, detail='; '.join(detail)))
+    kinds = {x[0] for x in had | has}
+    types = {}
+    for kind in [t for t in TYPE_ORDER if t in kinds] + sorted(kinds - set(TYPE_ORDER)) + ['All']:
+        a, b = ({x for x in side if kind in (x[0], 'All')} for side in (had, has))
+        types[kind] = dict(before=len(a), now=len(b), lost=len(a - b), gained=len(b - a))
+    return dict(lost=lost, types=types)
+
+def lost_section(previous, current):
+    """The run record's lines about values that lost their proof since the night before."""
+    why = ('no earlier result' if not previous else 'the earlier proof was counted another way' if previous.get('method') != METHOD
+           else 'the earlier result has no list of single values' if 'values' not in previous else None)
+    if why: return ['## Values proven the night before and not now', '', f'Not comparable: {why}. The next night is compared with this one.', '']
+    out = lost_proofs(previous, current)
+    md = table('Proven against the night before (before - now = lost - gained)', ['Type', 'Before', 'Now', 'Lost', 'Gained'],
+               [[k, v['before'], v['now'], v['lost'], v['gained']] for k, v in out['types'].items()])
+    return md + table('Values proven the night before and not now', ['IPO', 'Type', 'Field', 'Reason', 'Detail'],
+                      [[x['slug'], x['type'], x['cell'], x['reason'], x['detail']] for x in out['lost']])
+
 def old_61(checker_fields):
     g = {'value': 'shown', 'not_applicable': 'reason', 'valid_reason': 'reason', 'not_measurable': 'unmeasured'}
     return collections.Counter(g.get(v['class'], 'blank_no_reason') for v in checker_fields.values())
@@ -240,7 +287,7 @@ def main():
     total, old = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     n, per_ipo, unlisted, unread, seen = collections.Counter(), [], collections.Counter(), [], set()
     day_file = bhav_reader(args.bhav) if args.bhav else None
-    evidence, odd, unproven = {}, [], []
+    evidence, odd, unproven, values = {}, [], [], {}
     answers = json.load(open(args.api)) if args.api and os.path.isfile(args.api) else {}
     for ipo in json.load(open(f'{args.pages}/ipos.json')):
         slug = ipo['slug']
@@ -256,8 +303,15 @@ def main():
         proofs = proofs_for(slug, shown_page, cells, api, filing,
                             read_text(args.anchors, slug, '.anchor.txt'), day_file, docs)
         kind = ipo_type(ipo)
+        printed = {}
         count, extra, faults = score_ipo(slug, cells, absent, docs, checker.get(slug, {}), fields, proofs, odd,
-                                         unproven, kind, filing is not None, args.keep_other)
+                                         unproven, kind, filing is not None, args.keep_other, printed)
+        missing = False
+        if day_file:
+            listed = (api.get('ipo', {}).get('listingDate') or '')[:10]
+            wanted = [P.price_block(shown_page)[0]] + ([(x, dt.date.fromisoformat(listed)) for x in ('NSE', 'BSE')] if listed else [])
+            missing = any(w in day_file.failed for w in wanted)
+        values[slug] = dict(type=kind, document=filing is not None, price_file_missing=missing, cells=printed)
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}
         total[kind] += count; old[kind] += old_61(checker.get(slug, {})); n[kind] += 1
@@ -276,6 +330,7 @@ def main():
           f'Chittorgarh page missing for {sum(not p["chittorgarh"] for p in per_ipo)}.', '']
     proven = proven_summary(total)
     md += table('Proven values (offer document, NSE/BSE or our own calculation), first', PROVEN_HEAD, proven_rows(proven, previous))
+    md += lost_section(previous, dict(values=values, unread=unread))
     md += table('Filled fields (old 61), second', ['Type', 'IPOs'] + old_cols, rows(old, old_cols))
     md += table('Full list (every printed value, table cells one by one)', ['Type', 'IPOs'] + COLUMNS, rows(total, COLUMNS))
     groups = collections.defaultdict(collections.Counter)
@@ -288,7 +343,7 @@ def main():
            f'Cell types not in the field list: {", ".join(f"{k} {v}" for k, v in unlisted.most_common()) or "none"}']
     os.makedirs(args.out, exist_ok=True)
     json.dump(dict(method=METHOD, proven=proven, totals={k: total[k] for k in kinds}, old61={k: old[k] for k in kinds}, ipos=n, perIpo=per_ipo,
-                   neverShown=never, unlisted=unlisted, unread=unread), open(f'{args.out}/page-score.json', 'w'), indent=1, ensure_ascii=False)
+                   neverShown=never, unlisted=unlisted, unread=unread, values=values), open(f'{args.out}/page-score.json', 'w'), indent=1, ensure_ascii=False)
     json.dump(evidence, open(f'{args.out}/page-proofs.json', 'w'), indent=1, ensure_ascii=False)
     json.dump(odd, open(f'{args.out}/page-differs.json', 'w'), indent=1, ensure_ascii=False)
     with open(f'{args.out}/page-unproven.csv', 'w', newline='') as f:

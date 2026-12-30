@@ -33,5 +33,12 @@
     "prod": "off",
     "reason": "Prod runs it OFF; staging runs it ON by the slot default. Enabling is a server settings change by Abhay's hands after its staging proof; the release brief names it.",
     "tracker": "E-listed-no-exchange-evidence, OD-234"
+  },
+  {
+    "flag": "ENABLE_EARLY_PAGE_JOIN",
+    "staging": "on",
+    "prod": "off",
+    "reason": "Trial of requirement 1.20 on the test site, on by the slot default. Prod stays off until 1.20 is right.",
+    "tracker": "W1-20"
   }
 ]

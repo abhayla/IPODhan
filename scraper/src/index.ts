@@ -54,6 +54,7 @@ import {
   newConflictMarkKey,
   digestLastSentKey,
   redisSentAuditIds,
+  redisCarriedEvents,
   redisConflictPairs,
 } from './services/admin-alerts.js';
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
@@ -100,7 +101,7 @@ import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorde
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
 import { runListingDayQuoteWake } from './scheduler/listing-day-quote-wake.js';
 import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
-import { runLiveDatesStep } from './scheduler/live-dates-wiring.js';
+import { runBseCircularStep, runLiveDatesStep } from './scheduler/live-dates-wiring.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
@@ -650,6 +651,9 @@ async function runLiveFiguresJob(): Promise<number> {
 
   const work = async (): Promise<void> => {
     const now = new Date();
+
+    // Requirement 1.9: a postponement stated only in a BSE circular. Every wake: the feed holds one day's notices.
+    await runLiveStep('live:bseCirculars', () => runBseCircularStep(now));
 
     // Requirement 1.8 (D208): open IPOs' dates, 10:00 to 18:30 plus the one wake after it.
     if (isLiveDatesWindowIST(now)) await runLiveStep('live:dates', () => runLiveDatesStep(now));
@@ -2874,7 +2878,10 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
   await sweepFailedJobs();
+  const carried = redisCarriedEvents(redis as unknown as Parameters<typeof redisCarriedEvents>[0], env);
   const r = await runAdminDigest({
+    loadCarried: carried.get,
+    saveCarried: carried.set,
     loadJobFailureLines: jobFailureDigestLines,
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,

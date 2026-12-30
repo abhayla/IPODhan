@@ -21,7 +21,8 @@ import {
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { ipos, ipoDetails } from '@ipodhan/shared/db/schema';
 import { applyExchangeOverride } from '@ipodhan/shared/services/exchange-override';
-import { and, eq, gte, isNull, or } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, or } from 'drizzle-orm';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { strictIdentityCompanyName } from '@ipodhan/shared/utils/identity-decoration';
 import { createConsolidationService, createTradingCalendar } from '../services/consolidation-factory.js';
 import { buildExchangeOverrideHook } from '../services/exchange-override-hook.js';
@@ -35,6 +36,13 @@ import { fetchCurrentIssueList } from '../scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, parsePriceBand } from '../scrapers/bse-api-scraper.js';
 import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-notice.js';
 import { alertUnwrittenNotice } from '../services/stated-pull-notice.js';
+import {
+  fetchNoticeFeed,
+  fetchNoticeText,
+  runBseCircularCheck,
+  type CircularIpo,
+  type CircularStepSummary,
+} from '../services/bse-circular-step.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 import { createOpeningDayWriter, createProvenanceRecorder, openingDayIdentity, type OpeningDayPayload } from './opening-day-discovery.js';
@@ -58,6 +66,18 @@ async function loadOpenTargets(todayIso: string): Promise<LiveIpoTarget[]> {
     .leftJoin(ipoDetails, eq(ipoDetails.ipoId, ipos.id))
     .where(and(eq(ipos.offeringType, 'IPO'), or(eq(ipos.status, 'OPEN'), and(eq(ipos.status, 'CLOSED'), gte(ipos.closeDate, todayIso)))));
   return rows as LiveIpoTarget[];
+}
+
+/** Every IPO that has not finished bidding: a postponement is often announced before the open date. */
+async function loadCircularTargets(todayIso: string): Promise<CircularIpo[]> {
+  return db
+    .select({ id: ipos.id, companyName: ipos.companyName, status: ipos.status, openDate: ipos.openDate, closeDate: ipos.closeDate, symbol: ipos.symbol })
+    .from(ipos)
+    .where(and(
+      eq(ipos.offeringType, 'IPO'),
+      isNull(ipos.hiddenAt),
+      or(inArray(ipos.status, ['UPCOMING', 'OPEN', 'POSTPONED']), and(eq(ipos.status, 'CLOSED'), gte(ipos.closeDate, todayIso))),
+    ));
 }
 
 async function matchesStored(ipoId: string, payload: OpeningDayPayload): Promise<boolean> {
@@ -85,7 +105,10 @@ async function bseListFacts(payload: OpeningDayPayload): Promise<RecordFacts | n
   return { priceRangeMin: price.min, priceRangeMax: price.max, lotSize: Number(String(detail.Market_Lot ?? '').replace(/,/g, '')) || null };
 }
 
-export function buildLiveDatesDeps(): LiveDatesDeps {
+export function buildLiveDatesDeps(): LiveDatesDeps & {
+  writeNotice: PullNoticeDeps['writeStatus'];
+  alertUnwritten: NonNullable<PullNoticeDeps['alertUnwritten']>;
+} {
   const redis = getRedisClient();
   const ipoRepository = new IPORepository(db, redis);
   const fieldSources = new FieldSourcesRepository(db, redis);
@@ -147,6 +170,8 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
     }),
   };
   return {
+    writeNotice: pullNotice.writeStatus,
+    alertUnwritten: pullNotice.alertUnwritten!,
     loadTargets: loadOpenTargets,
     // Requirement 1.9: postponed and withdrawn.
     onTarget: async (target, reading) => {
@@ -200,4 +225,30 @@ export function buildLiveDatesDeps(): LiveDatesDeps {
 export async function runLiveDatesStep(now: Date = new Date()): Promise<LiveDatesSummary & { success: boolean; errors: string[] }> {
   const summary = await runLiveDates(buildLiveDatesDeps(), now);
   return { ...summary, success: summary.failures.length === 0, errors: summary.failures };
+}
+
+/** Requirement 1.9: postponements announced only in a BSE circular, on every live wake. */
+export async function runBseCircularStep(now: Date = new Date()): Promise<CircularStepSummary> {
+  const redis = getRedisClient();
+  const shared = buildLiveDatesDeps();
+  const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
+  const lastReadKey = `bse-circular:last-read:${env}`;
+  return runBseCircularCheck({
+    // Off until a subject that is not exactly understood can never write Postponed (PR 2462 review, third check).
+    autoPostpone: false,
+    loadTargets: loadCircularTargets,
+    fetchFeed: fetchNoticeFeed,
+    fetchNoticeText,
+    writeStatus: (source, payload, ipoId) => shared.writeNotice(source, payload, ipoId),
+    alertUnwritten: shared.alertUnwritten,
+    env,
+    loadLastRead: async () => {
+      const [at, day] = String((await redis.get(lastReadKey)) ?? '').split('|');
+      return Number(at) ? { at: Number(at), day: day ?? '' } : null;
+    },
+    saveLastRead: async ({ at, day }) => void (await redis.set(lastReadKey, `${at}|${day}`)),
+    isClaimed: redisClaims(redis as never).isClaimed,
+    claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
+    send: sendOwnerAlert,
+  }, istDayIso(now), now.getTime());
 }

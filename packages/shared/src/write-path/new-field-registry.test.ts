@@ -42,10 +42,16 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
   scraper_logs: 'the scraper run record, monitoring only, never shown',
 };
 
+/** Columns added since then that no page block shows, each with why. */
+const NOT_SHOWN_COLUMNS: Readonly<Record<string, string>> = {
+  'ipo_valuation.holding_post_pct_at_floor': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
+  'ipo_valuation.holding_post_pct_at_cap': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
+};
+
 const unowned = (cols: readonly string[]): string[] =>
   cols.filter((c) => {
     const [table, column] = c.split('.');
-    return !BOOKKEEPING.has(column) && !claimed.has(c) && !(table in NOT_PAGE_FIELDS);
+    return !BOOKKEEPING.has(column) && !claimed.has(c) && !(c in NOT_SHOWN_COLUMNS) && !(table in NOT_PAGE_FIELDS);
   });
 
 function columnsAddedBy(sql: string): string[] {
