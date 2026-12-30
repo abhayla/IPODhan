@@ -2083,9 +2083,11 @@ export async function demoteMissingFiles(
     if (row.state !== 'FOUND') continue;
     const sha = row.documentId ? sha256ByDocumentId.get(row.documentId) ?? null : null;
     const storedType = (row.documentId && typeByDocumentId.get(row.documentId)) || row.docType;
+    // A document row is not always re-typed with its file, so the asked type's own file still counts.
+    const underAsked = hasStoredFile(ipoId, row.docType, storeDir, sha);
     // An RHP does not answer a Prospectus row: that filing is still missing.
-    const earlier = isEarlierOfferDocument(storedType, row.docType);
-    if (!earlier && hasStoredFile(ipoId, storedType, storeDir, sha)) continue;
+    const earlier = !underAsked && isEarlierOfferDocument(storedType, row.docType);
+    if (underAsked || (!earlier && hasStoredFile(ipoId, storedType, storeDir, sha))) continue;
     logger.warn(
       { ipoId, docType: row.docType, storedType },
       earlier

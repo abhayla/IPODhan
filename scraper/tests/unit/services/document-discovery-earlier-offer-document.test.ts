@@ -210,17 +210,22 @@ describe('earlier offer document answered under the Prospectus link', () => {
 });
 
 describe('demoteMissingFiles checks the file under the stored type', () => {
-  const run = async (asked: string, stored: string) => {
+  const run = async (asked: string, stored: string, savedAs: string = stored) => {
     const store = new InMemoryDocumentFetchStateStore();
     const row = await store.ensureRow('ipo-x', asked as never);
     await store.update(row.id, { state: 'FOUND', documentId: 'doc-1' });
-    const file = await storeDocument({ ipoId: 'ipo-x', docType: stored, pdf: pdf('Z'), storeDir });
+    const file = await storeDocument({ ipoId: 'ipo-x', docType: savedAs, pdf: pdf('Z'), storeDir });
     const rows = await store.listForIpo('ipo-x');
     return demoteMissingFiles(store, 'ipo-x', rows, storeDir, new Map([['doc-1', file.sha256]]), new Map([['doc-1', stored]]));
   };
 
   it('keeps a row answered by a file of another kind (price band advert inside a ratios zip)', async () => {
     expect(await run('RATIOS_BASIS_ISSUE_PRICE', 'PRICE_BAND_AD')).toBe(0);
+  });
+
+  it('keeps a row whose file sits under the asked type while the document row kept an older type', async () => {
+    expect(await run('RHP', 'DRHP', 'RHP')).toBe(0);
+    expect(await run('CORRIGENDUM', 'PRICE_BAND_AD', 'CORRIGENDUM')).toBe(0);
   });
 
   it('re-opens a Prospectus row already marked FOUND on an RHP', async () => {
