@@ -394,10 +394,15 @@ export const INCOMPLETE_PAGES_MARKER = 'INCOMPLETE_PAGES';
 export const ENV_UNAVAILABLE_MARKER = 'ENV_UNAVAILABLE';
 /** #1420: the persisted read's clear of older stored values threw; the document is re-read (count-capped). */
 export const REREAD_CLEAR_FAILED_MARKER = 'REREAD_CLEAR_FAILED';
+/**
+ * E-anchor-names-cut: the anchor reader ran out of time (its own reading limit, or the spawn limit
+ * that kills it). Nothing was read, so it is an unfinished read, not a verdict on the letter.
+ */
+export const SIDECAR_TIMEOUT_MARKER = 'SIDECAR_TIMEOUT';
 /** Written when a document's unfinished reads reach their count cap; NOT an unfinished marker. */
 export const UNFINISHED_EXHAUSTED_MARKER = 'UNFINISHED_EXHAUSTED';
 const UNFINISHED_RE = new RegExp(
-  `^(${HARD_FAILURE_MARKER}|${INTERRUPTED_MARKER}|${PERSIST_FAILURE_MARKER}|${INCOMPLETE_PAGES_MARKER}|${ENV_UNAVAILABLE_MARKER}|${REREAD_CLEAR_FAILED_MARKER}):(\\d+)(?:@(\\d+))?:`
+  `^(${HARD_FAILURE_MARKER}|${INTERRUPTED_MARKER}|${PERSIST_FAILURE_MARKER}|${INCOMPLETE_PAGES_MARKER}|${ENV_UNAVAILABLE_MARKER}|${REREAD_CLEAR_FAILED_MARKER}|${SIDECAR_TIMEOUT_MARKER}):(\\d+)(?:@(\\d+))?:`
 );
 
 /**
@@ -416,6 +421,8 @@ export const UNFINISHED_READ_CAPS: Readonly<Record<string, number>> = {
   [PERSIST_FAILURE_MARKER]: 3,
   // #1420: like a save failure - the rows were read and written, one step after them failed.
   [REREAD_CLEAR_FAILED_MARKER]: 3,
+  // A slow read can be a loaded box; a letter that is always too slow stops after three tries.
+  [SIDECAR_TIMEOUT_MARKER]: 3,
 };
 
 /** Reads the consecutive-hard-failure count off a `HARD_FAILURE:<n>[@<ms>]:...`
@@ -2415,6 +2422,13 @@ async function runAnchorDocument(
       doc.extractionError,
       version
     );
+  } else if (outcome.kind === 'failed' && outcome.transientKind === 'sidecar_timeout') {
+    const rawError = markUnfinished(SIDECAR_TIMEOUT_MARKER, doc.extractionError, outcome.reason, version, doc.sha256);
+    classified = classifyFailure(retryCountAtStamp, version, rawError, {
+      kind: `transient:${outcome.transientKind}`,
+      sha256: doc.sha256,
+      logContext: { ipoId: ipo.id, documentId: doc.id, docType: ANCHOR_DOC_TYPE },
+    });
   } else {
     classified = classifyFailure(retryCountAtStamp, version, outcome.reason, {
       kind:
@@ -2437,7 +2451,9 @@ async function runAnchorDocument(
       status: classified.status,
     },
     classified.status !== 'MANUAL_REVIEW'
-      ? `Anchor allocation report failed (non-fatal) — recorded FAILED; ${WAITS_FOR_TRIGGER}`
+      ? outcome.kind === 'failed' && outcome.transientKind === 'sidecar_timeout' && !classified.parked
+        ? 'Anchor allocation report ran out of time — recorded FAILED; re-read at the next data-job pass, up to the unfinished-read cap'
+        : `Anchor allocation report failed (non-fatal) — recorded FAILED; ${WAITS_FOR_TRIGGER}`
       : outcome.kind === 'failed' && outcome.deterministic === true
         ? 'Anchor allocation report failed the same deterministic way twice — recorded MANUAL_REVIEW (W-168)'
         : `Anchor allocation report failed for the ${MAX_EXTRACTION_ATTEMPTS}th time — blocked until EXTRACTOR_VERSION changes (kind and last cause kept in extraction_error)`
