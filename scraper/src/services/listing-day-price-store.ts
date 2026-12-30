@@ -11,6 +11,7 @@ import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listi
 import { listingPerformance } from '@ipodhan/shared/db/schema';
 import type { ListingDayQuoteWrite } from '../scrapers/listing-day-quote.js';
 import type { ListingDayCandidate, ListingDayPrice, ListingDayWritten } from '../scrapers/listing-day-price-step.js';
+import { sharedCutNames } from './listing-day-price.js';
 import { sqlRows } from './identity-db.js';
 import { webClaim } from './write-source-claims.js';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
@@ -88,8 +89,12 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
      WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
      ORDER BY i.listing_date DESC, i.id`));
   // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
+  // Every company of ours, not only the dated ones: an upcoming look-alike makes a cut name ambiguous too.
+  const cutShared = sharedCutNames(sqlRows<{ id: string; companyName: string }>(await db.execute(sql`
+    SELECT id::text AS id, company_name AS "companyName" FROM ipos WHERE offering_type = 'IPO' AND hidden_at IS NULL`)));
   return rows.map((r) => ({
     ...r,
+    cutNameShared: cutShared.has(r.id as string),
     ipoLocked: scraperWriteBlockedRaw(r).locked,
     hidden: scraperWriteBlockedRaw(r).hidden,
     dateHeld: r.dateHeld === true || scraperWriteBlockedRaw(r).blocked,

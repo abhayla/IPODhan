@@ -57,6 +57,7 @@ import {
   redisCarriedEvents,
   redisConflictPairs,
 } from './services/admin-alerts.js';
+import { dbLockedWriteLoader, lockedWritesListedKey, pruneLockedWrites, LOCKED_WRITE_RETENTION_DAYS } from './services/locked-write-report.js';
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
 import {
   runDocumentCycle,
@@ -2894,9 +2895,12 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const claims = redisClaims(redis);
   const store = redisDigestStore(redis, env);
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
+  const loadLockedWrites = dbLockedWriteLoader(db as unknown as Parameters<typeof dbLockedWriteLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
   await sweepFailedJobs();
+  // Records made before the first digest that lists them are not lost: until one is accepted, all are read.
+  const lockedListed = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], lockedWritesListedKey(env), null);
   const carried = redisCarriedEvents(redis as unknown as Parameters<typeof redisCarriedEvents>[0], env);
   const r = await runAdminDigest({
     loadCarried: carried.get,
@@ -2904,7 +2908,10 @@ async function triggerAdminDigest(): Promise<StepResult> {
     loadJobFailureLines: jobFailureDigestLines,
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
-    markSent: lastSent.set,
+    markSent: async (at) => {
+      await lastSent.set(at);
+      await lockedListed.set(at);
+    },
     env,
     isClaimed: claims.isClaimed,
     claim: claims.claim,
@@ -2912,7 +2919,11 @@ async function triggerAdminDigest(): Promise<StepResult> {
     loadQueueCounts: dbQueueCountsLoader(db as unknown as Parameters<typeof dbQueueCountsLoader>[0]),
     // #1312 item 1: the store is read from the exact window start; audit rows with an overlap, deduped by id.
     loadEvents: (since) => store.readSince(since),
-    loadAuditEvents: loadAudit,
+    // Requirement 8.2: guard records share the audit window and the once-only id list.
+    loadAuditEvents: async (since) => [
+      ...(await loadAudit(since)),
+      ...(await loadLockedWrites((await lockedListed.get()) ? since : new Date(0))),
+    ],
     sentAuditIds: sentAudit.get,
     markSentAuditIds: sentAudit.set,
   });
@@ -2960,6 +2971,10 @@ async function pruneScraperLogs(): Promise<StepResult> {
     const deleted = await db.delete(scraperLogs).where(lt(scraperLogs.createdAt, cutoff)).returning({ id: scraperLogs.id });
     if (deleted.length > 0) {
       logger.info({ deleted: deleted.length, retentionDays: SCRAPER_LOG_RETENTION_DAYS }, 'Pruned old scraper_logs');
+    }
+    const lockedWrites = await pruneLockedWrites(db as unknown as Parameters<typeof pruneLockedWrites>[0]);
+    if (lockedWrites > 0) {
+      logger.info({ deleted: lockedWrites, retentionDays: LOCKED_WRITE_RETENTION_DAYS }, 'Pruned old locked_write_attempts');
     }
     return { status: 'ok' };
   } catch (error) {

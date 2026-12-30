@@ -109,16 +109,32 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
-// The script's count for a head, and one waiver line per value on that head:
-// 'Live values run: @ <sha> <N> values need a waiver'
+// The script's count for a head, and one waiver line per value and per IPO it did not judge on that head:
+// 'Live values run: @ <sha> <N> values need a waiver; IPOs not judged: <slug, slug | none>[; cannot judge][; try-out only]'
 // 'Live value waived @ <sha>: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'
+// 'Live IPO not judged @ <sha>: <slug> :: <reason> coordinator (owner) HH:MM IST'
+const RUN_SCOPE = /^\s*(\d+) values? need a waiver\s*;\s*IPOs not judged\s*:\s*([a-z0-9-]+(?:\s*,\s*[a-z0-9-]+)*)(\s*;\s*cannot judge)?(\s*;\s*try-out only)?\s*$/i;
+
 export function waivedValues(body, headSha) {
   const text = cleanBody(body).text ?? '';
   const onHead = (sha) => headSha.toLowerCase().startsWith(sha.toLowerCase());
-  const run = [...text.matchAll(/^\s{0,3}live values run\s*:\s*@\s*([0-9a-f]{7,40})\s+(\d+) values? need a waiver\b/gim)].filter((m) => onHead(m[1]));
+  // Every run line for this head counts. One that does not read in full makes the scope unknown, so a second line
+  // cannot drop what the first one says. A line whose sha cannot be read is treated as this head's.
+  const runs = [...text.matchAll(/^\s{0,3}live values run\s*:(.*)$/gim)]
+    .map((m) => /^\s*@\s*([0-9a-f]{7,40})\b(.*)$/i.exec(m[1]) ?? [null, null, m[1]])
+    .filter((m) => m[1] === null || onHead(m[1]))
+    .map((m) => ({ count: /^\s*(\d+) values? need a waiver\b/i.exec(m[2]), scope: m[1] === null ? null : RUN_SCOPE.exec(m[2]), rest: m[2] }));
   const lines = [...text.matchAll(/^\s{0,3}live value waived\s*@\s*([0-9a-f]{7,40})\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  const reasons = [...text.matchAll(/^\s{0,3}live IPO not judged\s*@\s*([0-9a-f]{7,40})\s*:\s*([a-z0-9-]+)\s+::\s+(?!<)\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  const explained = new Set(reasons.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase()));
+  const named = runs.flatMap((r) => (r.scope ? r.scope[2].toLowerCase().split(',').map((s) => s.trim()) : [])).filter((s) => s !== 'none');
+  const counts = runs.filter((r) => r.count).map((r) => Number(r.count[1]));
   return {
-    needed: run.length ? Math.max(...run.map((m) => Number(m[2]))) : null,
+    // null: no run line on this head, or one that does not say which IPOs were judged.
+    unexplained: runs.length && runs.every((r) => r.scope) ? [...new Set(named)].filter((s) => !explained.has(s)) : null,
+    tryOut: runs.some((r) => /try-out only/i.test(r.rest)),
+    cannotJudge: runs.some((r) => /cannot judge/i.test(r.rest)),
+    needed: counts.length ? Math.max(...counts) : null,
     given: new Set(lines.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase().replace(/\s+/g, ' '))).size,
   };
 }
@@ -134,12 +150,18 @@ export function liveValueErrors({ lines, filenames, headSha, body }) {
     return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <N> values, <reason> coordinator (owner) <IST time>')"];
   }
   if (!headSha.toLowerCase().startsWith(l.sha)) return [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
-  if (!l.waived) return [];
-  const { needed, given } = waivedValues(body, headSha);
-  if (needed === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver' for this head"];
-  return needed === l.values && given === needed
-    ? []
-    : [`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`];
+  const { needed, given, unexplained, tryOut, cannotJudge } = waivedValues(body, headSha);
+  if (!l.waived) {
+    return needed > 0 || tryOut || cannotJudge
+      ? ["Live values: PASS does not match the 'Live values run:' line for this head (values need a waiver, IPOs could not be judged, or a try-out): run the check again"]
+      : [];
+  }
+  if (needed === null || unexplained === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver; IPOs not judged: ...' for this head, as the current script prints it"];
+  const errors = [];
+  if (tryOut) errors.push('Live values: a try-out run (--slugs or --base) cannot be waived: run the full check');
+  if (needed !== l.values || given !== needed) errors.push(`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`);
+  if (unexplained.length) errors.push(`Live values: the run did not judge ${unexplained.map(safePath).join(', ')}: add one line each, 'Live IPO not judged @ <sha>: <slug> :: <reason> coordinator (owner) HH:MM IST'`);
+  return errors;
 }
 
 // Row E-reader-merge-order (D180): a reader change ships in its own release and releases are cut from main, so once
@@ -234,7 +256,8 @@ export function checkBody(pr, computed) {
   const untested = testerErrors({ body: pr.body, filenames: readPaths, headSha: pr.headSha, held: pr.testerHeld });
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
     // The age exemption covers the review lines only: an old PR still writes to today's live values and release.
-    const old = [...liveErrors, ...readerErrors, ...untested];
+    const conflicts = perr.filter((e) => e === "conflicting 'live values' lines" || e === "conflicting 'reader release' lines");
+    const old = [...conflicts, ...liveErrors, ...readerErrors, ...untested];
     return { ok: old.length === 0, errors: old, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
   }
   if (error) errors.push(error);

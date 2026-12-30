@@ -6,6 +6,9 @@
  * is stored) AND it is the first trading day: BSE states previous close 0.00 and NSE states the issue price as the
  * previous close of a new listing (every one of 95 BSE and 75 NSE listed rows matched by ISIN or symbol, 23 Dec 2026).
  * The second test is what stops a wrong stored listing date from publishing a later day's open.
+ *
+ * Both exchanges shorten names (row E-sagar-listing-price-missing): BSE cuts ours at 30 characters, which still counts
+ * on the listing day's first-day rows; NSE abbreviates, so there only the trading symbol and the previous close count.
  */
 import { listingGain } from '@ipodhan/shared/utils/listing-day';
 import { nameSimilarity } from '@ipodhan/shared/write-path';
@@ -49,6 +52,8 @@ export interface ListingDayIpo {
   priceBandMax?: number | null;
   listingExchanges: readonly string[] | null;
   designatedExchange: string | null;
+  /** The cut name proves nothing: another company of ours reads the same, or the date itself is being searched for. */
+  cutNameShared?: boolean;
 }
 
 export type ListingDayNone = 'no-row' | 'not-first-day' | 'own-file-unread' | 'no-issue-price' | 'implausible-gain';
@@ -66,6 +71,8 @@ export type ListingDayDecision =
 const NOT_THE_MARKET = new Set(['BL', 'IL']);
 /** As the identity fill: an exchange name proves a key only when it is the same name. */
 export const SAME_NAME = 0.97;
+/** BSE prints at most this many characters of a security's name. */
+const BSE_NAME_WIDTH = 30;
 const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
 
 /** "31-Dec-21" (BSE) and "31-DEC-2021" (NSE) of the old files, as an ISO day. */
@@ -144,6 +151,33 @@ function findRow(ipo: ListingDayIpo, isin: string, rows: DailyRow[]): DailyRow |
   return rows.find((r) => r.date === ipo.listingDate && isSecurity(r, isin, ipo.bseScripCode));
 }
 
+const flatName = (name: string): string => name.toLowerCase().replace(/\s+/g, ' ').trim();
+/** The name as BSE would print it: exchanges add "Limited", which our record often leaves out. */
+const cutName = (name: string): string => `${flatName(name).replace(/ (limited|ltd\.?)$/, '')} limited`.slice(0, BSE_NAME_WIDTH);
+
+/**
+ * A cut name counts only when nothing stored contradicts it: our symbol, or NSE's previous close (the issue price)
+ * against our band. Equal, never a prefix: a shorter whole name is another company.
+ */
+function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  if (row.exchange !== 'BSE' || !row.name || ipo.cutNameShared) return false;
+  if (cutName(ipo.companyName ?? '').trim() !== flatName(row.name)) return false;
+  if (upper(ipo.symbol) && upper(ipo.symbol) !== upper(row.symbol)) return false;
+  const nse = files.NSE.state === 'ok' ? findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows) : undefined;
+  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
+  return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
+}
+
+/** Ids of the companies whose names read the same at BSE's width. */
+export function sharedCutNames(companies: ReadonlyArray<{ id: string; companyName: string }>): Set<string> {
+  const byCut = new Map<string, string[]>();
+  for (const c of companies) {
+    const key = cutName(c.companyName);
+    byCut.set(key, [...(byCut.get(key) ?? []), c.id]);
+  }
+  return new Set([...byCut.values()].filter((ids) => ids.length > 1).flat());
+}
+
 /**
  * A listing no identity source has yet (row E-listing-price-open): its name AND the first trading day, together. Only
  * a security whose first day is this one is looked at, so a name alone never joins two records (OD-69).
@@ -154,7 +188,8 @@ function firstDayIsinByName(ipo: ListingDayIpo, files: Record<Exchange, DailyFil
   for (const file of [files.BSE, files.NSE]) {
     if (file.state !== 'ok') continue;
     for (const row of file.rows) {
-      if (row.date === ipo.listingDate && isFirstDay(row, ipo.issuePrice) && nameSimilarity(ipo.companyName, row.name) >= SAME_NAME) isins.add(row.isin);
+      if (row.date !== ipo.listingDate || !isFirstDay(row, ipo.issuePrice)) continue;
+      if (nameSimilarity(ipo.companyName, row.name) >= SAME_NAME || isCutName(ipo, row, files)) isins.add(row.isin);
     }
   }
   return isins.size === 1 ? [...isins][0] : '';
