@@ -10,7 +10,7 @@ import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FieldSourcesRepository, SubscriptionRepository } from '@ipodhan/shared/repositories';
-import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
+import { compactCompanyNameKey } from '@ipodhan/shared/utils/company-name-normalizer';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -31,6 +31,8 @@ const RETRY_SECONDS = 60 * 60;
 const BLANK_SECONDS = 6 * 60 * 60;
 /** Past this, an old issue's page will not change soon, and short retries would crowd out the rest of the queue. */
 const RECENT_CLOSE_DAYS = 7;
+/** Chittorgarh fills a blank up to this many days after closing (lock rule); older issues wait for the one combined scan. */
+export const SME_CATEGORY_WINDOW_DAYS = 30;
 
 /** [times, shares offered, shares bid] of every category the page's bid book can carry. */
 const CATEGORIES = [
@@ -97,7 +99,7 @@ function onlyCategories(plan: { categories: CategoryField[]; values: Record<stri
 /** The filled categories in the shape the subscription check reads. */
 export function categoryRows(plan: { categories: CategoryField[]; values: Record<string, number> }) {
   return CATEGORIES.filter(([times]) => plan.categories.includes(times)).map(([times, offered, bid]) => ({
-    category: times.replace('Subscription', ''), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
+    category: times.replace('Subscription', '').toUpperCase(), times: plan.values[times], sharesOffered: plan.values[offered], sharesBid: plan.values[bid],
   }));
 }
 
@@ -112,7 +114,8 @@ export interface SmeCategoryCandidate {
 }
 
 export interface SmeCategoryDeps {
-  loadCandidates(): Promise<SmeCategoryCandidate[]>;
+  /** `today` is the India date the window is counted from. */
+  loadCandidates(today: string): Promise<SmeCategoryCandidate[]>;
   recentlyRead(c: SmeCategoryCandidate): Promise<boolean>;
   markRead(c: SmeCategoryCandidate, seconds: number): Promise<void>;
   fetchHtml(url: string): Promise<string>;
@@ -125,9 +128,9 @@ export interface SmeCategoryDeps {
 
 export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pagesPerCycle = SME_CATEGORY_PAGES_PER_CYCLE) {
   const s = { candidates: 0, read: 0, filled: 0, blank: [] as string[], failed: [] as string[], systemicFailure: false };
-  const all = await deps.loadCandidates();
-  s.candidates = all.length;
   const today = () => deps.today?.() ?? istDayIso(new Date());
+  const all = await deps.loadCandidates(today());
+  s.candidates = all.length;
   for (const c of all) {
     if (s.read >= pagesPerCycle) break;
     if (await deps.recentlyRead(c)) continue;
@@ -137,7 +140,8 @@ export async function runChittorgarhSmeCategoryFill(deps: SmeCategoryDeps, pages
       const fetchedAt = new Date();
       const html = await deps.fetchHtml(c.verifierUrl);
       const name = readChittorgarhIssuerPageName(html);
-      const own = !!name && normalizeCompanyNameForMatching(name) === normalizeCompanyNameForMatching(c.companyName)
+      // Spacing alone is not another company ("Eco Fuel" / "Ecofuel"); the page judge still has to pass.
+      const own = !!name && compactCompanyNameKey(name) === compactCompanyNameKey(c.companyName)
         && (await deps.pageIsOwn(c.ipoId, c.verifierUrl, html));
       let seconds = REREAD_SECONDS;
       if (!own) {
@@ -183,7 +187,7 @@ export function makeChittorgarhSmeCategoryDeps(args: {
   const memo = (c: SmeCategoryCandidate) => `chittorgarh-sme-category:${c.ipoId}:${c.snapshotId}`;
 
   return {
-    async loadCandidates() {
+    async loadCandidates(today) {
       // The reading the page shows (newest, any book) with a main category blank.
       const res = await db.execute(sql`
         select i.id::text as "ipoId", i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
@@ -194,7 +198,8 @@ export function makeChittorgarhSmeCategoryDeps(args: {
           left join ipo_details d on d.ipo_id = i.id
          where i.segment::text = 'SME' and i.offering_type::text = 'IPO' and i.hidden_at is null and i.status::text <> 'WITHDRAWN'
            and i.verifier_url like 'https://www.chittorgarh.com/ipo/%'
-           and i.close_date < (now() at time zone 'Asia/Kolkata')::date
+           and i.close_date < ${today}::date
+           and i.close_date >= ${today}::date - ${SME_CATEGORY_WINDOW_DAYS}::int
            and (s.qib_subscription is null or s.nii_subscription is null or s.retail_subscription is null)
          order by i.close_date desc`);
       return (res.rows as Array<Record<string, unknown>>).map((r) => ({

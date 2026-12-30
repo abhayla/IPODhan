@@ -377,6 +377,14 @@ export function getIPOListingsInvalidationKeys(): string[] {
 }
 
 /**
+ * The IPO page's "Recently listed in <industry>" rows. Under `ipo:listings:*`, so the listings
+ * invalidation purges it too.
+ */
+export function getIndustryPeersKey(sector: string): string {
+  return `ipo:listings:industry-peers:${crypto.createHash('md5').update(sector).digest('hex')}`;
+}
+
+/**
  * Generate cache key for a single registrar by id
  */
 export function getRegistrarByIdKey(id: string): string {

@@ -46,6 +46,9 @@ export interface TrackFieldUpdateInput {
    *  previous_value/previous_source (the evidence of the last real change, e.g. an exchange
    *  moving a date later, §2.9). Omitted: no restamp detection. */
   incomingValue?: string | null;
+  /** Requirement 1.5: a source higher in the order states the stored value; only the attribution moves to
+   *  it. previous_value, previous_source and updated_at keep the evidence of the last real change. */
+  takeOverSource?: boolean;
   dataLineage?: Record<string, unknown>;
   updatedBy?: string;
   /** S3b-2 (docs/design/s3b2-verdict-writer-plan.md): every OTHER witness answer collected this
@@ -306,7 +309,13 @@ export class FieldSourcesRepository extends BaseRepository {
             // provenance. Only the witness/verdict snapshot (a fresh read of THIS pass, not
             // attribution) may refresh; source, confidence, previous_* and updated_at stay put, so
             // an old date extension cannot look newer than the IPO's status to the ladder.
-            set: restamp ? restampSet : {
+            set: input.takeOverSource
+              ? {
+                  ...restampSet,
+                  source: keepAdmin(fieldSources.source, sql`${input.source}`),
+                  confidence: keepAdmin(fieldSources.confidence, sql`${input.confidence ?? 100}`),
+                }
+              : restamp ? restampSet : {
               rowKey,
               // §9.2 item 19 / OD-131: a non-ADMIN write never takes over an ADMIN provenance row.
               // ON CONFLICT DO UPDATE evaluates these CASEs against the latest committed (locked)

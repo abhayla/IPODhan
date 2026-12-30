@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { auditRed, comparisonRed, judge, readKnownRed } from '../release-known-red.mjs';
+import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from '../release-d178.mjs';
 
 const entry = (item, check = 'comparison', over = {}) => ({ check, item, cause: 'why', row: 'E-x', owner: 'Coordinator', ...over });
 const guard = (extra = []) => [
@@ -154,4 +155,127 @@ test('an audit offender whose printed value moved is a NO-GO', () => {
   assert.equal(moved.ok, false);
   assert.match(moved.lines.join('\n'), /value moved to stored price 9999/);
   assert.equal(judge('audit', auditRed(log(21), ['coverage: one price']), [entry('one price | A', 'audit')]).ok, false);
+});
+
+// D178 (owner, 26 Dec 2026): failed code tests at a release.
+const PROD_SHA = 'a'.repeat(40);
+const NEW_SHA = 'b'.repeat(40);
+const res = (name, status, size = 'desktop') => ({ size, name, status });
+const list = (sha, results, over = {}) => ({ sha, listed: results.length, declared_skipped: 0, results, ...over });
+const both = (name, status) => [res(name, status), res(name, status, 'phone')];
+const tests = (prod, cand, over = {}) => judgeTests({ prod: list(PROD_SHA, prod), cand: list(NEW_SHA, cand), prodSha: PROD_SHA, candidate: NEW_SHA, known: [], lastOld: 'none', ...over });
+const testEntry = (name, over = {}) => entry(`desktop | ${name}`, 'tests', over);
+
+test('a test that passes on production and fails on the new version stops, even when listed', () => {
+  const got = tests(both('t1', 'passed'), [res('t1', 'failed'), res('t1', 'passed', 'phone')], { known: [testEntry('t1')] });
+  assert.equal(got.ok, false);
+  assert.match(got.lines.join('\n'), /newly broken.*desktop \| t1/);
+  assert.equal(tests(both('t1', 'flaky'), both('t1', 'failed')).ok, false);
+});
+
+test('a failing test that production never ran stops', () => {
+  assert.equal(tests(both('t1', 'passed'), [...both('t1', 'passed'), ...both('t2', 'failed')]).ok, false);
+});
+
+test('a test failing on both passes only with a cause, an owner and a row, and may be listed as a group', () => {
+  const runs = [both('t1', 'failed'), both('t1', 'failed')];
+  assert.equal(tests(...runs).ok, false);
+  assert.equal(tests(...runs, { known: [testEntry('t1')] }).ok, false);
+  const group = { ...testEntry('t1'), item: undefined, items: ['desktop | t1', 'phone | t1'] };
+  const got = tests(...runs, { known: [group] });
+  assert.equal(got.ok, true);
+  assert.match(got.lines.join('\n'), /old failing tests: 2/);
+  assert.equal(tests(...runs, { known: [{ ...group, owner: '' }] }).ok, false);
+});
+
+test('a test that never ran is not a pass', () => {
+  const ok = both('t1', 'passed');
+  assert.equal(tests(ok, ok).ok, true);
+  assert.equal(tests(ok, ok, { prod: null }).ok, false);
+  assert.equal(tests(ok, ok, { cand: null }).ok, false);
+  assert.equal(tests(ok, ok, { cand: list(PROD_SHA, ok) }).ok, false);
+  assert.equal(tests(ok, ok, { prod: list(NEW_SHA, ok) }).ok, false);
+  assert.equal(tests(ok, ok, { cand: list(NEW_SHA, ok, { listed: 3 }) }).ok, false);
+  assert.equal(tests(ok, [res('t1', 'passed'), res('t1', 'not-run', 'phone')]).ok, false);
+  assert.equal(tests(ok, [res('t1', 'passed'), res('t1', 'skipped', 'phone')]).ok, false);
+  assert.equal(tests(ok, [res('t1', 'passed')]).ok, false, 'one size only');
+  assert.equal(tests(ok, [...ok, res('t1', 'passed')]).ok, false, 'one name twice');
+  assert.equal(tests([...ok, ...both('t2', 'passed')], ok).ok, false, 'passed on production, absent on the new version');
+  assert.equal(tests(ok, list(NEW_SHA, []).results).ok, false, 'empty list');
+});
+
+test('the old list may only shrink against the last release', () => {
+  const runs = [both('t1', 'failed'), both('t1', 'failed')];
+  const known = [testEntry('t1'), entry('phone | t1', 'tests')];
+  const last = (items, candidate = PROD_SHA) => ({ candidate, items });
+  assert.equal(tests(...runs, { known, lastOld: undefined }).ok, false, 'no last list given');
+  const same = tests(...runs, { known, lastOld: last(['desktop | t1', 'phone | t1', 'desktop | gone']) });
+  assert.equal(same.ok, true);
+  assert.match(same.lines.join('\n'), /old failing tests: 2 \(last release 3\)/);
+  assert.equal(tests(...runs, { known, lastOld: last(['desktop | t1']) }).ok, false);
+  assert.equal(tests(...runs, { known, lastOld: last([]) }).ok, false);
+  assert.equal(tests(...runs, { known, lastOld: last(['desktop | t1', 'phone | t1'], NEW_SHA) }).ok, false, 'a list of another release');
+  assert.deepEqual(same.old, ['desktop | t1', 'phone | t1']);
+});
+
+const auditRuns178 = (price) => {
+  const log = ['[FAIL] one price violations: 1', `    - "A" \u2014 stored price ${price}`, 'AUDIT_COVERAGE_EXIT=1', 'AUDIT_SUBSTANCE_EXIT=0'].join('\n');
+  return { log, failures: new Map([['coverage: one price', 1]]) };
+};
+
+test('an audit item failing on both sites needs cause, owner and row, matched by name and value', () => {
+  const staging = auditRuns178(21);
+  const judged = (known) => judgeAuditFailures(staging.failures, staging.failures, staging.log, known);
+  assert.equal(judged([]).ok, false);
+  assert.equal(judged([entry('one price | A', 'audit', { site: 'stored price 74' })]).ok, false);
+  assert.equal(judged([entry('one price | A', 'audit', { site: 'stored price 21' })]).ok, true);
+  assert.equal(judgeAuditFailures(new Map(), staging.failures, '', []).ok, true);
+});
+
+test('a public-site audit failure on both sites needs a listed entry with the same value', () => {
+  const same = new Map([['robots', '2 rows: a, b']]);
+  assert.equal(judgeSiteFailures(same, same, []).ok, false);
+  assert.equal(judgeSiteFailures(same, same, [entry('robots', 'audit-prod', { site: '2 rows: a, c' })]).ok, false);
+  assert.equal(judgeSiteFailures(same, same, [entry('robots', 'audit-prod', { site: '2 rows: a, b' })]).ok, true);
+  assert.equal(judgeSiteFailures(same, new Map(), [entry('robots', 'audit-prod', { site: '2 rows: a, b' })]).ok, false, 'new on staging');
+});
+
+test('the secret scan must have passed on every PR head', () => {
+  assert.equal(judgeSecretScan([{ number: 1, runs: [{ conclusion: 'success' }] }]).ok, true);
+  assert.equal(judgeSecretScan([{ number: 1, runs: [] }]).ok, false);
+  assert.equal(judgeSecretScan([{ number: 1, runs: [{ conclusion: 'failure' }] }]).ok, false);
+  assert.equal(judgeSecretScan([{ number: 1, runs: [{ conclusion: 'success' }, { conclusion: 'failure' }] }]).ok, true, 'the newest run is read first');
+  assert.equal(judgeSecretScan([]).ok, false);
+});
+
+test('rollback: what can be checked without touching production, and what stays unchecked', () => {
+  const ok = { ancestor: true, branches: ['release/prod-x'], migrations: [{ file: 'm.sql', sql: 'ALTER TABLE a ADD COLUMN b int; -- DROP TABLE a\nDROP INDEX i;' }] };
+  const got = judgeRollback(ok);
+  assert.equal(got.ok, true);
+  assert.match(got.lines.join('\n'), /NOT checked/);
+  assert.equal(judgeRollback({ ...ok, ancestor: false }).ok, false);
+  assert.equal(judgeRollback({ ...ok, branches: [] }).ok, false);
+  for (const sql of ['DROP TABLE a;', 'ALTER TABLE a DROP COLUMN b;', 'ALTER TABLE a RENAME COLUMN b TO c;', 'ALTER TABLE a ALTER COLUMN b SET DATA TYPE text;', 'ALTER TABLE a ALTER COLUMN b SET NOT NULL;', 'DELETE FROM a;']) {
+    assert.equal(judgeRollback({ ...ok, migrations: [{ file: 'm.sql', sql }] }).ok, false, sql);
+  }
+});
+
+test('a test that ran on production and was skipped or dropped on the candidate stops, passed or failed', () => {
+  for (const status of ['passed', 'failed']) {
+    const prod = [...both('t', 'passed'), ...both('u', status)];
+    const known = [{ ...testEntry('u'), item: undefined, items: ['desktop | u', 'phone | u'] }];
+    for (const cand of [[...both('t', 'passed'), ...both('u', 'skipped')], both('t', 'passed')]) {
+      const got = tests(prod, cand, { known, cand: list(NEW_SHA, cand, { listed: 2 }) });
+      assert.equal(got.ok, false, `${status} on production`);
+      assert.match(got.lines.join('\n'), /never ran on the candidate: desktop \| u/);
+      assert.match(got.lines.join('\n'), /fixed since production: 0/);
+    }
+  }
+});
+
+test('the brief names each accepted old failure with its row, owner and cause', () => {
+  const runs = [both('t1', 'failed'), both('t1', 'failed')];
+  const got = tests(...runs, { known: [testEntry('t1'), entry('phone | t1', 'tests', { row: 'E-y' })] });
+  assert.match(got.lines.join('\n'), /old failure desktop \| t1 \(E-x, Coordinator: why\)/);
+  assert.match(got.lines.join('\n'), /old failure phone \| t1 \(E-y, Coordinator: why\)/);
 });

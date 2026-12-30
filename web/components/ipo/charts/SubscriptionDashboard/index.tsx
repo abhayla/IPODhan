@@ -91,7 +91,7 @@ export function SubscriptionDashboard({
   // A fixed-price table has no bNII or sNII row, so the note must not name one.
   const notFromExchange = chittorgarhCategories
     .filter((name) => !(fixedPrice && (name === 'bNII' || name === 'sNII')))
-    .map((name) => (name === 'NII' ? otherLabel : name));
+    .map((name) => (name === 'NII' ? otherLabel : name === 'Retail' ? individualLabel : name));
   const heatmapData = transformToHeatmapData(subscriptions);
 
   // Calculate data completeness

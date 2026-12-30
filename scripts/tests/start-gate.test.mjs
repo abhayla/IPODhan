@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -117,7 +117,8 @@ test('wrong live value, release and handover are never blocked by facts or an un
   assert.equal(p.start('GATE kind=release rule=delivery row=C40').denied, false);
   assert.equal(p.msg('GATE kind=handover row=C40\nTake over branch claude/x, extend nothing.').denied, false);
   assert.equal(p.msg('HANDOVER: branch claude/x at abc123, next step one line.').denied, false);
-  assert.equal(p.start('HANDOVER: from the old thread, row E-x, branch claude/x.').denied, false);
+  assert.equal(p.start('HANDOVER: from the old thread, row=E-x, branch claude/x.').denied, false);
+  assert.match(p.start('HANDOVER: from the old thread, branch claude/x.').why, /must name its row/);
 });
 
 test('a wrong live value needs its page and its proof', () => {
@@ -253,7 +254,7 @@ test('an honest answer that mentions all IPOs passes; an order about them does n
 });
 
 const info = (p) => p.msg('ANSWER: noted.');
-const handover = (p, text = 'HANDOVER: take over from "Cut token cost of progress checks", branch claude/x.') => p.start(text);
+const handover = (p, text = 'HANDOVER: take over from "Cut token cost of progress checks", branch claude/x. row=E-x') => p.start(text);
 
 test('broken rules are noted on a pass, one line each, and silence means all is well', () => {
   assert.equal(info(project()).note, '');
@@ -284,11 +285,94 @@ test('a replacement names the open findings that still show the old owner', () =
   assert.equal(r.denied, false);
   assert.match(r.note, /Token sweep too dear/);
   assert.doesNotMatch(r.note, /InCred/);
-  assert.match(handover(p, 'HANDOVER: branch claude/y.').note, /change the owner of any open finding.*2 open findings/s);
-  assert.doesNotMatch(info(p).note, /finding/, 'only a replacement is reminded');
+  assert.match(handover(p, 'HANDOVER: branch claude/y. row=E-x').note, /change the owner of any open finding.*2 open findings/s);
+  assert.doesNotMatch(info(p).note, /owner/, 'only a replacement is reminded');
   for (const facts of [FRESH(), null, { ...FRESH(), open_findings: 'x' }]) {
     const plain = handover(project({ facts }));
     assert.equal(plain.denied, false);
     assert.match(plain.note, /change the owner of any open finding/);
   }
+});
+
+const finding = (over = {}) => ({ finding: 'Wrong value on Meta Tech', owner: 'Coordinator', row: 'E-late', due: hoursAgo(2), waiting: '', ...over });
+const withFindings = (...open_findings) => project({ facts: { ...FRESH(), rows: ['E-x', 'E-late', 'E-other'], open_findings } });
+const work = (kind, row = 'E-x', extra = '') => `GATE kind=${kind} rule=delivery row=${row}${extra}`;
+
+test('an overdue finding refuses new work, and lets through wrong-value, release, handover, answers and its own row', () => {
+  const p = withFindings(finding());
+  for (const kind of ['new-fix', 'process', 'spec', 'measure']) {
+    const r = p.start(work(kind));
+    assert.equal(r.denied, true, kind);
+    assert.match(r.why, /past the deadline.*Meta Tech.*row E-late/, kind);
+  }
+  assert.equal(p.msg(work('continue')).denied, true);
+  assert.equal(p.start(work('release')).denied, false);
+  assert.equal(p.start(work('handover')).denied, false);
+  assert.equal(p.start(work('wrong-value', 'E-x', ' page=https://ipodhan.com/ipos/a proof="page shows 12.14, advert 12.95"')).denied, false);
+  assert.equal(p.msg('ANSWER: go with the first option.').denied, false);
+  const own = p.start(work('process', 'E-late'));
+  assert.equal(own.denied, false);
+  assert.match(own.note, /overdue finding: "Wrong value on Meta Tech"/);
+});
+
+test('a waiting finding needs a reason and a look-again time ahead; without one, or once passed, it counts by its due date', () => {
+  const later = new Date(Date.now() + 3600_000).toISOString();
+  const waiting = 'BSE has not published the final prospectus';
+  const ok = withFindings(finding({ waiting, look_again: later })).start(work('process'));
+  assert.equal(ok.denied, false);
+  assert.match(ok.note, /waiting finding: .*BSE has not published.*look again/);
+  for (const over of [{ waiting, look_again: hoursAgo(1) }, { waiting }, { waiting, look_again: '2027-01-01' }, { waiting: '-', look_again: later }]) {
+    assert.equal(withFindings(finding(over)).start(work('process')).denied, true, JSON.stringify(over));
+    // the same finding with its deadline still ahead holds nothing
+    const early = withFindings(finding({ ...over, due: later })).start(work('process'));
+    assert.equal(early.denied, false, JSON.stringify(over));
+    assert.match(early.note, /marked waiting without a named reason and a look-again time ahead/);
+  }
+});
+
+test('a deadline not yet reached, missing or unreadable holds nothing, and a missing one is counted', () => {
+  const soon = new Date(Date.now() + 3600_000).toISOString();
+  for (const due of [soon, undefined, 'tomorrow', '2026-01-01', '2026-01-01T10:00:00', 5]) {
+    const r = withFindings(finding({ due })).start(work('process'));
+    assert.equal(r.denied, false, String(due));
+    if (due !== soon) assert.match(r.note, /1 open finding\(s\) have no readable deadline/, String(due));
+  }
+});
+
+test('old, broken or missing facts warn and never make a finding overdue', () => {
+  for (const facts of [null, '{not json', { ...FRESH(), generated_at: hoursAgo(20), open_findings: [finding()] },
+    { open_findings: [finding()] }, { ...FRESH(), open_findings: 'none' }]) {
+    const p = project({ facts });
+    writeFileSync(join(p.root, 'rows.txt'), 'E-x\n');
+    assert.equal(p.start(work('process')).denied, false, JSON.stringify(facts));
+  }
+});
+
+test('replay lists the logged passes the deadlines would have refused, only after the finding was found', () => {
+  const p = withFindings();
+  const at = (h) => hoursAgo(h);
+  const line = (h, kind, row) => JSON.stringify({ at: at(h), tool: 'start_thread', decision: 'pass', kind, row });
+  const log = join(p.root, 'replay.jsonl');
+  writeFileSync(log, [line(30, 'process', 'E-x'), line(1, 'process', 'E-x'), line(1, 'release', 'E-x'), line(1, 'process', 'E-late'), 'not json'].join('\n'));
+  const facts = join(p.root, 'replay.json');
+  writeFileSync(facts, JSON.stringify({ open_findings: [finding({ found: at(10) })] }));
+  const r = spawnSync('python3', [join(plugin, 'scripts/replay.py'), log, facts], { encoding: 'utf8' });
+  assert.match(r.stdout, /4 logged passes judged, 1 would have been refused/);
+});
+
+test('a row past its token limit is held until a cause and a new plan are written', () => {
+  const p = project({ settings: { ...ON, task_limit: 100 } });
+  const tokens = join(p.root, 'tokens');
+  mkdirSync(join(tokens, 'sessions'), { recursive: true });
+  writeFileSync(join(tokens, 'sessions', 'a.json'), JSON.stringify({ row: 'E-x', total_tokens: 150 }));
+  const run = (mode, event) => spawnSync('python3', [script, mode], {
+    input: JSON.stringify(event),
+    env: { PATH: process.env.PATH, START_GATE_ROOT: p.root, TOKENS_ROOT: tokens, CLAUDE_CODE_REMOTE_SESSION_ID: `cse_${SID}` },
+    encoding: 'utf8',
+  }).stdout;
+  const start = () => run('pre', { tool_name: START, tool_input: { title: 'T', brief: work('process') } });
+  assert.match(start(), /used about .* in 1 threads/);
+  run('post', { tool_name: 'mcp__claude-artifacts__db_write', tool_response: {}, tool_input: { slug: 'trk-1',
+    ops: [{ op: 'update', path: 'issues/E-x', data: { over_limit_cause: 'long reads', over_limit_plan: 'split it' } }] } });
+  assert.doesNotMatch(start(), /"deny"/);
 });

@@ -14,7 +14,7 @@ export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: olde
 // already queued for the 26 or 27 Dec release is blocked. The pre-review script asks for them at once.
 export const PAPERWORK_FROM = '2026-12-28T00:00:00+05:30';
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix'];
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -57,16 +57,16 @@ export function needsFixKind(title, filenames = []) {
 }
 
 // A data fault once fixed must not return unnoticed (D164, row E-findings-into-specs): a PR that changes the scraper,
-// the write path or a document reader records the case in its module spec, or says why not.
+// the write path or a document reader records the case in its module spec, or says why not. The specs are pages
+// (D214), which a diff cannot show, so the PR body names the page it was recorded on.
 export const SPEC_CASE_SINCE = '2026-12-26T12:00:00Z';
-const MODULE_SPEC = /^docs\/modules\/(write-path|identity|document-reading)-spec\.md$/;
 const SPEC_CASE_CODE = /^(scraper\/src\/|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/(write-path|repositories)\/)/;
 
 export function needsSpecCase({ body, filenames = [], createdAt }) {
   const code = filenames.some((f) => SPEC_CASE_CODE.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f));
-  if (!code || filenames.some((f) => MODULE_SPEC.test(f))) return false;
+  if (!code) return false;
   const text = cleanBody(body).text ?? '';
-  if (/^\s{0,3}spec case\s*:\s*none\b[\s.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
+  if (/^\s{0,3}spec case[ \t]*:[ \t]*(?:none|module [123] page)\b[ \t.,:;\u2013\u2014-]+[A-Za-z0-9]/im.test(text)) return false;
   // A group PR carries members that each passed this check or were exempt from it.
   if (/^\s{0,3}group members\s*:/im.test(text)) return false;
   // PRs already open with a review PASS when the rule arrived are not held back.
@@ -80,7 +80,7 @@ export function paperworkErrors({ body, title, filenames, createdAt }, computed)
     errors.push("a data fix needs the line 'Fix kind: LIVE-PATH | REPAIR | BOTH'");
   }
   if (needsSpecCase({ body, filenames, createdAt })) {
-    errors.push("record the case in docs/modules/{write-path,identity,document-reading}-spec.md, or add the line 'Spec case: none - <why>'");
+    errors.push("record the case under 'Faults found' on the module's spec page and add 'Spec case: module <1|2|3> page - <case>', or 'Spec case: none - <why>'");
   }
   return errors;
 }
@@ -108,6 +108,20 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
+// The script's count for a head, and one waiver line per value on that head:
+// 'Live values run: @ <sha> <N> values need a waiver'
+// 'Live value waived @ <sha>: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'
+export function waivedValues(body, headSha) {
+  const text = cleanBody(body).text ?? '';
+  const onHead = (sha) => headSha.toLowerCase().startsWith(sha.toLowerCase());
+  const run = [...text.matchAll(/^\s{0,3}live values run\s*:\s*@\s*([0-9a-f]{7,40})\s+(\d+) values? need a waiver\b/gim)].filter((m) => onHead(m[1]));
+  const lines = [...text.matchAll(/^\s{0,3}live value waived\s*@\s*([0-9a-f]{7,40})\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  return {
+    needed: run.length ? Math.max(...run.map((m) => Number(m[2]))) : null,
+    given: new Set(lines.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase().replace(/\s+/g, ' '))).size,
+  };
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
@@ -125,6 +139,12 @@ function parseValue(key, v) {
   if (key === 'diff review' || key === 'review') {
     const m = /^(PASS|SCRIPT)\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
     return m ? { sha: m[2].toLowerCase(), script: m[1].toUpperCase() === 'SCRIPT' } : { bad: v };
+  }
+  if (key === 'live values') {
+    const pass = /^PASS\s*@\s*([0-9a-f]{7,40})\b/i.exec(v);
+    if (pass) return { sha: pass[1].toLowerCase() };
+    const waived = /^WAIVED\s*@\s*([0-9a-f]{7,40})\s+-\s+(\d+) values?\b.{12,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/i.exec(v);
+    return waived ? { sha: waived[1].toLowerCase(), waived: true, values: Number(waived[2]) } : { bad: v };
   }
   return v.length >= 20 ? { text: v } : { bad: v };
 }

@@ -827,6 +827,24 @@ describe('field-plan walk -- a re-claimable row must not livelock the walk', () 
   });
 });
 
+describe('field-plan walk -- which check failures mean a source did not answer (closed job cause, OD-80)', () => {
+  it.each([
+    ['a thrown fetch', async () => { throw new Error('ETIMEDOUT'); }, 1],
+    ['a page that answered CHECK_FAILED with no gap', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'HTTP 503' }), 1],
+    ['a field our reader does not map', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'no mapped field', gap: 'NO_MAPPING' as const }), 0],
+    ['a printed value our check refused', async () => ({ outcome: 'CHECK_FAILED' as const, reason: 'FAILED_VALIDATION: 73 chars' }), 0],
+  ])('%s', async (_name, fetcher, unreached) => {
+    const repo = makeRepo([planRow()]);
+    const result = await walkFieldPlanForIPO(
+      'ipo-1',
+      deps({ fieldPlanRepository: repo as never, sourceFetchers: { NSE: fetcher, BSE: fetcher, DOC: fetcher, CHITTORGARH: fetcher } as never }),
+      openBudget()
+    );
+    expect(result.fieldsCheckFailed).toBe(1);
+    expect(result.fieldsSourceUnreached).toBe(unreached);
+  });
+});
+
 describe('field-plan walk -- a transient failure must NOT retire a field (F1)', () => {
   it('survives THREE consecutive passes of all-ranks transient failure and is still due', async () => {
     // The defect this proves is gone: EXHAUSTED is in TERMINAL_STATES, so the
@@ -1359,6 +1377,25 @@ describe('field-plan walk -- records SUPPLIED only when the consolidator\'s OWN 
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
   });
 
+  it.each([
+    ['lost to priority', { consolidation: { fieldResults: [{ fieldName: 'issueSize', finalValue: 999, chosenSource: 'CHITTORGARH', hadConflict: true }] } }],
+    ['not verifiable (no field result)', {}],
+    ['refused at the write', { refusedDateFields: ['issueSize'] }],
+  ])('rank1 throws and rank2 is %s -- still counted as a source that did not answer', async (_name, writeResult) => {
+    const repo = makeRepo([planRow({ tableName: 'ipos', rowKey: '', fieldName: 'issue_size', rank1Source: 'NSE', rank2Source: 'BSE' })]);
+    const orch = {
+      consolidatedUpsertIPO: vi.fn(async () => ({ ipoId: IPO_ID, isNew: false, locked: true, skipped: false, ...writeResult })),
+      consolidatedUpsertChildRows: vi.fn(),
+    };
+    const nse = async () => { throw new Error('ETIMEDOUT'); };
+    const d = deps({ fieldPlanRepository: repo as any, orchestrator: orch as any, sourceFetchers: { NSE: nse, BSE: supplied } as any });
+
+    const result = await walkFieldPlanForIPO(IPO_ID, d, openBudget());
+
+    expect(result.fieldsCheckFailed).toBe(1);
+    expect(result.fieldsSourceUnreached).toBe(1);
+  });
+
   it('DOC maps to DRHP for the agreement check: a DOC-sourced write whose consolidator result says chosenSource DRHP is a WIN, not a mismatch', async () => {
     const repo = makeRepo([planRow({ tableName: 'ipos', rowKey: '', fieldName: 'issue_size', rank1Source: 'DOC' })]);
     const orch = {
@@ -1832,10 +1869,10 @@ describe('field-plan walk -- S3a behaviour-neutrality (A3, table-driven over out
       expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'NSE' },
     },
     {
-      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 wins, SUPPLIED',
+      name: 'rank1 CHECK_FAILED (transient), rank2 SUPPLIED -> rank2 is written, the row stays open (requirement 1.16)',
       rank1: { kind: 'CHECK_FAILED_TRANSIENT' },
       rank2: { kind: 'SUPPLIED', value: 2 },
-      expect: { state: 'SUPPLIED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0, chosenSource: 'BSE' },
+      expect: { state: 'CHECK_FAILED', fieldsSupplied: 1, fieldsCheckFailed: 0, fieldsExhausted: 0 },
     },
     {
       name: 'rank1 NOT_PRINTED, rank2 NOT_PRINTED -> EXHAUSTED',
@@ -2172,7 +2209,7 @@ describe('field-plan walk -- OD-103: every ranked answer is a witness, not only 
     expect(result.fieldsCheckFailed).toBe(1);
     expect(repo.recorded[0].state).toBe('CHECK_FAILED');
     // The plan row's cause is the LAST failure (classifyFailure), unchanged by this slice.
-    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET');
+    expect(repo.recorded[0].cause).toBe('rank3:CHITTORGARH:THROWN:ECONNRESET; [no-answer]');
     expect(orchestrator.consolidatedUpsertIPO).not.toHaveBeenCalled();
     expect(trackWitnessVerdict).not.toHaveBeenCalled();
   });
@@ -2996,5 +3033,46 @@ describe('held-field witnesses merge per source (Tier A MAJOR-2)', () => {
       ranks
     )!;
     expect(merged).toEqual([legacy[0], { source: 'BSE', outcome: 'FAILED', value: null, at: later, cause: 'x' }]);
+  });
+});
+
+describe('W1-16: a value whose one-row table has no row is recorded, never re-queued for ever', () => {
+  const noRow = () =>
+    makeOrchestrator(undefined, {
+      rowsProcessed: 1,
+      rowsUpdated: 0,
+      rowsSkipped: 1,
+      conflictsDetected: 0,
+      rows: [{ rowKey: '', consolidatedData: {}, fieldsProcessed: 0, fieldsUpdated: 0, conflictsDetected: 0, skipped: true, skipReason: 'CHILD_ROW_NOT_CREATABLE' }],
+    });
+  const bidDate = () =>
+    makeRepo([planRow({ tableName: 'anchor_investors', rowKey: '', fieldName: 'bid_date', rank1Source: 'NSE' })]);
+  const nse = async () => ({ outcome: 'SUPPLIED' as const, value: '2026-12-01' });
+  const run = async (existing: Record<string, unknown>) => {
+    const repo = bidDate();
+    const result = await walkFieldPlanForIPO(
+      IPO_ID,
+      deps({ fieldPlanRepository: repo as any, orchestrator: noRow() as any, ipoRepository: makeIpoRepository(makeExistingIpo(existing)) as any, sourceFetchers: { NSE: nse } as any }),
+      openBudget()
+    );
+    return { repo, result };
+  };
+
+  it.each([
+    ['MAINBOARD', ['NSE', 'BSE']],
+    ['SME', ['NSE']],
+    ['SME', ['BSE']],
+  ])('closed %s %j: closed with its reason, not counted as filled, not a dropped write', async (segment, listingExchanges) => {
+    const { repo, result } = await run({ segment, listingExchanges, closeDate: '2026-09-03' });
+    expect(repo.recorded[0]).toMatchObject({ writeHappened: true, state: 'EXHAUSTED', reasonCode: 'COVERAGE_GAP' });
+    expect(repo.recorded[0].cause).toContain('WRITE_REFUSED:CHILD_ROW_NOT_CREATABLE no anchor_investors row');
+    expect(repo.recorded[0].chosen).toBeUndefined();
+    expect(result).toMatchObject({ fieldsSupplied: 0, fieldsWriteSkipped: 0, fieldsExhausted: 1, fieldsClosedNoRow: 1, droppedWrites: [] });
+  });
+
+  it('an IPO that has not closed keeps the ask open (the row can still arrive)', async () => {
+    const { repo, result } = await run({ closeDate: '2999-01-01' });
+    expect(repo.recorded[0]).toMatchObject({ state: 'NOT_AVAILABLE_YET' });
+    expect(result).toMatchObject({ fieldsNotAvailableYet: 1, fieldsWriteSkipped: 0, fieldsExhausted: 0 });
   });
 });

@@ -1,0 +1,53 @@
+name: Subscription exchange readings (read-only)
+
+# Row E-sub-compare-exchange. NSE and BSE refuse cloud sessions, so the live subscription of the open
+# IPOs is read here, on the server, with the served release's own readers, and printed beside the
+# figures the slot's public API shows. No database, no secret, no write.
+
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose release (readers) and public site (stored figures) are used'
+        type: choice
+        options: [staging, prod]
+        default: prod
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reading:
+    name: Subscription exchange readings (${{ inputs.slot }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read the exchanges and compare (no writes)
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; SITE="https://ipodhan.com" ;;
+            staging) LINK="$ROOT/current-staging"; SITE="https://staging.ipodhan.com" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          [ -d "$RELEASE/scraper/src/scrapers" ] || { echo "REFUSED: no served release at $LINK"; exit 1; }
+          echo "slot=$SLOT release=$RELEASE"
+          export RELEASE SITE LOG_LEVEL=warn NODE_ENV=production TSX_DISABLE_CACHE=1
+          SCRIPT="$GITHUB_WORKSPACE/scripts/ops/subscription-exchange-reading.mjs"
+          cd "$RELEASE/scraper"
+          npx --no-install tsx "$SCRIPT"
+          RC=$?
+          echo "SUBSCRIPTION_EXCHANGE_EXIT=$RC"
+          exit "$RC"

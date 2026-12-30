@@ -142,3 +142,21 @@ describe('#1159 item 1: a failed status write is logged with its cause, never sw
     expect(hit![0]).toMatchObject({ documentId: 'anchor-1', status: 'MANUAL_REVIEW', cause: 'deadlock detected' });
   });
 });
+
+// E-reread-old-figure-returns: the version stamp must not vouch for receipts this read never replaced.
+describe('a COMPLETED write that fails stamps no reader version', () => {
+  const extracted = () => vi.fn(() => ({ ok: true as const, extraction: { doc_type: 'RHP', fields: {} } }));
+  const persisted = () => vi.fn(async () => ({ written: {}, skipped_protected: [], skipped_cross_document_disagreement: [], skipped_failed_check: [], skipped_no_column: [], skipped_no_unit: [], skipped_unit_mismatch: [], ipos_fields: [], applied: true }));
+
+  it('leaves the fetch state unstamped when the write throws, and stamps it when it lands', async () => {
+    for (const fails of [true, false]) {
+      const d = deps({
+        runExtractor: extracted() as never,
+        persistFiling: persisted() as never,
+        ...(fails ? { setDocumentExtractionState: rejectWhen('COMPLETED', new Error('tx aborted')) as never } : {}),
+      });
+      await processPendingFilings(IPO, d);
+      expect(d.setFetchStateExtracted).toHaveBeenCalledTimes(fails ? 0 : 1);
+    }
+  });
+});

@@ -1,6 +1,6 @@
 // D175 (owner, 26 Dec 2026): a red comparison or audit passes only when every red item is on the known list with
 // a cause, a tracker row and an owner, and the release review names it. Anything that cannot be named one item at
-// a time is a NO-GO. Nothing else can be accepted this way: code tests, security checks and rollback checks stop.
+// a time is a NO-GO. Security and rollback checks are never accepted this way; code tests follow D178 (release-d178.mjs).
 import { readFileSync } from 'node:fs';
 
 /** The `known_red` list of the exported tracker row (one JSON document per line, as db_get saves it). */

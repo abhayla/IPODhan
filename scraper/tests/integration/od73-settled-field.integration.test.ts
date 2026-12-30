@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 describe.skipIf(!DATABASE_URL)('OD-73 settled fields on the real write path (ipodhan_test)', () => {
-  it('A: an identical value from another source leaves field_sources.updated_at untouched (Adroit 126 -> 126)', async () => {
+  it('A: an identical value from another source writes nothing; only a live date is taken over by the better source (Adroit 126 -> 126)', async () => {
     await seed('OPEN', [['priceRangeMin', 'CHITTORGARH', '126'], ['openDate', 'CHITTORGARH', '2026-09-24']]);
     const result = await service!.consolidateIPOData({
       ipoId: IPO_ID, tableName: 'ipos', source: 'NSE', confidence: 90,
@@ -125,9 +125,11 @@ describe.skipIf(!DATABASE_URL)('OD-73 settled fields on the real write path (ipo
       existingData: { status: 'OPEN', segment: 'MAINBOARD', priceRangeMin: 126, openDate: '2026-09-24' },
       scrapedAt: new Date('2026-09-23T03:15:00Z'),
     });
-    expect(result.fieldsUpdated).toBe(0);
+    // Requirement 1.5 (D202): the one take-over is counted; the shown date does not change.
+    expect(result.fieldsUpdated).toBe(1);
+    expect(result.consolidatedData.openDate).toBe('2026-09-24');
     expect(await stampOf('priceRangeMin')).toEqual({ updatedAt: STAMP, source: 'CHITTORGARH' });
-    expect(await stampOf('openDate')).toEqual({ updatedAt: STAMP, source: 'CHITTORGARH' });
+    expect((await stampOf('openDate'))!.source).toBe('NSE');
   });
 
   it('B: a higher-ranked source replaces the issue size (Vivekanand BSE 19.2 cr -> CHITTORGARH 22.2 cr)', async () => {

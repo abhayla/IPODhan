@@ -15,6 +15,14 @@ The routine reads the `RESULT_JSON` line in the job log, because a cloud session
   release pre-flight log. Release rows are on the tracker, which the workflow cannot read.
 - A row's `count` and `allIpos` are everything failing tonight; `newIpos` are tonight's. A night that did not read every
   page is never the next baseline. Above 30% of IPOs without a readable offer document, values read **not checked**.
+- **Page rules** (`scripts/lib/page-rules.mjs`) look for kinds of wrong value already seen: floor price, peer names,
+  anchor amount and investor names, face value, cash flow, officer name, RHP date, net asset value after a bonus, firm
+  names, market cap, registrar contact, part-year columns. Each says `wrong`, `cannot tell` or nothing; a `wrong` one
+  gets a row `E-npc-value-rule-<rule>-wrong`. A rule that throws is reported as `rule failed to run`, gets a row
+  `…-failed`, is never counted as passed, and does not stop the run. They never change a value. They run inside the value comparison, so a
+  night without it has no rule reading either.
+- `versions` holds the production and staging commit. The workflow cannot read the tracker, so the 07:30 routine
+  compares them with `state/current`.
 - The run is **red** when it did not read every current page or the value comparison did not finish. A missing run, or a `generatedAt` older than 24 hours,
   is a failure too; `scheduled-staleness.yml` also watches the workflow.
 

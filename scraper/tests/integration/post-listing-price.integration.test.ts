@@ -39,6 +39,7 @@ async function cleanup() {
   const rows = await db!.select({ id: schema.ipos.id }).from(schema.ipos).where(eq(schema.ipos.companyName, NAME));
   for (const r of rows) {
     await db!.delete(schema.fieldSources).where(eq(schema.fieldSources.ipoId, r.id));
+    await db!.delete(schema.fieldProtectionMetadata).where(eq(schema.fieldProtectionMetadata.ipoId, r.id));
     await db!.delete(schema.ipos).where(eq(schema.ipos.id, r.id));
   }
 }
@@ -144,6 +145,32 @@ describe.skipIf(!DATABASE_URL)('post-listing price: the narrow write on Postgres
     expect(confirmed.outcome).toBe('confirmed');
     const t = await pool!.query(`SELECT current_price::text AS p, current_price_updated_at::text AS t FROM ipos WHERE id = $1`, [id]);
     expect(t.rows[0]).toEqual({ p: '117.31', t: '2026-09-24 07:02:31' });
+  });
+
+  it.each([
+    ['current price', 'currentPrice', 132.88],
+    ['current price, same figure from the exchange', 'currentPrice', 98.4],
+    ['as-of time', 'currentPriceUpdatedAt', 132.88],
+  ])('an admin hold on the %s keeps BOTH the price and its time: they are saved together or not at all (W1-12 B13)', async (_label, held, price) => {
+    const id = await seed();
+    await db!.update(schema.ipos).set({ currentPriceUpdatedAt: new Date('2026-09-23T10:00:00Z') }).where(eq(schema.ipos.id, id));
+    await db!.insert(schema.fieldProtectionMetadata).values({ ipoId: id, tableName: 'ipos', fieldName: held, isProtected: true } as any);
+    const before = await rowAsText(id);
+
+    const res = await writePostListingPrice({
+      ipoRepository: new IPORepository(db as any, noRedis) as any,
+      fieldSources: new FieldSourcesRepository(db as any, noRedis) as any,
+      sourceTrackingEnabled: true,
+      ipoId: id,
+      existing: { currentPrice: before.current_price, currentPriceUpdatedAt: new Date('2026-09-23T10:00:00Z') },
+      price,
+      asOf: AS_OF,
+      source: 'BSE',
+    });
+
+    expect(res).toEqual({ outcome: 'unchanged', written: [], fieldSources: [] });
+    expect(await rowAsText(id)).toEqual(before);
+    expect(await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id))).toEqual([]);
   });
 
   it('the cached NSE series persists and is the only state column the job writes', async () => {

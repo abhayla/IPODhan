@@ -9,6 +9,7 @@
 import { eq, getTableColumns } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { familyForField } from '../../config/plan-supersession-rule.mjs';
+import { toUtcEpochMs } from '../utils/date-string-parsing.js';
 
 export interface StoredValue {
   present: boolean;
@@ -25,6 +26,43 @@ export type StoredValueReader = (ipoId: string, tableName: string, camelFieldNam
 export interface StoredProvenance {
   source: string;
   documentId: string | null;
+}
+
+export interface FieldSourceRow {
+  fieldName: string;
+  rowKey?: string | null;
+  source: string;
+  dataLineage?: unknown;
+  updatedAt?: Date | string | null;
+}
+
+/** Records of one write land within this many milliseconds of each other. */
+const SAME_WRITE_MS = 60_000;
+
+const documentIdOf = (r: FieldSourceRow): string | null => (r.dataLineage as { documentId?: string } | null)?.documentId ?? null;
+
+/**
+ * The provenance of one column. A row table's per-column filing record carries no document id: the
+ * document is on the record the SAME write left for the whole row (`ipo_valuation.PROSPECTUS`) or for
+ * the table (`ipo_intermediaries.rows`), so it is read from there.
+ */
+export function columnProvenance(records: readonly FieldSourceRow[], camelFieldName: string): StoredProvenance[] {
+  // NaN when the write time is unreadable, so such a record never pairs with a whole-row record.
+  const at = (r: FieldSourceRow) => toUtcEpochMs(r.updatedAt) ?? Number.NaN;
+  return records
+    .filter((r) => r.fieldName === camelFieldName)
+    .map((r) => {
+      let documentId = documentIdOf(r);
+      if (!documentId && r.source === 'DRHP' && r.rowKey) {
+        const whole = records.find(
+          (w) =>
+            !w.rowKey && w.source === 'DRHP' && (w.fieldName === r.rowKey || w.fieldName === 'rows') &&
+            documentIdOf(w) !== null && Math.abs(at(w) - at(r)) <= SAME_WRITE_MS
+        );
+        if (whole) documentId = documentIdOf(whole);
+      }
+      return { source: r.source, documentId };
+    });
 }
 
 export interface StoredDocument {
@@ -64,10 +102,13 @@ export interface StoredValueReads {
 
 const isStored = (v: unknown): boolean => v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0);
 
-export function makeStoredValueReader(reads: StoredValueReads): StoredValueReader {
+export function makeStoredValueReader(
+  reads: StoredValueReads,
+  tables: readonly string[] = STORED_VALUE_TABLES
+): StoredValueReader {
   return async (ipoId, tableName, camelFieldName, fieldName) => {
     const none: StoredValue = { present: false, source: null };
-    if (!STORED_VALUE_TABLES.includes(tableName)) return none;
+    if (!tables.includes(tableName)) return none;
     if (!(await reads.columnValues(ipoId, tableName, camelFieldName)).some(isStored)) return none;
 
     const manifestType = reads.manifestDocumentType(tableName, fieldName);
@@ -110,9 +151,22 @@ const SCHEMA_OF: Readonly<Record<string, { exportName: string; ipoColumn: string
   anchor_investors: { exportName: 'anchorInvestors', ipoColumn: 'ipoId' },
   documents: { exportName: 'documents', ipoColumn: 'ipoId' },
   listing_performance: { exportName: 'listingPerformance', ipoColumn: 'ipoId' },
+  // Outside STORED_VALUE_TABLES (the walk reads these itself); the closed-IPO settlement names them.
+  ipos: { exportName: 'ipos', ipoColumn: 'id' },
+  ipo_details: { exportName: 'ipoDetails', ipoColumn: 'ipoId' },
+  ipo_intermediaries: { exportName: 'ipoIntermediaries', ipoColumn: 'ipoId' },
+  promoters: { exportName: 'promoters', ipoColumn: 'ipoId' },
 };
 
 type Database = { select: (...args: any[]) => any };
+
+/** Whether a stored value of this field can be read at all; a computed or renamed field has no column. */
+export function hasStoredColumn(tableName: string, camelFieldName: string): boolean {
+  const all = schema as Record<string, any>;
+  const exportName = tableName === 'registrars' ? 'registrars' : SCHEMA_OF[tableName]?.exportName;
+  const table = exportName ? all[exportName] : undefined;
+  return !!table && camelFieldName in (getTableColumns(table) as Record<string, unknown>);
+}
 
 /** The column read over drizzle. A table or column the schema does not have answers no values. */
 export function makeColumnValuesRead(database: Database): StoredValueReads['columnValues'] {

@@ -50,6 +50,7 @@ jobs:
         run: |
           set -uo pipefail
           curl -sf --max-time 30 https://ipodhan.com/api/version | jq -er .data.sha > prod-sha.txt || : > prod-sha.txt
+          curl -sf --max-time 30 https://staging.ipodhan.com/api/version | jq -er .data.sha > staging-sha.txt || : > staging-sha.txt
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?status=success&per_page=30" --jq '[.workflow_runs[]|select(.display_title|endswith("slot=prod"))][0]|"\(.id) \(.created_at)"') || run=""
           echo "${run#* }" > preflight-at.txt
           if [ -n "$run" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%% *}/logs" > preflight.zip; then
@@ -73,12 +74,12 @@ jobs:
         run: |
           code=0
           node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
-            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --staging-sha "$(cat staging-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
             --out tonight || code=$?
           echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
           # The morning routine reads this line: a cloud session can read job logs but cannot download artifacts.
-          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,newRows,total:.counts.total}' tonight/result.json)"
+          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,versions,newRows,total:.counts.total}' tonight/result.json)"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
       - name: Score every printed value (tables, price change, volume)

@@ -24,6 +24,8 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
+import { pageText } from './lib/page-completeness.mjs';
+import { pageRules } from './lib/page-rules.mjs';
 import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
@@ -74,12 +76,17 @@ async function currentSlugs(base) {
     (r.status === 'CLOSED' && day(r.closeDate) >= cutoff) || (r.status === 'LISTED' && day(r.listingDate) >= cutoff));
 }
 
+// Page text of each IPO, for the page rules; kept out of the saved snapshots.
+const pageTexts = new Map();
 async function snapshot(base, slugs) {
   const out = {};
   for (const slug of slugs) {
     out[slug] = await getJson(`${base}/api/ipos/${slug}`);
     const page = out[slug] && (await get(`${base}/ipos/${slug}`));
-    if (page) Object.assign(out[slug], { page: pageCells(page), pageFlags: pageFlags(page) });
+    if (page) {
+      Object.assign(out[slug], { page: pageCells(page), pageFlags: pageFlags(page) });
+      pageTexts.set(slug, pageText(page));
+    }
     await sleep(150);
   }
   return out;
@@ -237,12 +244,18 @@ const rows = [];
 let noDocument = 0;
 const staleSubscriptions = [];
 const documents = new Map();
+const ruleFound = [];
 const queue = slugs.filter((s) => !unread.includes(s));
 await Promise.all(Array.from({ length: 6 }, async () => {
   for (let slug = queue.shift(); slug; slug = queue.shift()) documents.set(slug, await filingsFor(slug, after[slug]));
 }));
 for (const slug of slugs) {
   if (unread.includes(slug)) continue;
+  if (pageTexts.has(slug)) {
+    // The API wraps the detail in `data`; the rules read the detail itself.
+    const found = pageRules({ detail: after[slug].data ?? after[slug], text: pageTexts.get(slug), docs: documents.get(slug) ?? [], today });
+    ruleFound.push(...found.map((f) => ({ slug, ...f })));
+  }
   const prodDetail = before[slug];
   const stagingDetail = after[slug];
   const changes = diffCells(prodDetail, stagingDetail);
@@ -275,7 +288,7 @@ for (const slug of slugs) {
 
 const summary = { ...summarize(rows), currentIpos: slugs.length, comparedIpos: slugs.length - unread.length, ipoWithoutDocument: noDocument, secondOpinionPages: Object.keys(cg).length, subscriptionNotCompared: staleSubscriptions.length };
 const header = `# Release value check, ${today}\n\nProduction ${args.prod} against ${args.staging}. ${summary.comparedIpos} of ${summary.currentIpos} current IPOs compared; ${noDocument} had no readable offer document; ${summary.secondOpinionPages} Chittorgarh pages read. Subscription not compared on ${staleSubscriptions.length} IPOs where staging holds an older or no reading.`;
-writeFileSync(join(args.out, 'release-values.json'), JSON.stringify({ summary, unread, rows }, null, 1));
+writeFileSync(join(args.out, 'release-values.json'), JSON.stringify({ summary, unread, rows, pageRules: ruleFound }, null, 1));
 writeFileSync(join(args.out, 'release-values.md'), renderReport({ summary, rows, unread, owners: readJson(args.owners, {}), header }));
 console.log(JSON.stringify(summary));
 

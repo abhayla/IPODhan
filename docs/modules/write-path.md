@@ -1,5 +1,5 @@
 # Write path (M-WRITE)
-Brief for threads. The module spec (rules, status, pending items) is [write-path-spec.md](write-path-spec.md). Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P1. Read this first, then open only the ranges you need.
+Brief for threads. The module spec (rules, status, pending items) is [on its page](https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1). Anchors are start lines on main 008ecfeff (19 Dec 2026): re-grep the symbol before relying on a line. Decisions live in tracker `designlog/D<n>` (slug a9525931-8108-4ab2-adea-d312ef00780f); plan step P1. Read this first, then open only the ranges you need.
 
 ## Purpose
 One guarded door for every write to ipos / ipo_details: schema check, source label, rank-rule winner, provenance. Doors run in shadow (log would-refuse counts) until a group's flag is set to enforce.
@@ -18,7 +18,7 @@ D1 D5 D7 D8 D10 D14 D20 D23 D24 D31-prod-home D34 D48 D49 D50 D51 D54 D56 D57 D5
 ### Added 22-23 Dec (state on main, 23 Dec 11:00 IST)
 - D64 (OD-272): build approved (new-field preparation, spec top-up, block bad writes door by door). Old-row blank fill only for IPOs closed in the last month.
 - D51-D55, D62: decided by the coordinator on 19 Dec, not by Abhay.
-- D63 (OD-263): one source order per IPO, own exchange first (see merge-rules.md).
+- Source order: [module 1 spec, section 1](https://claude.ai/artifact/BS57Mb4zp1HNCXnT6W8ru1#1-source-order).
 
 ## Gotchas
 - Enforce flags are env vars read in door-enforcement.ts:13-18 (WRITE_GATE_ENFORCE_MAIN_MERGE/_DOCUMENTS/_FILL_JOBS/_STATUS/_ADMIN); a door enforces only when the value is 'enforce', else shadow. They are not in feature-flags.ts.

@@ -1449,6 +1449,13 @@
     "reason": "Read-only field trace reading (E-persister-lm-child-not-stored): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session."
   },
   {
+    "file": "scripts/ops/run-records-reading.mjs",
+    "variable": "new",
+    "text": "new pg.Client({ connectionString: env.DATABASE_URL, options: '-c timezone=UTC' })",
+    "kind": "construction",
+    "reason": "Read-only run records reading (W1-01, W1-03): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. DATABASE_URL comes from the slot env file, the database name is checked against EXPECT_DB, BEGIN READ ONLY, UTC session, and days are cut in SQL so no naive timestamp is parsed in JS."
+  },
+  {
     "file": "scripts/ops/hand-repair-count.mjs",
     "variable": "new",
     "text": "new pg.Client({ connectionString: process.env.DATABASE_URL, options: '-c timezone=UTC' })",
@@ -1482,5 +1489,12 @@
     "text": "import(PART_YEAR)",
     "kind": "unresolved",
     "reason": "Same lazy load as FETCHER, for the part-year count of --chittorgarh (E-part-year-figure-check). PART_YEAR is a constant naming a scraper/src reader or decision module; it builds no database client."
+  },
+  {
+    "file": "scripts/ops/replay-row.mjs",
+    "variable": "new",
+    "text": "new pg.Client({ ...(get('DATABASE_URL') ? { connectionString: get('DATABASE_URL') } : { host: get('DATABASE_HOST'), port: Number(get('DATABASE_PORT') || 5432), user: get('DATABASE_USER'), password: ge",
+    "kind": "construction",
+    "reason": "Test-site replay row tool (E-replay-exchange-answers): runs from a sparse checkout with no node_modules, so pg is borrowed from the served release and createUtcPool cannot be imported. The connection comes from the test release env file, current_database() must be ipodhan_staging before anything is read or written, UTC session, and rows travel as text made by Postgres."
   }
 ]

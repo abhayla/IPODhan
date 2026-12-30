@@ -48,12 +48,20 @@ export const SOURCE_NO_LONGER_FIRST = 'SOURCE_NO_LONGER_FIRST';
  */
 export const UNTRACKED_STORED_VALUE_DIFFERS = 'UNTRACKED_STORED_VALUE_DIFFERS';
 
+/**
+ * Requirement 1.5 (D202): a source lower in the order states another open or close date on a live IPO.
+ * The page and the status follow the higher source; this one row lists the other date for the admin.
+ * Never a dispute, never an alert.
+ */
+export const DATE_DIFFERS_SOURCE_ORDER = 'DATE_DIFFERS_SOURCE_ORDER';
+
 export const ADMIN_ONLY_CONFLICT_REASONS: readonly string[] = [
   SOURCE_CHANGED_OWN_VALUE,
   OVERRIDE_SOURCE_LOST_TO_PRIORITY,
   ADMIN_LIST_SUGGESTION,
   SOURCE_NO_LONGER_FIRST,
   UNTRACKED_STORED_VALUE_DIFFERS,
+  DATE_DIFFERS_SOURCE_ORDER,
 ];
 
 /** True for a row that exists only for the admin list and must not affect behaviour or counts. */

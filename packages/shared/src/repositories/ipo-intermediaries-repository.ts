@@ -150,7 +150,7 @@ export class IpoIntermediariesRepository extends BaseRepository {
         if (owned) return false;
         const [held] = (await tx.select().from(ipoIntermediaries).where(registrarOf(ipoId))) as unknown as IpoIntermediaryRow[];
         if (!held) {
-          await tx.insert(ipoIntermediaries).values(registrar as never);
+          await tx.insert(ipoIntermediaries).values({ ...registrar, ipoId } as never);
           return true;
         }
         if (!sameRegistrarFirm(held.name, registrar.name)) return false;

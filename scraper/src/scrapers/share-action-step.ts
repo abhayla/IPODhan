@@ -36,8 +36,8 @@ export interface ShareActionDeps {
   /** Last day whose NSE file was read; null when unknown. */
   readCursor: () => Promise<string | null>;
   writeCursor: (isoDay: string) => Promise<void>;
-  /** Null clears a stored action the exchanges have withdrawn. */
-  save: (candidate: ShareActionCandidate, action: Pick<ShareAction, 'exDate' | 'note'> | null) => Promise<void>;
+  /** Null clears a stored action the exchanges have withdrawn. False: an admin holds it, nothing written. */
+  save: (candidate: ShareActionCandidate, action: Pick<ShareAction, 'exDate' | 'note'> | null) => Promise<boolean | void>;
   /** Records that a day's file failed today; returns on how many different days it has. */
   noteFailedDay: (isoDay: string, today: string) => Promise<number>;
 }
@@ -169,7 +169,7 @@ export async function runShareActions(candidates: ShareActionCandidate[], today:
     const change = changeFor(c, firstActionSinceListing(c, actions), today, allRead);
     if (change === undefined) continue;
     try {
-      await deps.save(c, change);
+      if ((await deps.save(c, change)) === false) continue;
       if (change) summary.recorded.push(`${c.slug}: ${change.note}, ex ${change.exDate} (${change.exchange})`);
       else summary.cleared.push(c.slug);
     } catch (error) {

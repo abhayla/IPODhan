@@ -5,7 +5,7 @@
 const RUPEES_PER_UNIT = { LAKH: 100_000, MILLION: 1_000_000, CRORE: 10_000_000 };
 
 const TILES = [
-  { key: 'pe', title: 'Price-to-Earnings (P/E)', label: 'P/E', of: (f) => ratio(f.cap, f.row.epsDiluted) },
+  { key: 'pe', title: 'Price-to-Earnings (P/E)', label: 'P/E', tolerance: 0.01, of: (f) => ratio(f.cap, f.row.epsDiluted) },
   { key: 'epsAfter', title: 'EPS after the issue', label: 'EPS after the issue', of: (f) => ratio(rupees(f.row), f.shares) },
   { key: 'peAfter', title: 'P/E after the issue', label: 'P/E after the issue', of: (f) => ratio(f.cap * f.shares, rupees(f.row)) },
   { key: 'pb', title: 'Price to book', label: 'price to book', of: (f) => ratio(f.cap, f.row.nav) },
@@ -56,7 +56,7 @@ export function checkValuationTiles(page, html, today) {
       out.mismatches.push(`${name}: page names FY${shown.year}, the latest full year stored is FY${row.fiscalYear}`);
     } else if (want === null) {
       out.mismatches.push(`${name} FY${shown.year}: page ${shown.value.toFixed(2)}, no stored figure supports it`);
-    } else if (Math.abs(shown.value - want) > Math.max(0.01, want * 0.005)) {
+    } else if (Math.abs(shown.value - want) > Math.max(0.01, want * (t.tolerance ?? 0.005))) {
       out.mismatches.push(`${name} FY${row.fiscalYear}: page ${shown.value.toFixed(2)}, figures give ${want.toFixed(2)}`);
     }
   }

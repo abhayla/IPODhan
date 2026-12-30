@@ -16,6 +16,8 @@
  * 8. Release lock
  */
 
+import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
   IPORepository,
@@ -308,6 +310,7 @@ export class DataConsolidationOrchestrator {
             isin: scrapedIPO.isin,
             symbol: scrapedIPO.symbol,
             openDate: scrapedIPO.openDate ?? null,
+            closeDate: scrapedIPO.closeDate ?? null,
             priceRangeMin: scrapedIPO.priceRangeMin ?? null,
             priceRangeMax: scrapedIPO.priceRangeMax ?? null,
             segment: scrapedIPO.segment ?? null,
@@ -321,6 +324,10 @@ export class DataConsolidationOrchestrator {
       // The update is built on the row as stored now, never on the cached copy identity resolution gave.
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
+      if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
+        reportRefusedWindow(source, scrapedIPO, existingIPO);
+        scrapedIPO = withoutRefusedWindow(scrapedIPO, existingIPO);
+      }
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
         logger.debug({
@@ -379,6 +386,17 @@ export class DataConsolidationOrchestrator {
           for (const key of refused) delete (incomingData as any)[key];
           refusedDateFields = [...refused];
         }
+      }
+
+      // E-one-day-window-sets-closed: judged on the STORED open date, since this record's own open date
+      // may not be written (a higher source holds it) while its earlier close date fills a blank.
+      if (websiteCloseBeforeStoredOpen(source, incomingData.closeDate, existingIPO?.openDate)) {
+        logger.warn(
+          { counter: 'website_close_before_stored_open', slug, ipoId: existingIPO?.id ?? null, source, refusedClose: incomingData.closeDate, storedOpen: existingIPO?.openDate },
+          'website close date refused: before the stored open date'
+        );
+        delete (incomingData as any).closeDate;
+        refusedDateFields = [...refusedDateFields, 'closeDate'];
       }
 
       // #721 (OD-131, review r2): spec §1.2 row 4 lot economics (Rule 9) on the MERGED view of the
@@ -521,7 +539,7 @@ export class DataConsolidationOrchestrator {
       // #180 Tier-A round (T-459): same create-only hard-date trust guard as
       // data-persister.ts's upsertIPO — a brand-new row here had NO equivalent
       // protection at all.
-      // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+      // OD-202: a CHITTORGARH row with a whole, plausible date window keeps its open and close date.
       const keep = isNew ? hardDatesToKeepOnCreate(source, consolidatedIPOData as any, istDayIso(new Date())) : null;
       if (keep) {
         if (!keep.openDate) delete (consolidatedIPOData as any).openDate;

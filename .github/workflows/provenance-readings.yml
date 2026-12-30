@@ -230,8 +230,9 @@ jobs:
               );
               // Documents, their receipts and the ipos-table plan rows: what the field-plan walk answers from.
               const docs = await client.query(
-                `SELECT d.id, d.type, left(d.sha256, 8) AS sha, d.is_active, d.extraction_status, d.extracted_at, d.exchange,
+                `SELECT d.id, d.type, left(d.sha256, 8) AS sha, d.is_active, d.extraction_status, d.extracted_at, d.exchange, d.filing_date::text AS filing_date,
                         left(d.extraction_error, 160) AS err,
+                        (SELECT max(s.extractor_version) FROM document_fetch_state s WHERE s.document_id = d.id OR (s.ipo_id = d.ipo_id AND s.doc_type::text = d.type::text)) AS version,
                         (SELECT count(*)::int FROM document_field_receipts r WHERE r.document_id = d.id) AS receipts
                    FROM documents d WHERE d.ipo_id = $1 ORDER BY d.type, d.created_at`,
                 [id]
@@ -248,15 +249,17 @@ jobs:
               console.log(`document fetch rows: ${fetch.rows.length}`);
               for (const r of fetch.rows) console.log(`  fetch ${cut(JSON.stringify(r), 900)}`);
               const rec = await client.query(
-                `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, left(r.value, 80) AS value, r.source_text
+                `SELECT d.type, left(d.sha256, 8) AS sha, r.table_name, r.field_name, r.row_key, r.value, r.source_text,
+                        r.quote, r.page, r.derived_from
                    FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
                   WHERE d.ipo_id = $1 AND ($2::boolean OR r.table_name IN ('ipos', 'ipo_details'))
                     AND r.table_name !~* 'gmp' AND r.field_name !~* 'gmp'
-                  ORDER BY r.table_name, r.field_name, d.type LIMIT 400`,
+                  ORDER BY r.table_name, r.field_name, d.type LIMIT 5000`,
                 [id, process.env.TABLES === 'all']
               );
               console.log(`receipt rows: ${rec.rows.length}`);
-              for (const r of rec.rows) console.log(`  receipt ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} ${r.type}-${r.sha} = ${r.value} (${r.source_text})`);
+              // One JSON line per receipt, value in full: the live-values check seeds them (a cut value is a wrong value).
+              for (const r of rec.rows) console.log(`  receipt ${JSON.stringify(r)}`);
               const plan = await client.query(
                 `SELECT table_name, field_name, row_key, state, chosen_source, chosen_document_type, attempts,
                         last_attempt_at, next_due_at, reason_code, left(cause, 200) AS cause
@@ -283,8 +286,8 @@ jobs:
                 console.log(
                   `  ${r.table_name}.${r.field_name}${r.row_key ? '[' + r.row_key + ']' : ''} source=${r.source} conf=${r.confidence}` +
                   ` at=${r.updated_at instanceof Date ? r.updated_at.toISOString() : r.updated_at}` +
-                  ` prev=${cut(r.previous_value, 80)} prev_source=${r.previous_source} verdict=${r.verdict} by=${r.updated_by}` +
-                  ` ocr=${cut(r.ocr_mark == null ? null : JSON.stringify(r.ocr_mark), 160)} lineage=${cut(r.lineage, 200)} witnesses=${cut(r.witnesses, 300)}`
+                  ` prev=${cut(r.previous_value, 80)?.replace(/[\r\n]+/g, ' ') ?? r.previous_value} prev_source=${r.previous_source} verdict=${r.verdict} by=${r.updated_by}` +
+                  ` ocr=${cut(r.ocr_mark == null ? null : JSON.stringify(r.ocr_mark), 160)} lineage=${cut(r.lineage, 4000)} witnesses=${cut(r.witnesses, 4000)}`
                 );
               }
             }

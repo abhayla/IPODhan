@@ -80,6 +80,10 @@ fi
 if [ -f "$SCRIPT_DIR/lib/redis-cli-auth.sh" ]; then
   . "$SCRIPT_DIR/lib/redis-cli-auth.sh"
 fi
+# Planted job faults, test site only. Guarded: a missing helper means no fault is ever read.
+if [ -f "$SCRIPT_DIR/lib/test-fault.sh" ]; then
+  . "$SCRIPT_DIR/lib/test-fault.sh"
+fi
 # Review round 5, item D: pm2 passes DEPLOY_SLOT; cron does not (#660 --
 # cron-launched staging wakes had NO DEPLOY_SLOT at all, which
 # feature-flags.ts's slotAwareFlagDefault() reads to pick a flag's per-slot
@@ -732,6 +736,25 @@ print(json.dumps({
   )
 }
 
+# Replay of an exchange answer (row E-replay-exchange-answers), test site only: a row an earlier replay changed is put
+# back when its time has come. Before the lock check, so a skipped wake still puts it back.
+replay_row() {
+  PG_FROM="$SCRAPER_DIR/package.json" ROOT_DIR="$REPO_ROOT" "${SCRAPER_NODE_BIN:-node}" "$SCRIPT_DIR/ops/replay-row.mjs" "$@" 2>&1
+}
+log_replay() {
+  printf '%s\n' "$1" | while IFS= read -r _line; do [ -z "$_line" ] || log "wake-replay: $_line"; done
+}
+REPLAY_DIR=""
+REPLAY_SAVED=""
+if command -v test_replay_dir >/dev/null 2>&1; then
+  REPLAY_DIR="$(test_replay_dir "$REPO_ROOT" "${DEPLOY_SLOT_NAME:-}" "$SCRAPER_LOCK_KEY")"
+fi
+if [ -n "$REPLAY_DIR" ] && [ -f "$REPLAY_DIR/replay-saved.json" ]; then
+  _out="$(replay_row restore "$REPLAY_DIR/replay-saved.json" --due)"
+  log_replay "$_out"
+  [ -z "$_out" ] || printf '%s\n' "$_out" >> "$REPLAY_DIR/replay-result"
+fi
+
 if lock_is_held; then
   # THE SKIP LINE. Greppable on a stable token ("wake-skipped"), and carrying
   # the identity (the lock key) and the number (remaining TTL) rather than a
@@ -742,6 +765,37 @@ if lock_is_held; then
     notify_no_expiry_lock
   fi
   exit 0
+fi
+
+# A planted one-shot fault (scripts/lib/test-fault.sh, which refuses everywhere but the test site). Taken only here,
+# after the lock check, so a skipped-on-lock wake does not use it up.
+if command -v test_fault_take >/dev/null 2>&1; then
+  case "$(test_fault_take "$SCRAPER_JOB" "$REPO_ROOT" "${DEPLOY_SLOT_NAME:-}" "$SCRAPER_LOCK_KEY" "$SCRAPER_WAKE_TRIGGER")" in
+    skip)
+      log "wake-test-fault: job=$SCRAPER_JOB mode=skip - a planted request: the job is NOT started and writes no run record"
+      exit 0
+      ;;
+    fail)
+      log "wake-test-fault: job=$SCRAPER_JOB mode=fail - a planted request: this one run is refused every outside connection"
+      export NODE_OPTIONS="${NODE_OPTIONS:-} --import=$SCRIPT_DIR/ops/job-fault-block-network.mjs"
+      ;;
+    replay)
+      _plan="$REPLAY_DIR/replay-plan.json"
+      if mv "$REPLAY_DIR/staging/$SCRAPER_JOB.replay.json" "$_plan" 2>/dev/null; then
+        # No saved row, no replay: the run goes to the real site as usual.
+        if _out="$(replay_row save "$_plan" "$REPLAY_DIR/replay-saved.json")"; then
+          REPLAY_SAVED="$REPLAY_DIR/replay-saved.json"
+          export REPLAY_PLAN="$_plan" REPLAY_RESULT="$REPLAY_DIR/replay-result"
+          export NODE_OPTIONS="${NODE_OPTIONS:-} --import=$SCRIPT_DIR/ops/job-replay-exchange.mjs"
+          log "wake-test-fault: job=$SCRAPER_JOB mode=replay - a planted request: this one run reads a saved exchange answer"
+        else
+          rm -f "$_plan"
+        fi
+        log_replay "$_out"
+        printf '%s\n' "$_out" >> "$REPLAY_DIR/replay-result"
+      fi
+      ;;
+  esac
 fi
 
 log "wake-starting: job=$SCRAPER_JOB, lock $SCRAPER_LOCK_KEY is free; starting a cycle under a ${SCRAPER_CEILING_SECONDS}s hung-process ceiling (OD-55)"
@@ -932,6 +986,22 @@ else
 fi
 
 ELAPSED=$(( $(date -u '+%s') - STARTED_AT ))
+
+# The replayed run is over. A failed, stopped or timed-out run is put back at once; a finished one stays visible for a
+# while and a later wake puts it back.
+if [ -n "$REPLAY_SAVED" ]; then
+  # The preload was for the job only: the row tool below is node too.
+  rm -f "$REPLAY_PLAN"
+  unset NODE_OPTIONS REPLAY_PLAN
+  if [ "$STATUS" -eq 0 ] && [ -z "$WAKE_SIGNAL" ]; then
+    log_replay "$(replay_row mark "$REPLAY_SAVED" ran)"
+  else
+    log_replay "$(replay_row mark "$REPLAY_SAVED" failed)"
+    _out="$(replay_row restore "$REPLAY_SAVED")"
+    log_replay "$_out"
+    printf '%s\n' "$_out" >> "$REPLAY_DIR/replay-result"
+  fi
+fi
 
 if [ -n "$WAKE_SIGNAL" ]; then
   # A stop from outside, not the ceiling and not a crash: its own token, so
