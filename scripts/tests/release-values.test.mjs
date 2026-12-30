@@ -2,6 +2,11 @@
 // and Chittorgarh's Integris Medtech page. Each known-wrong case was found by hand that day (recent-pages check).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { markNotRead, readFilings } from '../lib/release-documents.mjs';
 import {
   lostReads,
   pageFlags,
@@ -247,4 +252,56 @@ test('text found in a document never reads as matches, and still holds a blanked
     assert.match(verdict.note, /printed on RHP page 1 .*check by hand/, key);
     assert.equal(holdsBack([{ key, change: 'blanked', ...verdict }]).length, 1, key);
   }
+});
+
+// ---- Row E-checker-documents-not-downloaded: Gujarat Victory, night of 30 Dec 2026 (run 52644644014):
+// the RHP on listing.bseindia.com timed out and SEBI cut the Prospectus, so the IPO had no document text.
+const PDF = Buffer.from(`%PDF-1.4 ${'x'.repeat(100)}`);
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const gujarat = { documents: [
+  { type: 'RHP', isActive: true, url: 'https://listing.bseindia.com/Download//PreAnchor/GujaratVictoryRHP_20261202163608.zip', sha256: sha(PDF) },
+] };
+const toText = async () => 'Price Band '.repeat(400);
+const dirs = () => ({ cacheDir: mkdtempSync(join(tmpdir(), 'docs-')), copiesDir: mkdtempSync(join(tmpdir(), 'copies-')) });
+const timeout = async () => ({ why: 'UND_ERR_CONNECT_TIMEOUT' });
+
+test('a source that cannot be reached is read from the stored copy, and the record says so', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.equal(got.filings.length, 1);
+  assert.deepEqual(got.unread, []);
+  assert.match(got.fromCopy[0].note, /source not reached \(UND_ERR_CONNECT_TIMEOUT\).*change at the source was not checked/);
+});
+
+test('no stored copy, or a copy with another fingerprint: the document is named as not read and never cached', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), Buffer.from('%PDF-1.4 other'));
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.equal(got.filings.length, 0);
+  assert.deepEqual(got.unread.map((u) => [u.type, u.why, u.sha256]), [['RHP', 'UND_ERR_CONNECT_TIMEOUT', sha(PDF)]]);
+  assert.deepEqual(readdirSync(cacheDir), []);
+});
+
+test('the source is read first; a changed document is read fresh and named', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const changed = Buffer.from('%PDF-1.4 new edition');
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: async () => ({ body: changed }), toText });
+  assert.equal(got.fromCopy.length, 0);
+  assert.match(got.changed[0].note, /changed at the source/);
+});
+
+test('an error page served in place of the document is not read, and is not cached as an empty document', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: async () => ({ body: Buffer.from('<html>Access Denied</html>') }), toText });
+  assert.deepEqual(got.unread.map((u) => u.why), ['not a PDF or zip']);
+  assert.deepEqual(readdirSync(cacheDir), []);
+});
+
+test('an unproven value of an IPO with an unread document says document not read', () => {
+  const rows = [{ slug: 'gujarat', key: 'ipo.lotSize', verdict: 'not_provable', note: 'not found in the offer document' },
+    { slug: 'gujarat', key: 'ipo.faceValue', verdict: 'matches', note: 'printed' }, { slug: 'other', key: 'ipo.lotSize', verdict: 'not_provable', note: 'n' }];
+  markNotRead(rows, { gujarat: [{ type: 'RHP', why: 'UND_ERR_CONNECT_TIMEOUT' }] });
+  assert.deepEqual(rows.map((r) => r.note), ['document not read: RHP (UND_ERR_CONNECT_TIMEOUT)', 'printed', 'n']);
 });

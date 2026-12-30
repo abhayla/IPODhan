@@ -11,6 +11,11 @@ The routine reads the `RESULT_JSON` line in the job log, because a cloud session
 - A shown value is not a right value. `scripts/audit-release-values.mjs` compares some against the exchange and the
   filing; only its `matches` are confirmed, `wrong` and `disputed` are listed, and without its result values read
   **not checked** and the run is red.
+- **Offer documents that do not download** (BSE's listing host from GitHub runners, cut SEBI downloads): job `probe`
+  reads every document at its source, job `copies` (read-only, on the server, skipped while a deploy runs) hands over the
+  stored copy of each unread one, matched by sha256, and `measure` reads it. A value no source proved on an IPO with a
+  document still unread has the reason **document not read**, counted apart from "not proven". The log lines
+  `DOCUMENTS_NOT_READ`, `DOCUMENTS_FROM_COPY` and `DOCUMENTS_CHANGED` name each document.
 - "Built but not live" is PRs on `main` after the production sha, and switch differences from the latest production
   release pre-flight log. Release rows are on the tracker, which the workflow cannot read.
 - A row's `count` and `allIpos` are everything failing tonight; `newIpos` are tonight's. A night that did not read every
