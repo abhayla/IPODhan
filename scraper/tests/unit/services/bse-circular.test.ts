@@ -124,7 +124,7 @@ describe('runBseCircularCheck', () => {
     expect(summary.alerted).toEqual([UTAZZO.companyName]);
   });
 
-  it.each(['stands withdrawn', '- Cancelled', '- Corrigendum', '- Revised Schedule'])('treats "<postponement> %s" as this company\'s own unread notice, alone or newer', async (tail) => {
+  it.each(['stands withdrawn', '- Cancelled', '- Corrigendum', '- Revised Schedule', 'stands withdrawn by BSE Limited', '- Revised Schedule - BSE Limited', 'and Foo Ltd', 'formerly known as Foo Ltd'])('treats "<postponement> %s" as this company\'s own unread notice, alone or newer', async (tail) => {
     const title = `${UTAZZO_TITLE} ${tail}`;
     for (const xml of [feed(['20261224-50', title]), feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', title])]) {
       const d = deps([ipo()], xml);

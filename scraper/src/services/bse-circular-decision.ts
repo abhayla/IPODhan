@@ -31,10 +31,12 @@ const NOTICE_URL = /^https:\/\/www\.bseindia\.com\/downloads\/UploadDocs\/Notice
 /** Subject wording that may change, or take back, what the page says about an issue. */
 const MATTERS = /\b(?:postpon|defer|reschedul|suspen|withdr[ae]w|cancel|abandon|scrap|revo[kc]|resum|corrigend|addend|correct|revis)\w*|\bcall(?:s|ed|ing)?[\s-]*off\b/i;
 
-// The name must end in its legal suffix: words after it ("... Ltd stands withdrawn") make the subject a different one.
+// The name ends at its FIRST legal suffix: any word after it ("... Ltd stands withdrawn by BSE Limited") makes the
+// subject a different one.
+const NAME = '(?<name>(?:(?!\\b(?:limited|ltd)\\b).)+ (?:limited|ltd)\\.?)';
 const LISTED_SUBJECTS: RegExp[] = [
-  /^postponement of the sme ipo of (?<name>.+ (?:limited|ltd)\.?)$/,
-  /^postponement of issue opening of (?<name>.+ (?:limited|ltd)\.?) - sme ipo$/,
+  new RegExp(`^postponement of the sme ipo of ${NAME}$`),
+  new RegExp(`^postponement of issue opening of ${NAME} - sme ipo$`),
 ];
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
