@@ -256,6 +256,23 @@ describe.each([
     expect((await answer(ipo, { lot_size: lot })).lot_size).toMatchObject({ status: 'STATED', value: lot });
   });
 
+  it('a refused value does not refuse another: a reversed band leaves a good lot stated', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const rule = segment === 'SME' ? '{"min_lots": 2, "value_above_inr": 200000}' : '{"min_value_inr": 10000, "max_value_inr": 15000}';
+    await db.execute(sql`DELETE FROM regulatory_limits`);
+    await db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)
+      VALUES ('min_application', ${segment}, ${rule}::jsonb, '2000-01-01', true, 'ICDR')`);
+    const goodLot = segment === 'SME' ? 1200 : 105;
+    const fields = await answer(await seedIpo({ segment }), {
+      price_range_min: 142, price_range_max: 90, lot_size: goodLot, open_date: '28 Dec 2026', close_date: '30-12-2026',
+    });
+    await db.execute(sql`DELETE FROM regulatory_limits`);
+    expectRefused(fields.price_range_max, 'BAND_MAX_BELOW_MIN', '90');
+    expect(fields.lot_size).toMatchObject({ status: 'STATED', value: goodLot });
+    expect(fields.open_date).toMatchObject({ status: 'STATED', value: '28 Dec 2026' });
+    expect(fields.close_date).toMatchObject({ status: 'STATED', value: '30-12-2026' });
+  });
+
   it('a verified limit refuses here as in Workflow 4; an unverified one keeps the value', async () => {
     flags.ENABLE_SOURCE_ROWS = true;
     const limit = (verified: boolean) => db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)

@@ -5,7 +5,7 @@ import {
   checkSourceCells, dbLimitsLoader, refusedCell, rejects, saveSourceRow, validateFieldRules,
   type AdminClaimDb, type FieldCell, type FieldRuleContext, type FieldRuleIssue, type IpoFieldInput, type SourceRowInput,
 } from '@ipodhan/shared/write-path';
-import { istDateIso } from '../scheduler/due-step-cycle.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 
@@ -48,16 +48,21 @@ export type WebSource = keyof typeof WEB_LINKS;
 const present = (v: unknown): boolean =>
   v !== null && v !== undefined && !(typeof v === 'string' && !v.trim()) && !(Array.isArray(v) && v.length === 0);
 
+// The written forms the shared date parser reads (D36 rule 4), with nothing before or after.
+const WHOLE_DATE = new RegExp(
+  '^(?:\\d{4}-\\d{2}-\\d{2}(?:[T ]\\d{2}:\\d{2}(?::\\d{2}(?:\\.\\d+)?)?(?:Z|[+-]\\d{2}:?\\d{2})?)?' +
+  '|\\d{1,2}[-/.]\\d{1,2}[-/.]\\d{4}' +
+  '|\\d{1,2}(?:st|nd|rd|th)?[\\s\\-/.]*[a-z]{3,9}\\.?[\\s\\-/.,]*\\d{4}' +
+  '|[a-z]{3,9}\\.?\\s*\\d{1,2}(?:st|nd|rd|th)?,?\\s*\\d{4})$', 'i');
+
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number(String(v).replace(/,/g, '')));
 
 function passes(check: Check, v: unknown): boolean {
   switch (check) {
     case 'positive': return Number.isFinite(num(v)) && num(v) > 0;
     case 'percent': return Number.isFinite(num(v)) && num(v) >= 0 && num(v) <= 100;
-    // The whole value is the date: trailing text is not a date.
-    case 'date': return v instanceof Date
-      ? !Number.isNaN(v.getTime())
-      : /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(String(v).trim());
+    // The whole value is the date: trailing text is not a date. Whether it is a real day is the rules' check.
+    case 'date': return v instanceof Date ? !Number.isNaN(v.getTime()) : WHOLE_DATE.test(String(v).trim());
     case 'list': return Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim() !== '');
     case 'by-year': return typeof v === 'object' && Object.values(v as object).every((x) => Number.isFinite(num(x)));
   }
@@ -91,27 +96,38 @@ const RULE_FIELDS: ReadonlyArray<{ key: string; rule: string; input: keyof IpoFi
 // A fault of the band refuses both ends the answer gave: neither can be trusted alone.
 const BAND_CODES = new Set(['PRICE_BAND_HALF', 'BAND_MAX_BELOW_MIN', 'BAND_CAP_OVER_120PCT', 'BAND_CAP_UNDER_105PCT']);
 
-/** The first refusal Workflow 4 gives each value of one answer, by stored column name. */
+/**
+ * The refusals Workflow 4 gives the values of one answer, by stored column name. One fault is taken at a time,
+ * in the order the check raises them, and the rest is judged again without the refused values: a value
+ * that is already refused (a reversed band) must not refuse another (a good lot size).
+ */
 function ruleRefusals(values: Record<string, unknown>, ctx: FieldRuleContext): Map<string, FieldRuleIssue> {
-  const input: Record<string, string | number> = {};
-  for (const f of RULE_FIELDS) {
-    const v = values[f.key];
-    if (!present(v)) continue;
-    input[f.input] = !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : String(v);
-  }
   const refused = new Map<string, FieldRuleIssue>();
-  for (const issue of rejects(validateFieldRules(input as IpoFieldInput, ctx))) {
-    const hit = RULE_FIELDS.filter((f) => (BAND_CODES.has(issue.code) ? f.rule.startsWith('price_') : f.rule === issue.field));
-    for (const f of hit) if (present(values[f.key]) && !refused.has(f.key)) refused.set(f.key, issue);
+  const given = RULE_FIELDS.filter((f) => present(values[f.key]));
+  for (;;) {
+    const input: Record<string, string | number> = {};
+    for (const f of given) {
+      const v = values[f.key];
+      if (refused.has(f.key)) continue;
+      input[f.input] = !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? istDayIso(v) : String(v);
+    }
+    let added = false;
+    for (const issue of rejects(validateFieldRules(input as IpoFieldInput, ctx))) {
+      const hit = given.filter((f) => !refused.has(f.key) && (BAND_CODES.has(issue.code) ? f.rule.startsWith('price_') : f.rule === issue.field));
+      for (const f of hit) refused.set(f.key, issue);
+      if (hit.length) { added = true; break; }
+    }
+    if (!added) return refused;
   }
-  return refused;
 }
 
 /** The board decides which of the dated limits apply (requirement 4.3). A failed limits read saves nothing. */
 async function ruleContext(db: AdminClaimDb, ipoId: string): Promise<FieldRuleContext> {
   const found = (await db.execute(sql`SELECT segment FROM ipos WHERE id = ${ipoId}`)) as { rows: Array<{ segment: string | null }> };
   const board = found.rows[0]?.segment;
-  return { segment: board === 'MAINBOARD' || board === 'SME' ? board : null, limits: await dbLimitsLoader(db)(), today: istDateIso(new Date()) };
+  const limits = await dbLimitsLoader(db)();
+  if (limits.length === 0) logger.warn({ ipoId }, '[source-rows] the regulatory_limits table returned no rows; the limit rules were NOT checked');
+  return { segment: board === 'MAINBOARD' || board === 'SME' ? board : null, limits, today: istDayIso() };
 }
 
 /**
