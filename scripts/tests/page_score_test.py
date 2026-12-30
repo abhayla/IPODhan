@@ -205,5 +205,62 @@ class JunkNames(unittest.TestCase):
         for name in ('coalindia', 'eih', 'aartiindustries'):
             self.assertFalse(C.junk_peer(name), name)
 
+class LostProofs(unittest.TestCase):
+    """Requirement 12.2: every value proven the night before and not now is named with its reason, and the names add up."""
+    def night(self, ipos, method=S.METHOD):
+        values = {slug: dict(type=t, document=doc, price_file_missing=miss, cells=cells) for slug, t, doc, miss, cells in ipos}
+        total = collections.defaultdict(collections.Counter)
+        for v in values.values():
+            for column, _ in v['cells'].values(): total[v['type']][column] += 1
+        return dict(method=method, values=values, proven=S.proven_summary(total))
+
+    def setUp(self):
+        self.before = self.night([
+            ('gone', 'Mainboard', True, False, {'lot': ['right_document', '100']}),
+            ('moved', 'Mainboard', True, False, {'price_band': ['right_document', '₹90'], 'face': ['right_document', '₹10']}),
+            ('unreadable', 'NSE SME', True, False, {'fin.pat.FY2026': ['right_document', '4.10'], 'val.x.cap': ['right_calculation', '12']}),
+            ('listed', 'BSE SME', True, False, {'listing_price': ['right_exchange', '₹120']})])
+        self.now = self.night([
+            ('moved', 'Mainboard', True, False, {'price_band': ['right_chittorgarh', '₹95'], 'face': ['right_document', '₹10'],
+                                                 'lot': ['right_document', '50']}),
+            ('unreadable', 'NSE SME', False, False, {'fin.pat.FY2026': ['right_chittorgarh', '4.10']}),
+            ('listed', 'BSE SME', True, True, {'listing_price': ['not_compared', '₹120']})])
+
+    def test_every_lost_value_is_named_with_its_reason(self):
+        out = S.lost_proofs(self.before, self.now)
+        got = {(x['slug'], x['cell']): (x['reason'], x['detail']) for x in out['lost']}
+        self.assertEqual(got, {
+            ('gone', 'lot'): ('the IPO left the list', ''),
+            ('moved', 'price_band'): ('changed', 'now right_chittorgarh'),
+            ('unreadable', 'fin.pat.FY2026'): ('lost its proof', 'now right_chittorgarh; no offer document text tonight'),
+            ('unreadable', 'val.x.cap'): ('changed', 'no longer printed; no offer document text tonight'),
+            ('listed', 'listing_price'): ('lost its proof', 'now not_compared; exchange price file not fetched')})
+
+    def test_the_names_add_up_to_the_fall_for_each_type(self):
+        by_type = S.lost_proofs(self.before, self.now)['types']
+        self.assertEqual({k: (v['before'], v['now'], v['lost'], v['gained']) for k, v in by_type.items()},
+                         {'Mainboard': (3, 2, 2, 1), 'NSE SME': (2, 0, 2, 0), 'BSE SME': (1, 0, 1, 0), 'All': (6, 2, 5, 1)})
+        for row in by_type.values(): self.assertEqual(row['before'] - row['now'], row['lost'] - row['gained'])
+
+    def test_the_run_record_prints_the_counts_and_every_name(self):
+        md = '\n'.join(S.lost_section(self.before, self.now))
+        self.assertIn('| All | 6 | 2 | 5 | 1 |', md)
+        self.assertIn('| unreadable | NSE SME | fin.pat.FY2026 | lost its proof | now right_chittorgarh; no offer document text tonight |', md)
+
+    def test_nights_that_cannot_be_compared_say_so(self):
+        for before, words in (({}, 'no earlier result'), ({'method': S.METHOD}, 'no list of single values'),
+                              (dict(self.before, method=S.METHOD - 1), 'counted another way')):
+            md = '\n'.join(S.lost_section(before, self.now))
+            self.assertIn('Not comparable', md)
+            self.assertIn(words, md)
+            self.assertNotIn('left the list', md)
+
+    def test_the_record_keeps_one_line_per_printed_value(self):
+        cells = {}
+        S.score_ipo('apar-advertisers', CELLS, ABSENT, {}, {}, FIELDS, record=cells)
+        count = S.score_ipo('apar-advertisers', CELLS, ABSENT, {}, {}, FIELDS)[0]
+        self.assertEqual(len(cells), S.proven_summary({'Mainboard': count})['Mainboard']['shown'])
+        self.assertEqual(cells['fin.total_income.FY2026'][1], '61.56')
+
 if __name__ == '__main__':
     unittest.main()
