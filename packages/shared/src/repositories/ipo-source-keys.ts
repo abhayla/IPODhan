@@ -24,7 +24,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../db/schema';
 import { ipoSourceKeys, ipos } from '../db/schema';
-import { normalizeCin } from '../utils/cin';
+import { normalizeCin, sameCinCompany } from '../utils/cin';
 import { logger } from '../logger';
 import { RepositoryError } from '../errors/repository-errors';
 
@@ -224,7 +224,7 @@ export interface KeyRecheckResult {
 export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow): KeyRecheckResult {
   const inCin = normalizeCin(identity.cin ?? null);
   const rowCin = normalizeCin(typeof row.cin === 'string' ? row.cin : null);
-  if (inCin && rowCin && inCin !== rowCin) {
+  if (inCin && rowCin && !sameCinCompany(inCin, rowCin)) {
     return { ok: false, identifierContradiction: true, reason: `CIN differs (${inCin} vs ${rowCin})` };
   }
   const inIsin = normalizeSourceKeyValue(identity.isin);
@@ -557,7 +557,7 @@ export function inferBoundVia(
   row: { cin?: unknown; isin?: unknown; symbol?: unknown }
 ): SourceKeyBoundVia {
   const rc = normalizeCin(record.cin ?? null);
-  if (rc && rc === normalizeCin(typeof row.cin === 'string' ? row.cin : null)) return 'CIN';
+  if (sameCinCompany(rc, typeof row.cin === 'string' ? row.cin : null)) return 'CIN';
   const ri = normalizeSourceKeyValue(record.isin);
   if (ri && ri === normalizeSourceKeyValue(row.isin)) return 'ISIN';
   const rs = normalizeSourceKeyValue(record.symbol);

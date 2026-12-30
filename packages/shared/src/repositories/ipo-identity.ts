@@ -52,7 +52,7 @@ import {
   strictIdentityCompanyName,
 } from '../utils/identity-decoration';
 import { normalizeCompanyNameForMatching } from '../utils/company-name-normalizer';
-import { normalizeCin } from '../utils/cin';
+import { normalizeCin, sameCinCompany } from '../utils/cin';
 import { slotAwareSwitch } from '../utils/slot-switches';
 import { generateIPOSlug } from '../utils/slug';
 import { classifyPrefixBoundary } from './ipo-repository';
@@ -217,7 +217,7 @@ export interface IpoIdentity {
 function cinContradiction(incomingCin: string | null, candidateCin: unknown): string | null {
   if (!incomingCin) return null;
   const stored = normalizeCin(typeof candidateCin === 'string' ? candidateCin : null);
-  return stored && stored !== incomingCin ? `CIN differs (${incomingCin} vs ${stored})` : null;
+  return stored && !sameCinCompany(stored, incomingCin) ? `CIN differs (${incomingCin} vs ${stored})` : null;
 }
 
 /**
@@ -792,7 +792,7 @@ async function resolveByCin(
   // §9.2 item 26 (Tier A review CRITICAL-1, MINOR-2): a row whose live CIN differs was reached only
   // through a kept alias. A live holder always wins over a remembered one; the alias rows are judged
   // only when no row carries the CIN live, and each must pass judgeAliasMatch (OD-68 corroboration).
-  const live = all.filter((r) => normalizeCin((r as { cin?: string | null }).cin ?? null) === cin);
+  const live = all.filter((r) => sameCinCompany((r as { cin?: string | null }).cin ?? null, cin));
   const aliasOnly = all.filter((r) => !live.includes(r));
   if (live.length === 0 && aliasOnly.length > 0) {
     const bindable: IPO[] = [];

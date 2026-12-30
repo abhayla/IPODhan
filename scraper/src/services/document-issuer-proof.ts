@@ -18,6 +18,7 @@
  * documents, so their own documents are proven by CIN only.
  */
 
+import { sameCinCompany } from '@ipodhan/shared/utils/cin';
 import { readCins } from './document-identity-binding.js';
 
 const FORM_WORDS = new Set(['limited', 'ltd', 'private', 'pvt']);
@@ -110,7 +111,6 @@ export function namesIssuerWhole(pageText: string, companyName: string): boolean
 }
 
 /** The part of a CIN that stays through a listing, industry-code or company-class change. */
-const cinRegistration = (cin: string) => cin.slice(6, 12) + cin.slice(15);
 
 export type IssuerProof = 'cin' | 'name' | 'symbol' | null;
 
@@ -126,7 +126,7 @@ export function proveIssuer(
 ): IssuerProof {
   const stored = String(ipo.cin ?? '').replace(/\s+/g, '').toUpperCase();
   const printed = stored.length === 21 ? readCins(pageText) : [];
-  if (printed.some((c) => cinRegistration(c) === cinRegistration(stored))) return 'cin';
+  if (printed.some((c) => sameCinCompany(c, stored))) return 'cin';
   // Only other companies' CINs: our name on that page is a mention (a promoter, a subsidiary). OCR text is
   // exempt, because one misread character turns our own CIN into another one.
   const otherIssuers = printed.length > 0 && !ipo.fromOcr;
