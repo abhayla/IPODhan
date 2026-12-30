@@ -52,6 +52,13 @@ const run = async (only: string) => {
 };
 
 afterAll(async () => {
+  const docs = await db.select({ id: schema.documents.id }).from(schema.documents).where(inArray(schema.documents.ipoId, ids));
+  if (docs.length > 0) {
+    const docIds = docs.map((d) => d.id);
+    await db.delete(schema.documentFieldReceipts).where(inArray(schema.documentFieldReceipts.documentId, docIds));
+    await db.delete(schema.documentPages).where(inArray(schema.documentPages.documentId, docIds));
+    await db.delete(schema.documents).where(inArray(schema.documents.id, docIds));
+  }
   for (const table of [schema.anchorInvestors, schema.fieldSources, schema.fieldExtractionFailures, schema.ipoSellingShareholders, schema.ipoReservation, schema.ipoValuation, schema.ipoDetails]) {
     await db.delete(table).where(inArray((table as typeof schema.ipoDetails).ipoId, ids));
   }
@@ -173,5 +180,35 @@ describe('issue structure fill, real SQL (D94)', () => {
     await db.update(schema.anchorInvestors).set({ totalAmountRaised: '1101.00', anchorInvestorsCount: 98 }).where(eq(schema.anchorInvestors.ipoId, id));
     await run(id);
     expect((await rows()).map((r) => [r.totalAmountRaised, r.anchorInvestorsCount])).toEqual([['1101.00', 98]]);
+  });
+
+  // OD-306(2): the maharaja-polyfab fault on real SQL, for each issue type.
+  it.each(['MAINBOARD', 'SME'] as const)('%s: a count the newest filing prints survives another offer total, and a newer figure takes it back with its reason', async (segment) => {
+    html = PAGE;
+    const id = await insertIpo({ segment });
+    await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP' } as never);
+    const addDocument = async (type: 'RHP' | 'PROSPECTUS', text: string) => {
+      const [doc] = await db.insert(schema.documents).values({ ipoId: id, type, title: type, url: `https://example.invalid/${id}-${type}.pdf` } as never).returning();
+      await db.insert(schema.documentPages).values({ documentId: doc.id, pageNumber: 1, text });
+      return doc.id;
+    };
+    const marketMaker = (n: string) => `Market Maker Reservation Portion ${n} Equity Shares of face value of Rs 10 each`;
+    const rhp = await addDocument('RHP', marketMaker('2,83,200'));
+    // The page's offer total is 56,41,600; the document prints another.
+    await db.insert(schema.documentFieldReceipts).values({ documentId: rhp, tableName: 'ipo_valuation', fieldName: 'totalSharesAtCap', rowKey: 'PRICE_BAND_AD', value: '5640000' } as never);
+    const marketMakerShares = async () =>
+      (await db.select().from(schema.ipoDetails).where(eq(schema.ipoDetails.ipoId, id)))[0].marketMakerShares;
+
+    await run(id);
+    expect(await marketMakerShares()).toBe(283200);
+    await run(id);
+    expect(await marketMakerShares()).toBe(283200);
+
+    await addDocument('PROSPECTUS', marketMaker('2,81,600'));
+    const taken = await run(id);
+    expect(await marketMakerShares()).toBeNull();
+    expect(taken.refused.map((r) => r.reason).join()).toMatch(/marketMakerShares withheld, the newest filing does not print it/);
+    const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'marketMakerShares')));
+    expect(mark.dataLineage).toMatchObject({ value: 'null', withheld: 'the newest filing does not print it on its row' });
   });
 });

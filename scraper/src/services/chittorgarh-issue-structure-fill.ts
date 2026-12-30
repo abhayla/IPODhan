@@ -69,6 +69,8 @@ export interface StructureFillDeps {
   loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; dots?: DotsContext; snapshot?: string }>;
   /** D104: the IPO's own RHP or prospectus text. */
   loadFilingPages(ipoId: string): Promise<FilingPages>;
+  /** OD-306: the text of the newest of those filings alone. */
+  loadNewestFilingPages(ipoId: string): Promise<FilingPages>;
   /**
    * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
    * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
@@ -147,7 +149,9 @@ export async function runIssueStructureFillJob(
       const { stored, last, anchor, dots, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
-      const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id), dots), anchor: anchorPlan.write };
+      const filings = await deps.loadFilingPages(c.id);
+      const newest = await deps.loadNewestFilingPages(c.id);
+      const plan = { ...planIssueStructureFill(page, stored, last, sellers, filings, dots, newest), anchor: anchorPlan.write };
       const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, stored, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
       for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
@@ -264,6 +268,21 @@ async function readStored(dbx: any, ipoId: string) {
   return { stored, anchor, last, dots, snapshot: storedFingerprint({ stored, written, anchor, dots }) };
 }
 
+/**
+ * The stored text of the newest filing: the prospectus when one is on file, else the RHP. A newest filing with no
+ * stored text gives nothing, never an older one's pages.
+ */
+async function loadNewestFilingPages(dbx: any, ipoId: string): Promise<FilingPages> {
+  const result = (await dbx.execute(sql`
+    select p.text from document_pages p join documents d on d.id = p.document_id
+     where d.ipo_id = ${ipoId}::uuid and d.is_active
+       and d.type::text = (select n.type::text from documents n
+                            where n.ipo_id = ${ipoId}::uuid and n.is_active and n.type::text in ('RHP', 'PROSPECTUS')
+                            order by (n.type::text = 'PROSPECTUS') desc limit 1)
+     order by d.id, p.page_number`)) as { rows: Array<{ text: string }> };
+  return result.rows.map((r) => r.text);
+}
+
 /** Live wiring. The decisions are in the plan module. */
 export function makeIssueStructureFillDeps(args: {
   db: any;
@@ -299,6 +318,7 @@ export function makeIssueStructureFillDeps(args: {
 
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
+    loadNewestFilingPages: (ipoId) => loadNewestFilingPages(db, ipoId),
 
     async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
@@ -330,7 +350,11 @@ export function makeIssueStructureFillDeps(args: {
           if (Object.keys(values).length === 0) continue;
           const res = await new IPORepository(tx, redis).writeChildRowFields(table, c.id, rowKey, values, 'CHITTORGARH');
           if (!res.written) continue;
-          for (const [field, value] of Object.entries(values)) if (!res.dropped.includes(field)) await track(table, field, value, rowKey);
+          for (const [field, value] of Object.entries(values)) {
+            if (res.dropped.includes(field)) continue;
+            // A count taken back for another offer total keeps its reason on the source row.
+            await track(table, field, value, rowKey, value === null && plan.withheld[field] ? { withheld: plan.withheld[field] } : {});
+          }
         }
         const reservationHeld = plan.reservationSet || plan.reservationAllottees.length > 0
           ? Object.keys((await args.filterPatchUnderHold(tx, c.id, 'ipo_reservation', { reservation: true })).patch).length === 0
