@@ -11,6 +11,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 interface LineageHolder {
   ipoId: string | null;
   keyIds: string[];
+  /** The row this record is proven to be (requirement 6.2), for a live value's revision. */
+  revisionIpoId?: string;
 }
 
 const store = new AsyncLocalStorage<LineageHolder>();
@@ -37,4 +39,15 @@ export function sourceKeyLineageFor(ipoId: string | null | undefined): { sourceK
   const holder = store.getStore();
   if (!holder || !ipoId || holder.ipoId !== ipoId || holder.keyIds.length === 0) return null;
   return { sourceKeyIds: [...holder.keyIds] };
+}
+
+/** Notes that this record is proven to be `ipoId`: its own number or symbol, and a matching name or CIN. */
+export function noteExchangeRevisionProof(ipoId: string): void {
+  const holder = store.getStore();
+  if (holder) holder.revisionIpoId = ipoId;
+}
+
+/** False outside a record scope: without a noted proof a record never counts as the row's own IPO. */
+export function exchangeRevisionProvenFor(ipoId: string): boolean {
+  return store.getStore()?.revisionIpoId === ipoId;
 }
