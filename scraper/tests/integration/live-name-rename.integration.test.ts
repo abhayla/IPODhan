@@ -148,6 +148,50 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       expect(await flagsFor(ipo)).toBe(1);
     });
 
+    // The admin renamed the page; the exchange still sends an earlier name (`edits` admin renames ago).
+    const adminRename = async (ipo: H.Ipo, edits: number) => {
+      let previous = ipo.name;
+      for (let i = 0; i < edits; i++) {
+        const next = H.inventName().name;
+        await env.db.update(env.schema.ipos).set({ companyName: next }).where(eq(env.schema.ipos.id, ipo.id));
+        await env.db.insert(env.schema.auditLogs).values({ adminUser: 'test', actionType: 'Field Updated', ipoId: ipo.id,
+          tableName: 'ipos', fieldName: 'companyName', oldValue: previous, newValue: next } as never);
+        await env.db.insert(env.schema.fieldSources)
+          .values({ ipoId: ipo.id, tableName: 'ipos', fieldName: 'companyName', source: 'ADMIN', confidence: 100, previousValue: previous } as never)
+          .onConflictDoUpdate({
+            target: [env.schema.fieldSources.ipoId, env.schema.fieldSources.tableName, env.schema.fieldSources.rowKey, env.schema.fieldSources.fieldName],
+            set: { source: 'ADMIN', previousValue: previous } as never,
+          });
+        previous = next;
+      }
+      return previous;
+    };
+    const noBand = { priceRangeMin: null, priceRangeMax: null, lotSize: null };
+    for (const [when, stored, sent] of [
+      ['the band is announced', noBand, {}],
+      ['neither side has a band', noBand, { floor: undefined, cap: undefined, lot: undefined }],
+      ['the open date moved', null, { open: H.day(-1), close: H.day(5) }],
+    ] as const) {
+      for (const edits of [1, 2]) {
+        it(`${s}: renamed by an admin (${edits}x), ${when}: the record under the first name is accepted, a third company's is held`, async () => {
+          const ipo = await H.seedIpo(env, t);
+          await feed(s, ipo);
+          if (stored) await env.db.update(env.schema.ipos).set(stored).where(eq(env.schema.ipos.id, ipo.id));
+          const adminName = await adminRename(ipo, edits);
+          const before = await values(ipo);
+          await feed(s, intruder(ipo, true), sent);
+          expect(await values(ipo)).toEqual(before);
+          expect(await flagsFor(ipo)).toBe(1);
+          await feed(s, ipo, sent);
+          expect(await flagsFor(ipo)).toBe(1);
+          const after = await page(ipo);
+          expect(after.companyName).toBe(adminName);
+          if (when === 'the band is announced') expect(after.priceRangeMin).not.toBeNull();
+          if (when === 'the open date moved') expect(after.closeDate).toBe(H.day(5));
+        });
+      }
+    }
+
     it(`${s}: Ltd for Limited is the same company and is accepted`, async () => {
       const ipo = await H.seedIpo(env, t);
       const flagged = await holds();

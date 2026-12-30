@@ -9,13 +9,15 @@ vi.mock('./ipo-source-keys', async (importOriginal) => ({
   resolveBySourceKeys: vi.fn(async () => ({ kind: 'bound', ipoId: 'ipo-1', keyIds: ['k1'], revisionProven: false })),
 }));
 
-import { resolveIpoRow, type IpoIdentity } from './ipo-identity';
+import { ADMIN_FIELD_AUDIT_ACTION } from '../services/admin-field-write';
+import { ADMIN_NAME_EDIT_ACTION, resolveIpoRow, type IpoIdentity } from './ipo-identity';
 import type { IPORepository } from './ipo-repository';
 
 const ROW = { id: 'ipo-1', slug: 'oswal-cables-limited', companyName: 'Oswal Cables Limited', offeringType: 'IPO', symbol: 'KWAL' };
 
-/** The one query made through it: how the matched key was bound. */
-const keyDb = { select: () => ({ from: () => ({ where: async () => [{ boundVia: 'KEY' }] }) }) };
+/** How the matched key was bound; no admin wrote the page name. */
+const rows = () => Object.assign(Promise.resolve([{ boundVia: 'KEY' }]), { limit: async () => [] });
+const keyDb = { select: () => ({ from: () => ({ where: rows }) }) };
 
 const run = (companyName: string) => {
   const flag = vi.fn(async () => {});
@@ -32,6 +34,10 @@ const run = (companyName: string) => {
 };
 
 describe('saved exchange key', () => {
+  it("reads former names under the admin write's own audit action", () => {
+    expect(ADMIN_NAME_EDIT_ACTION).toBe(ADMIN_FIELD_AUDIT_ACTION);
+  });
+
   it("holds and flags another company's record", async () => {
     const { flag, bound } = run('Sona Metals Limited');
     await expect(bound).rejects.toMatchObject({ name: 'IdentityHeldForReviewError' });

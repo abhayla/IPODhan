@@ -43,7 +43,7 @@
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
 import { and, eq, inArray } from 'drizzle-orm';
-import { fieldSources, ipoSourceKeys } from '../db/schema';
+import { auditLogs, fieldSources, ipoSourceKeys } from '../db/schema';
 import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
@@ -1036,22 +1036,38 @@ async function keysSetByAdmin(db: Parameters<typeof resolveBySourceKeys>[0], key
   return rows.length > 0 && rows.every((r) => r.boundVia === 'ADMIN_EDIT');
 }
 
-/** True when an admin wrote the page's name, so the exchange may rightly go on using a different one. */
-async function nameWrittenByAdmin(ipoRepository: IPORepository, ipoId: string): Promise<boolean> {
+// admin-field-write's audit action, not imported because that module depends on this one (pinned by the saved-key test).
+export const ADMIN_NAME_EDIT_ACTION = 'Field Updated';
+
+/**
+ * The names this page carried before an admin wrote its current one, or null when no admin wrote it.
+ * The exchange may rightly go on sending one of them. The source row keeps only the last replaced
+ * name, so older ones are read from the edit history.
+ */
+async function namesBeforeAdminName(ipoRepository: IPORepository, ipoId: string): Promise<string[] | null> {
   const db = sourceKeyDb(ipoRepository);
-  if (!db) return false;
-  const [hit] = await db.select({ source: fieldSources.source }).from(fieldSources)
+  if (!db) return null;
+  const [written] = await db.select({ previous: fieldSources.previousValue }).from(fieldSources)
     .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'ipos'),
       eq(fieldSources.fieldName, 'companyName'), eq(fieldSources.source, 'ADMIN')))
     .limit(1);
-  return !!hit;
+  if (!written) return null;
+  const edits = await db.select({ previous: auditLogs.oldValue }).from(auditLogs)
+    .where(and(eq(auditLogs.ipoId, ipoId), eq(auditLogs.tableName, 'ipos'),
+      eq(auditLogs.fieldName, 'companyName'), eq(auditLogs.actionType, ADMIN_NAME_EDIT_ACTION)));
+  return [written, ...edits].map((r) => r.previous).filter((n): n is string => !!n);
 }
+
+/** A shortened or one-letter-off name, or a company suffix, does not make another company. */
+const isSameCompanyName = (a: string, b: string): boolean =>
+  companyNameRelation(a, b) !== 'DIFFERENT' || strictIdentityCompanyName(a) === strictIdentityCompanyName(b);
 
 /**
  * Requirement 3.2: a code that points to another company is held. An exchange record whose name is a different
  * company's and whose CIN does not prove the same one writes nothing (not the name, band, lot or dates), its
  * keys are not saved, and one flag goes to the admin list. A shortened or one-letter-off name is left to the
- * write doors. Under a name an admin wrote, the same open date and price band still identify the offer.
+ * write doors. Under a name an admin wrote, the exchange's record is still the page's own when it carries a
+ * name the page had before, or the same open date and price band.
  */
 async function holdRecordOfAnotherCompany(
   ipoRepository: IPORepository,
@@ -1063,10 +1079,11 @@ async function holdRecordOfAnotherCompany(
   if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
-  if (!identity.companyName || !stored || companyNameRelation(stored, identity.companyName) !== 'DIFFERENT') return;
-  if (strictIdentityCompanyName(stored) === strictIdentityCompanyName(identity.companyName)) return;
+  if (!identity.companyName || !stored || isSameCompanyName(stored, identity.companyName)) return;
   if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
-  if (adminRemovedMatchCorroborated(identity, row as never) && await nameWrittenByAdmin(ipoRepository, row.id)) return;
+  const formerNames = await namesBeforeAdminName(ipoRepository, row.id);
+  if (formerNames && (adminRemovedMatchCorroborated(identity, row as never)
+    || formerNames.some((former) => isSameCompanyName(former, identity.companyName)))) return;
   await holdAliasOnlyMatch(ipoRepository, identity, {
     candidate: row,
     reason: `${boundBy} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
