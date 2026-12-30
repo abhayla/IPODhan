@@ -11,6 +11,7 @@
  * Headers MUST include Origin/Referer https://www.bseindia.com or BSE 403s.
  */
 
+import { validateFieldRules } from '@ipodhan/shared/write-path';
 import { normalizeSourceKeyValue } from '@ipodhan/shared/repositories';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import { isNothingRead } from '@ipodhan/shared/utils/subscription-book';
@@ -86,11 +87,14 @@ export interface BSEApiScrapeResult {
  * collapses a previously-published band once BSE's API stops returning the
  * range at close/listing) unless the caller says the issue is FIXED-PRICE, in
  * which case min = max = that price; ""/"-" -> {}.
+ *
+ * A band printed high-to-low is refused with its reason, never turned round
+ * (requirement 4.3): the shared field rules judge it, not a second rule here.
  */
 export function parsePriceBand(
   band: string,
   opts: { fixedPrice?: boolean } = {},
-): { min?: number; max?: number } {
+): { min?: number; max?: number; refused?: string } {
   if (!band) return {};
   const parts = band
     .split('-')
@@ -101,7 +105,10 @@ export function parsePriceBand(
   // the shape of the price, so T-308 (book-built lone price) stays closed.
   if (opts.fixedPrice && parts.length === 1) return { min: parts[0], max: parts[0] };
   if (parts.length !== 2) return {};
-  return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
+  const [min, max] = parts;
+  const fault = validateFieldRules({ priceMin: min, priceMax: max }, { segment: null, limits: [], today: istDateIso(new Date()) })
+    .find((i) => i.code === 'BAND_MAX_BELOW_MIN');
+  return fault ? { refused: `${fault.code}: ${fault.message}` } : { min, max };
 }
 
 /** "2026-06-11T00:00:00" → "2026-06-11"; blank, unreadable or impossible → null, never another day. */
@@ -322,6 +329,9 @@ function buildScrapedIPO(
   fixedPrice = false,
 ): ScrapedIPO {
   const band = parsePriceBand(detail.Price_Band || '', { fixedPrice });
+  if (band.refused) {
+    logger.warn({ ipoNo: detail.IPO_NO, companyName, priceBand: detail.Price_Band, reason: band.refused }, 'BSE price band refused, not saved');
+  }
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   const lot = parseInt(String(detail.Market_Lot || '0').replace(/[,\s]/g, ''), 10);
   const face = Math.round(parseFloat(String(detail.Face_Value || '0')));
@@ -427,7 +437,7 @@ export function mapBSEToScrapedIPO(list: BSEListRow, detail: BSEDetailRow): Scra
  */
 export function mapBSEDetailToScrapedIPO(detail: BSEDetailRow): ScrapedIPO | null {
   const band = parsePriceBand(detail.Price_Band || '');
-  if (band.max === undefined) return null; // no price band → not a book-built IPO
+  if (band.max === undefined && !band.refused) return null; // no price band → not a book-built IPO
   const { open, close } = parseIssuePeriod(detail.Issue_Period || '');
   if (!open || !close) return null;
   const companyName = (detail.ScripName || '').trim();
