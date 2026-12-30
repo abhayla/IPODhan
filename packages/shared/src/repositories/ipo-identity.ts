@@ -830,11 +830,14 @@ async function resolveByCin(
     return true;
   });
 
-  if (eligible.length === 1) {
+  // Two rows of one company can carry two spellings of its CIN: the exact holder is the surer one.
+  const exact = eligible.filter((r) => normalizeCin((r as { cin?: string | null }).cin ?? null) === cin);
+  const chosen = eligible.length === 1 ? eligible : exact;
+  if (chosen.length === 1) {
     logger.info({
-      companyName: identity.companyName, cin, boundId: eligible[0].id, boundSlug: eligible[0].slug,
+      companyName: identity.companyName, cin, boundId: chosen[0].id, boundSlug: chosen[0].slug,
     }, '[OD-34] bound on CIN');
-    return { row: eligible[0], hold: null };
+    return { row: chosen[0], hold: null };
   }
   logger.warn({
     companyName: identity.companyName,

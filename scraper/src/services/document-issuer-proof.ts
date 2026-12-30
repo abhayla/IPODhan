@@ -110,8 +110,6 @@ export function namesIssuerWhole(pageText: string, companyName: string): boolean
   return false;
 }
 
-/** The part of a CIN that stays through a listing, industry-code or company-class change. */
-
 export type IssuerProof = 'cin' | 'name' | 'symbol' | null;
 
 /** NSE names each issue archive `<KIND>_<SYMBOL>.zip` (a zip member adds `#member=`). */

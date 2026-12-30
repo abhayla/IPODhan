@@ -36,6 +36,16 @@ describe('a changed CIN spelling is the same company', () => {
     expect((await resolveIpoRow(repo(), identity))?.id).toBe('monomark');
   });
 
+  it('two rows of the company with two spellings: the exact CIN holder is bound, not held as ambiguous', async () => {
+    const r = repo();
+    vi.mocked(r.findByCin).mockResolvedValue([ROW, { ...ROW, id: 'newer', slug: 'monomark-infratech-ltd-2', cin: NEWER } as IPO]);
+    const identity: IpoIdentity = {
+      companyName: 'Monomark Infratech Limited', normalizedName: 'monomark infratech',
+      slug: 'monomark-infratech-ltd', cin: NEWER,
+    };
+    expect((await resolveIpoRow(r, identity))?.id).toBe('newer');
+  });
+
   it('slug hold does not blame the CIN, another company still does', () => {
     expect(slugTakenReason({ cin: NEWER }, { cin: STORED }).reason).not.toContain('CIN differs');
     expect(slugTakenReason({ cin: OTHER }, { cin: STORED }).rule).toBe('OD-69');
