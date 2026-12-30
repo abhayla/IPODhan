@@ -29,6 +29,8 @@ import type {
 } from '../config/field-priority-matrix';
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { judgeByOwnersOrder } from './rank-order-live.js';
+import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories';
+import { refusesLiveIdentityChange } from './live-same-ipo-rules.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
@@ -694,8 +696,17 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   storedValue: unknown;
   incomingValue: unknown;
   storedDates?: StoredBiddingDates;
+  storedName?: unknown;
+  incomingName?: unknown;
 }): { allowed: boolean; reason: string } {
   const { fieldName, holderSource, incomingSource } = params;
+  if (refusesLiveIdentityChange({
+    field: fieldName, incoming: incomingSource, proven: exchangeRevisionProvenFor(params.ipoId),
+    storedValue: params.storedValue, incomingValue: params.incomingValue,
+    storedName: params.storedName, incomingName: params.incomingName,
+  })) {
+    return { allowed: false, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO };
+  }
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
   }
@@ -1782,6 +1793,30 @@ export class DataConsolidationService {
             chosenSource: input.source,
             hadConflict: false,
           });
+          continue;
+        }
+
+        // Ahead of every branch, the untracked one included: who the page is about is not an unproven record's to change.
+        if (
+          input.tableName === 'ipos' &&
+          refusesLiveIdentityChange({
+            field: fieldName,
+            incoming: input.source,
+            storedValue: input.existingData?.[fieldName],
+            incomingValue,
+            storedName: input.existingData?.companyName,
+            incomingName: input.incomingData.companyName,
+            proven: exchangeRevisionProvenFor(input.ipoId),
+          })
+        ) {
+          result.fieldResults.push(await this.holdUnprovenValue({
+            ipoId: input.ipoId, fieldName, incomingSource: input.source, incomingValue,
+            existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
+            existingValue: input.existingData?.[fieldName],
+            tracked: existingSourceMap.has(fieldName),
+          }));
+          result.conflictsDetected++;
+          result.conflictsBySeverity.CRITICAL++;
           continue;
         }
 
@@ -3966,6 +4001,53 @@ export class DataConsolidationService {
       conflictSeverity: 'CRITICAL',
       conflictReason: reason,
       rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT }],
+    };
+  }
+
+  /** Keeps the stored `ipos` value and records the difference for the admin. */
+  private async holdUnprovenValue(params: {
+    ipoId: string;
+    fieldName: string;
+    existingSource: ScraperSource;
+    existingValue: unknown;
+    incomingSource: ScraperSource;
+    incomingValue: unknown;
+    /** False when the stored value has no provenance, so `existingSource` is only the incoming one. */
+    tracked: boolean;
+  }): Promise<FieldConsolidationResult> {
+    const { ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
+    const reason = OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    // W-79: the table refuses a row naming one source twice unless it carries one of these two reasons (OD-75).
+    const holder = existingSource === incomingSource ? undefined : existingSource;
+    const recordedAs = holder
+      ? reason
+      : params.tracked ? SOURCE_CHANGED_OWN_VALUE : UNTRACKED_STORED_VALUE_DIFFERS;
+    if (!this.currentShadowMode) {
+      try {
+        await this.dataConflictsRepository.upsertConflict({
+          ipoId, tableName: 'ipos', rowKey: '', fieldName,
+          source1: existingSource,
+          value1: existingValue === null || existingValue === undefined ? null : serializeFieldValue(existingValue),
+          source2: incomingSource,
+          value2: serializeFieldValue(incomingValue),
+          resolvedSource: existingSource,
+          resolutionReason: recordedAs,
+          severity: 'CRITICAL',
+        });
+      } catch (error) {
+        logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, '[live hold] could not record the difference');
+      }
+    }
+    return {
+      fieldName,
+      finalValue: existingValue,
+      chosenSource: existingSource,
+      hadConflict: true,
+      conflictSeverity: 'CRITICAL',
+      conflictReason: reason,
+      rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
+      // A blank stays blank: nothing here may write it back.
+      notAWrite: existingValue === null || existingValue === undefined,
     };
   }
 

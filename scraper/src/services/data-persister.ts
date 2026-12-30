@@ -911,6 +911,8 @@ async function guardSourcePrecedence(
       storedValue: ctx.existing[f],
       incomingValue: payload[f],
       storedDates: { openDate: ctx.existing.openDate, closeDate: ctx.existing.closeDate },
+      storedName: ctx.existing.companyName,
+      incomingName: payload.companyName,
     });
     if (!decision.allowed) {
       keepStored(f);

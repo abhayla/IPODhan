@@ -30,10 +30,10 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       expect(await proven(ipo, () => feed(s, ipo))).toBe(true);
     });
 
-    it(`${s}: a record under another company name, bound by symbol alone, is no proof`, async () => {
+    it(`${s}: a record under another company name, matched by symbol alone, is held: no proof, no saved number`, async () => {
       const ipo = await H.seedIpo(env, t);
       expect(await proven(ipo, () => feed(s, { ...ipo, name: H.inventName().name }))).toBe(false);
-      expect((await scope.findSourceKeysForIpo(env.db as never, ipo.id)).map((k) => k.source)).toContain(s);
+      expect(await scope.findSourceKeysForIpo(env.db as never, ipo.id)).toEqual([]);
     });
 
     it(`${s}: a record bound by name alone is no proof`, async () => {

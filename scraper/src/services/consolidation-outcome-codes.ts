@@ -54,6 +54,8 @@ export const OUTCOME_CODE = {
   PLAN_RANK_REPLACED_KEPT_VALUE: 'PLAN_RANK_REPLACED_KEPT_VALUE',
   /** Source-order switch: an exchange value that disagrees with the offer document waits to be checked. */
   HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT: 'HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT',
+  /** Requirement 3.2: an exchange record not proven to be this IPO may not change who the page is about. */
+  HELD_UNPROVEN_SAME_IPO: 'HELD_UNPROVEN_SAME_IPO',
   // ---- REFUSE: the write door refused this value --------------------------------------------------
   VALIDATION_RULE_FAILED: 'VALIDATION_RULE_FAILED:',
   VALIDATION_FAILED: 'VALIDATION_FAILED',
@@ -100,6 +102,7 @@ export const OUTCOME_CATEGORY: { readonly [K in OutcomeCodeName]: OutcomeCategor
   DATE_INVARIANT_OVERRIDE_HELD_VALUE: 'KEEP',
   PLAN_RANK_REPLACED_KEPT_VALUE: 'KEEP',
   HELD_EXCHANGE_DISAGREES_WITH_DOCUMENT: 'KEEP',
+  HELD_UNPROVEN_SAME_IPO: 'KEEP',
   VALIDATION_RULE_FAILED: 'REFUSE',
   VALIDATION_FAILED: 'REFUSE',
   REJECTED_INCAPABLE_SOURCE: 'REFUSE',
