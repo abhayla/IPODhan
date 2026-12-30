@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from 'react';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
+import { readerStatus } from '@/lib/utils/reader-status';
 
 export type DisplayStatus =
   | 'open'
@@ -61,6 +62,16 @@ const minuteNow = () => Math.floor(Date.now() / 60_000) * 60_000;
  */
 export function useCutoffNow(): number | null {
   return useSyncExternalStore<number | null>(subscribeToTick, minuteNow, () => null);
+}
+
+/** The served status, turned Closed on the reader's clock once bidding has ended (requirement 9.3). */
+export function useReaderStatus<S extends string>(
+  status: S,
+  closeDate?: string | Date | null,
+  upiCutoffTime?: string | null,
+): S | 'CLOSED' {
+  const now = useCutoffNow();
+  return now == null ? status : readerStatus(status, closeDate ? String(closeDate).slice(0, 10) : null, now, upiCutoffTime);
 }
 
 interface StatusMeta {

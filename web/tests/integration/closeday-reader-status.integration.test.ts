@@ -79,8 +79,17 @@ describe.skipIf(!DATABASE_URL)('requirement 9.3: reader status on the close day'
     },
   );
 
+  it('search suggestions for an unknown address read CLOSED after the cut-off', async () => {
+    at('2026-12-15T11:31:00Z');
+    const hit = (await repo.searchByName('Closeday Probe Today', { limit: 5 })).find((r) => r.ipo.slug === TODAY);
+    expect(hit?.ipo.status).toBe('CLOSED');
+  });
+
   it('an admin read and the stored row stay OPEN', async () => {
     at('2026-12-15T11:31:00Z');
+    const admin = await repo.findAll({ status: ['OPEN'], sector: SECTOR, limit: 10, sortBy: 'closeDate', sortOrder: 'asc', includeHidden: true });
+    expect(admin.data.map((r) => [r.slug, r.status])).toEqual([[TODAY, 'OPEN'], [LATER, 'OPEN']]);
+    expect(admin.meta.total).toBe(2);
     expect((await repo.findBySlug(TODAY, { includeHidden: true }))?.status).toBe('OPEN');
     expect((await repo.findById(rows[0].id, { includeHidden: true }))?.status).toBe('OPEN');
     const [stored] = await db.select({ s: schema.ipos.status }).from(schema.ipos).where(eq(schema.ipos.id, rows[0].id));

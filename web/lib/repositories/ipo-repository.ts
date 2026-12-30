@@ -231,7 +231,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const listedFilter = Array.isArray(status) ? status.includes('LISTED') : status === 'LISTED';
     const unconfirmed = listedFilter ? [...(await loadListingNotConfirmedIds(this.db))].sort() : [];
     // Requirement 9.3: a status filter matches the status a reader is told, so the key changes with the cut-off.
-    const endedDay = status ? lastEndedCloseDay(Date.now()) : null;
+    // An admin read (includeHidden) filters and shows the stored status.
+    const endedDay = status && !includeHidden ? lastEndedCloseDay(Date.now()) : null;
     const cacheKey = getIPOListKey(filters) + notConfirmedKey(unconfirmed) + (endedDay ? `:ended=${endedDay}` : '');
 
     const result = await this.getFromCache<PaginatedResponse<IPO>>(
@@ -245,8 +246,13 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           if (unconfirmed.length > 0) conditions.push(notInArray(ipos.id, unconfirmed));
 
-          if (status && endedDay) {
-            conditions.push(readerStatusFilter(Array.isArray(status) ? status : [status], endedDay));
+          if (status) {
+            const wanted = Array.isArray(status) ? status : [status];
+            conditions.push(
+              endedDay
+                ? readerStatusFilter(wanted, endedDay)
+                : inArray(ipos.status, wanted as (typeof ipoStatusEnum.enumValues)[number][]),
+            );
           }
 
           if (segment) {
@@ -395,6 +401,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       CacheTTL.IPO_LIST
     );
     // Mapped after the cache, so a list cached before the cut-off never says open after it.
+    if (includeHidden) return result;
     return { ...result, data: result.data.map((row) => asReaderRow(row)) };
   }
 
@@ -1576,7 +1583,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
     const cacheKey = getFuzzySearchKey(query, limit, threshold);
 
-    return this.getFromCache(
+    const matches = await this.getFromCache<Array<{ ipo: IPO; score: number; similarity: number }>>(
       cacheKey,
       async () => {
         // Fetch all IPOs
@@ -1609,6 +1616,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_LIST // 5 minutes
     );
+    return matches.map((match) => ({ ...match, ipo: asReaderRow(match.ipo) }));
   }
 
   /**
