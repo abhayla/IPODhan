@@ -131,3 +131,59 @@ def test_a_box_far_wider_than_the_name_column_is_not_a_name_cell():
 def test_each_grid_row_serial_ends_in_the_grid_mark_and_other_lines_stay():
     text = "Total allocation\n# 1 | Alpha Fund | 10\n#  |  | 10"
     assert reader.mark_grid_rows(text) == "Total allocation\n# 1+ | Alpha Fund | 10\n# + |  | 10"
+
+
+# A grid read that ran out of time proved nothing either way: it must not look like figures that do not add up.
+
+
+def test_a_grid_read_out_of_time_on_the_figures_is_reported_as_timed_out(monkeypatch):
+    import anchor_grid
+    monkeypatch.setattr(anchor_grid, "read_tables", lambda *a, **k: None)
+    with pytest.raises(TimeoutError):
+        anchor_grid.rebuild([(0, None, 1)], None, None, None, 0.0, 0.0)
+
+
+def test_a_finished_grid_read_that_does_not_add_up_is_not_a_time_out(monkeypatch):
+    import anchor_grid
+    monkeypatch.setattr(anchor_grid, "read_tables", lambda *a, **k: [])
+    assert anchor_grid.rebuild([(0, None, 1)], None, None, None, float("inf"), float("inf")) is None
+
+
+@pytest.mark.parametrize("deadline,timed_out", [(0.0, True), (float("inf"), False)])
+def test_an_unconfirmed_name_is_a_time_out_only_after_the_deadline(monkeypatch, deadline, timed_out):
+    import anchor_grid
+    cells = [["x"]]
+    monkeypatch.setattr(anchor_grid, "read_tables", lambda *a, **k: [([0, 1], [0, 1], cells)])
+    monkeypatch.setattr(anchor_grid, "header_of", lambda *a, **k: (0, {}))
+    monkeypatch.setattr(anchor_grid, "mismatch", lambda *a, **k: None)
+    monkeypatch.setattr(anchor_grid, "cell_boxes", lambda *a, **k: [[(0, 0, 1, 1)]])
+    calls = []
+
+    def table_rows(_cells, _repair, name_of=None, carried=None):
+        if name_of is None:
+            return ["# 1 | A"]
+        calls.append(name_of)
+        return None if len(calls) > 1 else ["# 1 | A"]
+
+    monkeypatch.setattr(anchor_grid, "table_rows", table_rows)
+    image = type("Image", (), {"load": lambda self: None})()
+    run = lambda: anchor_grid.rebuild([(0, image, 1)], None, None, lambda _i: (image, 1), float("inf"), deadline)
+    if timed_out:
+        with pytest.raises(TimeoutError):
+            run()
+    else:
+        assert run() is None
+
+
+def test_a_timed_out_read_prints_timed_out_and_no_pages(monkeypatch, capsys):
+    def slow(*_a, **_k):
+        raise TimeoutError("ruled tables: out of time")
+
+    monkeypatch.setattr(reader, "extract", slow)
+    monkeypatch.setattr(reader.box_lock, "acquire", lambda *_a: True)
+    monkeypatch.setattr(sys, "argv", ["anchor_report_text.py", "letter.pdf"])
+    import memory_guard
+    monkeypatch.setattr(memory_guard, "install_memory_ceiling", lambda: None)
+    reader.main()
+    out = json.loads(capsys.readouterr().out.strip().split("\n")[-1])
+    assert out == {"timed_out": True, "cause": "ruled tables: out of time"}

@@ -514,7 +514,7 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
     logger.error(`[Anchor Investors] ${reason}`);
     return { ok: false, kind: 'sidecar_error', reason };
   }
-  let parsed: { error?: string; password_protected?: boolean; cause?: string; pages?: unknown };
+  let parsed: { error?: string; password_protected?: boolean; timed_out?: boolean; cause?: string; pages?: unknown };
   try {
     parsed = JSON.parse(res.stdout.trim().split('\n').pop() || '{}');
   } catch {
@@ -529,6 +529,11 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
     const reason = `${ANCHOR_PASSWORD_PROTECTED_REASON}: ${parsed.cause || 'unknown cause'}`;
     logger.error(`[Anchor Investors] Text sidecar: ${reason}`);
     return { ok: false, kind: 'password_protected', reason };
+  }
+  if (parsed.timed_out) {
+    const reason = `anchor sidecar did not finish reading: ${parsed.cause || 'unknown cause'}`;
+    logger.warn(`[Anchor Investors] ${reason}`);
+    return { ok: false, kind: 'sidecar_timeout', reason };
   }
   if (parsed.error) {
     logger.error(`[Anchor Investors] Text sidecar failed: ${parsed.error}`);

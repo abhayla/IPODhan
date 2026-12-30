@@ -567,10 +567,13 @@ export async function persistAnchorReport(
   // A name holding other text is dropped before the stored names are matched, so the stored one stays.
   // A name that cannot be proven whole (loose OCR, a text page with no ruled cell) is never shown, and no stored
   // name stands in for it: the stored one may be the same cut read. The row keeps its figures.
-  const usable = readRows.map((r) =>
-    r.nameUnproven || unusable(r.name, r) ? { ...r, name: '', nameWhole: false, nameFromGrid: false } : r
-  );
-  const unproven = readRows.filter((r) => r.nameUnproven).length;
+  // A grid row whose name read blank is unproven too: a stored name there may be two rows joined.
+  const notProven = (r: AnchorRow) => Boolean(r.nameUnproven || (r.nameFromGrid && !r.name.trim()));
+  const usable = readRows.map((r) => {
+    if (notProven(r)) return { ...r, name: '', nameWhole: false, nameFromGrid: false, nameUnproven: true };
+    return unusable(r.name, r) ? { ...r, name: '', nameWhole: false, nameFromGrid: false } : r;
+  });
+  const unproven = readRows.filter(notProven).length;
   const chosen = keepStoredNames(usable, storedRows, unusable);
   const rows = chosen.map(({ nameWhole, nameFromGrid: _grid, nameUnproven: _unproven, ...row }) =>
     unusable(row.name, row) || (!nameWhole && isCutName(row.name)) ? { ...row, name: '' } : row
@@ -579,7 +582,8 @@ export async function persistAnchorReport(
   const skippedBlankNames = rows.length - namedRows.length;
   const storedNamed = storedRows.filter((r) => !isCutName(r.name) && !unusable(r.name, r)).length;
 
-  if (unproven === 0 && skippedBlankNames > 0 && namedRows.length < storedNamed) {
+  // Unproven rows are blank on purpose, so they are left out; the rest of the letter is still compared.
+  if (skippedBlankNames > unproven && namedRows.length + unproven < storedNamed) {
     const reason =
       `anchor write refused: ${skippedBlankNames} investor name(s) read blank and the write would hold ` +
       `${namedRows.length} named investors where ${storedNamed} are stored`;
@@ -587,7 +591,7 @@ export async function persistAnchorReport(
     return { ...empty, checks, notCheckable, skippedBlankNames, refusedReason: reason, refusedKind: 'blank_names' };
   }
 
-  if (unproven === 0 && rows.length > 0 && namedRows.length === 0) {
+  if (rows.length > unproven && namedRows.length === 0) {
     const reason =
       `anchor write refused: all ${rows.length} investor rows have a blank name — ` +
       'nothing to publish';

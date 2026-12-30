@@ -231,3 +231,28 @@ describe('a name read from a verified ruled grid of a scan', () => {
     expect(isLowConfidenceName('Carnelian Private Growth and Innovation Fund Investment Account')).toBe(false);
   });
 });
+
+describe('a finished scan read that could not confirm a name (W7, W8)', () => {
+  const grid = () => asInvestors('swara-baby').map(({ nameWhole: _whole, ...r }) => ({ ...r, nameFromGrid: true }));
+
+  it('blanks a grid row read with no name instead of keeping a joined stored name', async () => {
+    const stored = grid().map((r) => ({ name: r.name, type: r.type, shares: r.shares }));
+    stored[0].name = 'BANDHAN MID CAP FUND EDELWEISS TRUSTEESHIP CO LTD';
+    const read = grid();
+    read[0] = { ...read[0], name: '' };
+    const { written, summary } = await persist(read, stored);
+    expect(summary.refusedReason).toBeNull();
+    expect(written[0].name).toBe('');
+    expect(written[1].name).toBe(read[1].name);
+  });
+
+  it('still refuses a letter whose other names read badly when one row is unproven', async () => {
+    const read = asInvestors('swara-baby') as Array<Investor & { nameUnproven?: boolean }>;
+    const stored = read.map((r) => ({ name: r.name, type: r.type, shares: r.shares + 1 }));
+    for (let i = 0; i < 3; i += 1) read[i] = { ...read[i], name: 'Axis Mutual Fund Trustee Limited A/C', nameWhole: false };
+    read[4] = { ...read[4], nameWhole: false, nameUnproven: true };
+    const { written, summary } = await persist(read, stored);
+    expect(summary.refusedKind).toBe('blank_names');
+    expect(written).toBeUndefined();
+  });
+});

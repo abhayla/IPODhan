@@ -824,6 +824,9 @@ def read_tables(image, scale, engine, rules_pass, deadline, columns=None):
 def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
     """{page index: (lines, table boxes in points)} for a whole letter, or None.
 
+    Raises TimeoutError when a deadline passes first: an unfinished read proves
+    nothing, and must not be taken for a letter that does not add up.
+
     `pages` is [(index, upright image, scale)]; `name_page(index)` gives the
     sharper (upright image, scale) names are read from. Figures are checked
     first, so a letter that does not add up costs no name reading.
@@ -833,7 +836,7 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
         for index, image, scale in pages:
             tables = read_tables(image, scale, engine, rules_pass, figures_deadline, columns)
             if tables is None:
-                return None
+                raise TimeoutError("ruled tables: out of time reading the figures")
             for xs, ys, cells in tables:
                 found = table_rows(cells, repair, carried=carried)
                 if found is None:
@@ -891,6 +894,8 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
         names = dict(zip([w[:2] for w in wanted], _each(engine, name_of, wanted)))
         named = table_rows(cells, repair, lambda r, c, _text: names[(r, c)], carried=before)
         if named is None:
+            if time.monotonic() > deadline:
+                raise TimeoutError("ruled tables: out of time reading the names")
             return None
         page_lines, page_boxes = out.setdefault(index, ([], []))
         page_lines.extend(named)

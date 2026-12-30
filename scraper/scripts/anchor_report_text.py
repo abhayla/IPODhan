@@ -1593,7 +1593,7 @@ def ruled_table_texts(path, page_count, started):
     texts = []
     for index, image, scale in pages:
         if time.monotonic() > deadline:
-            return None
+            raise TimeoutError("ruled tables: out of time reading the text outside the tables")
         lines, boxes = rebuilt.get(index, ([], []))
         prose = image.convert("RGB")
         draw = ImageDraw.Draw(prose)
@@ -1640,6 +1640,11 @@ def main():
         # sidecar failure. `anchor-investors-scraper.ts`'s `extractPageTexts`
         # checks `parsed.password_protected` before `parsed.error`.
         print(json.dumps({"password_protected": True, "cause": str(exc)}))
+        return 1
+    except TimeoutError as exc:
+        # An unfinished read writes nothing and is retried; falling back to the loose
+        # read would blank names that are right.
+        print(json.dumps({"timed_out": True, "cause": str(exc)}))
         return 1
     except Exception as exc:  # noqa: BLE001 - the caller only needs the reason
         # MAJOR-4 (W-137 round 2): this sidecar is spawned by
