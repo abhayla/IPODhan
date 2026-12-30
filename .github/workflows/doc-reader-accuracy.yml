@@ -34,6 +34,7 @@ on:
     branches: [main]
     paths:
       - 'scraper/tests/doc-readers/manifest.json'
+      - 'scraper/tests/doc-readers/anchor-letters.json'
       - 'scraper/tests/doc-readers/doc-fetch.mjs'
       - '.github/workflows/doc-reader-accuracy.yml'
   workflow_dispatch:
@@ -71,7 +72,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: doc-testset-v2-
 
       - name: Download the documents not yet cached
@@ -84,7 +85,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}${{ steps.fetch.outputs.complete != 'true' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}${{ steps.fetch.outputs.complete != 'true' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
 
   read:
     name: Read documents (${{ matrix.shard }}/6)
@@ -121,9 +122,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: |
-            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
             doc-testset-v2-
 
       - name: Read this share of the documents
@@ -205,9 +206,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: |
-            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
             doc-testset-v2-
 
       # A document the cache does not hold is downloaded here; one that cannot be had fails the gate as "not downloaded".
@@ -303,9 +304,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: |
-            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
             doc-testset-v2-
 
       - name: Try this share of the documents
