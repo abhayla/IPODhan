@@ -194,7 +194,7 @@ async function askOwningExchanges(
     // A row with nothing to ask (no key) made no request: it neither spends the read cap nor counts as a failed read.
     if (!(r.status === 'unavailable' && r.noKey)) {
       out.exchangeReads++;
-      failures.n = r.status === 'unavailable' ? failures.n + 1 : 0;
+      failures.n = r.status === 'unavailable' && !r.answered ? failures.n + 1 : 0;
     }
     reads[exchange] = r;
   }

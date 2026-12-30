@@ -31,6 +31,11 @@ vi.mock('@ipodhan/shared', () => ({
   resolveIpoRow: (...args: unknown[]) => resolveIpoRowMock(...args),
 }));
 
+const recordScrapedRefusalMock = vi.fn(async (..._a: unknown[]) => undefined);
+vi.mock('../../src/services/source-answers.js', () => ({
+  recordScrapedRefusal: (...a: unknown[]) => recordScrapedRefusalMock(...a),
+}));
+
 vi.mock('../../src/services/data-persister.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/services/data-persister.js')>()),
   upsertIPO: upsertIPOMock,
@@ -154,6 +159,11 @@ describe('BaseScraperOrchestrator opens the D48 fetch scope', () => {
       }
     }, 20000);
   }
+
+  it('hands every saved record, with its IPO id, to the refused-band record (requirement 4.3)', async () => {
+    await runOrchestrator({ liveFiguresOnly: false, source: 'BSE' });
+    expect(recordScrapedRefusalMock).toHaveBeenCalledWith(expect.anything(), 'id-Open Mainboard Ltd', { companyName: 'Open Mainboard Ltd' });
+  }, 20000);
 
   it('no scope leaks outside the run', () => {
     expect(currentFetchProvenance()).toBeUndefined();

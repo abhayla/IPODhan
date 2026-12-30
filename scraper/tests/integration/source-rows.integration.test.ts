@@ -4,7 +4,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { saveSourceRow, type FieldCell } from '@ipodhan/shared/write-path';
 import { FEATURE_FLAGS } from '../../src/config/feature-flags';
-import { recordWebAnswers } from '../../src/services/source-answers';
+import { recordRefusedBand, recordScrapedRefusal, recordWebAnswers } from '../../src/services/source-answers';
+import { mapBSEToScrapedIPO } from '../../src/scrapers/bse-api-scraper';
 
 const flags = FEATURE_FLAGS as unknown as { ENABLE_SOURCE_ROWS: boolean };
 const LINK = 'https://example.com/issue';
@@ -152,5 +153,26 @@ describe.each([
     expect(row.fields.issue_size_shares).toMatchObject({ status: 'STATED', value: 500000 });
     expect(row.fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK', readAt: expect.any(String) });
     expect(row.fields.open_date).not.toHaveProperty('value');
+  });
+});
+
+describe('a refused BSE price band leaves one FAILED source record (requirement 4.3)', () => {
+  const band = { printed: '120.00-100.00', reason: 'BAND_MAX_BELOW_MIN: band max 100 is below min 120' };
+  const failed = { status: 'FAILED', value: band.printed, errorCode: 'BAND_MAX_BELOW_MIN', reason: band.reason };
+
+  it.each(['MAINBOARD', 'SME'])('scrape record and job reads land on one row, %s', async (segment) => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const ipo = await seedIpo({ segment });
+    await recordWebAnswers(db, { ipoId: ipo, source: 'BSE', values: { price_range_min: 100, price_range_max: 120 } });
+    const scraped = mapBSEToScrapedIPO(
+      { Scrip_name: 'Cabikon', Start_Dt: '2026-12-01T00:00:00', End_Dt: '2026-12-03T00:00:00', Status: 'L', IR_flag: 'IPO', IR_FLAG_FULL: 'Book Building', IPO_NO: 7770, Scrip_cd: 1 },
+      { IPO_NO: '7770', ScripName: 'Cabikon', Price_Band: band.printed } as never
+    );
+    await recordScrapedRefusal({ sourceKeyDb: () => db }, ipo, scraped);
+    await recordRefusedBand(db, ipo, 'BSE', band);
+    const after = await rows(ipo);
+    expect(after).toHaveLength(1);
+    expect(after[0].fields.price_range_min).toMatchObject(failed);
+    expect(after[0].fields.price_range_max).toMatchObject(failed);
   });
 });
