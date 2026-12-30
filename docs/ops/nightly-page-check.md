@@ -49,6 +49,9 @@ python3 scripts/page_score.py --pages /tmp/pages --checker tonight/page-complete
   The release check's price/EPS arithmetic is not proof, because its inputs are not checked.
 - `page-unproven.csv` groups every unproven value by field and cause, with counts by type and one example.
 - The change column needs `--previous <last page-score.json>`; it reads n/a when the last run counted another way.
+- `page-score.json` keeps every printed value (`values`: IPO, cell, column, shown). The report, also printed in the job
+  log, names each value proven the night before and not now: changed, lost its proof, or the IPO left the list; for each
+  type, lost minus gained is the fall. A night whose earlier result has no `values` reads **not comparable**.
 - Other columns: wrong; differs; blank with a proven reason, blank without one, not shown (Chittorgarh prints it, we have no cell).
 - A value is never **wrong** only because Chittorgarh differs; that is **differs**. A number merely printed somewhere
   in the offer document is **not compared**.
