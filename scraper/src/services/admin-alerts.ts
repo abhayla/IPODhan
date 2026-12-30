@@ -395,6 +395,8 @@ export const DIGEST_MAX_IPOS = 25;
 export const DIGEST_MAX_CHARS = 4096;
 /** Room for the title, the IPO list's first line and its closing "more IPO(s)" line. */
 const DIGEST_FIXED_CHARS = 500;
+/** The title and the line break under it. */
+const DIGEST_TITLE_CHARS = 120;
 
 export interface DigestSmeEntry {
   line: string;
@@ -453,8 +455,12 @@ export function eventDay(at: string): string {
  * on one page are two events.
  */
 function eventKey(e: RecordedAdminEvent): string {
+  // A refusal is a standing condition that comes back every day: one record and page is one line.
+  if (isRefusal(e)) return `${e.ipoId}|${e.type}|${e.record ?? e.detail}`;
   return `${e.ipoId}|${e.type}|${e.field.split('.').pop()}|${eventDay(e.at)}|${e.record ?? ''}`;
 }
+
+const isRefusal = (e: RecordedAdminEvent): boolean => e.type === 'symbol-join-refused';
 
 const eventLabel = (e: RecordedAdminEvent): string => `${ADMIN_EVENT_LABELS[e.type]} (${e.record ?? e.field})`;
 
@@ -484,11 +490,53 @@ function fitCarried(carried: RecordedAdminEvent[], room: number): { lines: strin
   return { lines, listed, left };
 }
 
+/** Events kept for a later message. Beyond this the oldest go, refusals first: audit_logs still holds them. */
+export const DIGEST_MAX_CARRIED = 100;
+
+/** One saved event per line, the latest, and never more than the cap. */
+function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
+  const lines = new Map<string, RecordedAdminEvent>();
+  for (const e of cut) {
+    const held = lines.get(eventKey(e));
+    if (!held || held.at <= e.at) lines.set(eventKey(e), e);
+  }
+  const kept = [...lines.values()];
+  const over = kept.length - DIGEST_MAX_CARRIED;
+  if (over <= 0) return kept;
+  const dropped = new Set(
+    [...kept].sort((a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.at.localeCompare(b.at)).slice(0, over)
+  );
+  logger.warn({ dropped: over, cap: DIGEST_MAX_CARRIED }, 'Admin digest: more left-out events than are kept - the oldest are only in the audit log');
+  return kept.filter((e) => !dropped.has(e));
+}
+
+/**
+ * Refused symbol joins come last and take only the room the IPO lines leave; the first line, with the count and
+ * the page that lists them all, is always there.
+ */
+function refusalPart(refusals: RecordedAdminEvent[][], room: number): { lines: string[]; omitted: RecordedAdminEvent[] } {
+  if (refusals.length === 0) return { lines: [], omitted: [] };
+  const lines = [`Not joined by symbol, check for a second page (${refusals.length}): ${publicBaseUrl()}/admin/audit`];
+  const omitted: RecordedAdminEvent[] = [];
+  let used = lines[0].length;
+  for (const group of refusals) {
+    const e = group[group.length - 1];
+    const line = `- ${e.record ?? e.detail} not joined to ${e.companyName ?? e.slug} (${e.status}), ${eventDay(e.at)} - ${editorLink(e.slug)}`;
+    if (omitted.length === 0 && used + line.length + 1 <= room) {
+      used += line.length + 1;
+      lines.push(line);
+    } else {
+      omitted.push(...group);
+    }
+  }
+  return { lines, omitted };
+}
+
 /** Pure: the digest's title and body, grouped by IPO, live first. */
 export function buildAdminDigest(
   counts: QueueCountRow[],
   events: RecordedAdminEvent[],
-  opts: { env: string; day: string; windowLabel?: string; maxListChars?: number }
+  opts: { env: string; day: string; windowLabel?: string; maxListChars?: number; maxBodyChars?: number }
 ): { title: string; body: string; ipos: number; omitted: RecordedAdminEvent[] } {
   const blocks = new Map<string, IpoBlock>();
   const blockFor = (slug: string, companyName: string, status: string, nearest: string | null): IpoBlock => {
@@ -506,7 +554,12 @@ export function buildAdminDigest(
     b.missing += c.missing;
   }
   const seen = new Set<string>();
+  const refusals = new Map<string, RecordedAdminEvent[]>();
   for (const e of events) {
+    if (isRefusal(e)) {
+      refusals.set(eventKey(e), [...(refusals.get(eventKey(e)) ?? []), e]);
+      continue;
+    }
     const b = blockFor(e.slug, e.companyName ?? e.slug, e.status, null);
     b.raw.push(e);
     const k = eventKey(e);
@@ -558,11 +611,13 @@ export function buildAdminDigest(
     const next = events > 0 ? ` not shown, ${events} event line(s) of theirs come in the next message` : '';
     lines.push(`... and ${rest.length} more IPO(s)${next}; full list: ${publicBaseUrl()}/admin/conflicts`);
   }
+  const refused = refusalPart([...refusals.values()], (opts.maxBodyChars ?? Infinity) - lines.join('\n').length - 1);
+  lines.push(...refused.lines);
   return {
     title: `[${opts.env}] Admin digest ${opts.day}: ${ordered.length} IPO(s), ${liveCount} live`,
     body: lines.join('\n'),
     ipos: ordered.length,
-    omitted: rest.flatMap((b) => b.raw),
+    omitted: [...rest.flatMap((b) => b.raw), ...refused.omitted],
   };
 }
 
@@ -604,11 +659,12 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   });
   const carried = deps.loadCarried ? await deps.loadCarried() : [];
   const carriedIds = new Set(carried.flatMap((e) => (e.auditId ? [e.auditId] : [])));
-  const events = [...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
+  // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
+  const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
   const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
   const room = DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length;
-  const earlier = fitCarried(carried, room);
+  const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room);
   const sme = fitSmePart(deps.loadSmePart ? await deps.loadSmePart(now) : null, room - earlier.lines.join('\n').length);
   const before = [...jobPart, ...earlier.lines, ...sme.lines].join('\n');
   const digest = buildAdminDigest(counts, events, {
@@ -617,6 +673,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
     // A line past the channel's limit is cut or refused there, after it was counted as sent.
     maxListChars: DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - before.length,
+    maxBodyChars: DIGEST_MAX_CHARS - DIGEST_TITLE_CHARS - before.length,
   });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
   const body = [...jobPart, ...earlier.lines, ...sme.lines, digest.body].join('\n');
@@ -630,7 +687,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     await deps.claim(key);
     // Saved before the window moves: if this write fails the next digest reads the same window again.
     const cut = [...earlier.left, ...digest.omitted];
-    if (deps.saveCarried) await deps.saveCarried(cut);
+    if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
     if (deps.markSent) await deps.markSent(now);
     const cutIds = new Set(cut.map((e) => e.auditId));
     if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen].filter((id) => !cutIds.has(id)));

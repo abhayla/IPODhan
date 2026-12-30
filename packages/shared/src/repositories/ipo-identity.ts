@@ -593,6 +593,7 @@ const earlyRecord = (identity: IpoIdentity) => {
     name: identity.companyName,
     segment: identity.segment ?? null,
     openDate: oneDay ? null : open,
+    openedOn: open,
     closeDate: oneDay ? null : close,
     priceMin: Number(identity.priceRangeMin) || null,
     priceMax: Number(identity.priceRangeMax) || null,

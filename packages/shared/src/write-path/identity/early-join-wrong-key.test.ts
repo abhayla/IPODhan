@@ -76,6 +76,46 @@ describe('with the join switch on', () => {
   beforeEach(() => { flag = process.env.ENABLE_EARLY_PAGE_JOIN; process.env.ENABLE_EARLY_PAGE_JOIN = 'true'; });
   afterEach(() => { if (flag === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = flag; });
 
+  describe('a one-day record: its date still sets the 180-day limit', () => {
+    const oneDay = { openDate: '2026-12-28', closeDate: '2026-12-28' };
+    const farPage = (status: string, over: Partial<Page> = {}) => page('old', NAME, { ...yearsAgo, status, symbol: 'KWAL', ...over });
+
+    it('symbol on a withdrawn page of the same name opened years ago: its own page, no join', async () => {
+      const { repo, held, refused } = repository([farPage('WITHDRAWN')]);
+      expect(await arrive(repo, NAME, { ...oneDay, symbol: 'KWAL' })).toBe('create');
+      expect(held).toHaveLength(0);
+      expect(refused).toHaveLength(1);
+    });
+
+    it('symbol on a listed page with another band: its own page, no hold', async () => {
+      const { repo, held } = repository([farPage('LISTED')]);
+      expect(await arrive(repo, NAME, { ...oneDay, symbol: 'KWAL' })).toBe('create');
+      expect(held).toHaveLength(0);
+    });
+
+    it('a mainboard record is limited the same way', async () => {
+      const { repo } = repository([farPage('LISTED', { segment: 'MAINBOARD' })]);
+      expect(await arrive(repo, NAME, { ...oneDay, segment: 'MAINBOARD', symbol: 'KWAL' })).toBe('create');
+    });
+
+    it('a symbol page with no open date is measured by the date it has', async () => {
+      const { repo } = repository([farPage('LISTED', { openDate: null })]);
+      expect(await arrive(repo, NAME, { ...oneDay, symbol: 'KWAL' })).toBe('create');
+    });
+
+    // 2026-12-28 minus 179 and 181 days.
+    it.each([['2026-07-02', 'old'], ['2026-06-30', 'create']])('page opened %s: %s', async (openDate, expected) => {
+      const { repo } = repository([page('old', NAME, { openDate, closeDate: openDate, symbol: 'KWAL', nseKey: true })]);
+      expect(await arrive(repo, NAME, { ...oneDay, symbol: 'KWAL' })).toBe(expected);
+    });
+
+    it('with the switch off the symbol page is taken as before', async () => {
+      process.env.ENABLE_EARLY_PAGE_JOIN = 'false';
+      const { repo } = repository([farPage('LISTED')]);
+      expect(await arrive(repo, NAME, { ...oneDay, symbol: 'KWAL' })).toBe('old');
+    });
+  });
+
   describe('an equal ISIN on a page listed years ago', () => {
     const old = page('old', 'Old Holdings Limited', { ...yearsAgo, status: 'LISTED', isin: ISIN });
     const oldSameName = page('old', NAME, { ...yearsAgo, status: 'LISTED', isin: ISIN });

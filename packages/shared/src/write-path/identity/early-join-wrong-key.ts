@@ -4,7 +4,6 @@ import { judgeEarlyPage, type EarlyRow } from './early-row';
 import type { IdentityRules } from './rules';
 
 export interface KeyPage extends Omit<EarlyRow, 'id'> {
-  listingDate?: string | null;
   offeringType?: string | null;
 }
 

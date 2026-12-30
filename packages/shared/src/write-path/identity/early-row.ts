@@ -10,6 +10,9 @@ export interface EarlyRow {
   segment?: string | null;
   openDate?: string | null;
   closeDate?: string | null;
+  listingDate?: string | null;
+  /** A record's stated open date where `openDate` is withheld (one-day window): it sets the day limit only. */
+  openedOn?: string | null;
   priceMin?: number | null;
   priceMax?: number | null;
   status?: string | null;
@@ -96,10 +99,11 @@ export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow
   const relation = companyNameRelation(page.name, record.name);
   const no: PageJudgement = { relation, verdict: 'NO' };
   if (relation === 'DIFFERENT' || (record.segment && page.segment && record.segment !== page.segment)) return no;
+  // OD-255: no branch joins, holds or waits for a page opened more than the window away.
+  const shift = daysBetweenIso(record.openDate ?? record.openedOn, page.openDate ?? page.closeDate ?? page.listingDate);
+  if (shift !== null && Math.abs(shift) > r['early.window_days']) return no;
   const bandDiffers = differs(record.priceMin, page.priceMin) || differs(record.priceMax, page.priceMax);
   if (relation === 'SAME') {
-    const shift = daysBetweenIso(record.openDate, page.openDate);
-    if (shift !== null && Math.abs(shift) > r['early.window_days']) return no;
     return { relation, verdict: isSettledPage(page) && bandDiffers ? 'HELD' : 'JOIN' };
   }
   const oneDate = differs(record.openDate, page.openDate) !== differs(record.closeDate, page.closeDate);
