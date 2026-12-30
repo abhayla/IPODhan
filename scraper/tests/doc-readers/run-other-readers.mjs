@@ -21,6 +21,7 @@ const scratch = mkdtempSync(path.join(tmpdir(), 'other-readers-'));
 
 function run(cmd, args, env = {}) {
   return new Promise((resolve, reject) => {
+    // install-order-ok: only a reading job spawns, after its `npm ci` and pip install steps; the --merge job, which has neither, spawns nothing (#1180)
     const child = spawn(cmd, args, { cwd: scraper, env: { ...process.env, PYTHONIOENCODING: 'utf-8', EXTRACTOR_MAX_RSS_MB: process.env.EXTRACTOR_MAX_RSS_MB || '6000', ...env } });
     let stdout = '';
     let stderr = '';
