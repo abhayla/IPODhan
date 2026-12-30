@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pageText, readSitePage, classify, FIELDS } from '../lib/page-completeness.mjs';
-import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck } from '../lib/page-night.mjs';
+import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck, falseAbsence, falseAbsenceRows } from '../lib/page-night.mjs';
 
 const html = fs.readFileSync(new URL('./fixtures/page-completeness/site-atomberg.html', import.meta.url), 'utf8');
 const TILE = '<dt>Lot size</dt><dd>118 shares</dd>';
@@ -84,7 +84,7 @@ test('a value check that read too few offer documents is not a check', () => {
 
 test('the job log carries the result, since the morning routine cannot download the artifact', () => {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
+  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,falseAbsence,total:\.counts\.total\}' tonight\/result\.json\)"/);
 });
 
 // W12-01, requirement 12.7: the morning advert check reaches the run record and the tracker rows
@@ -142,4 +142,47 @@ test('rows read before the job was cut off are kept, and the run is red', () => 
   assert.equal(r.status, 2);
   assert.match(r.result.problems.join(), /advert check did not finish/);
   assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-lot-size-differs']);
+});
+
+// Requirement 12.6 / 10.4: the page says "Not stated in the offer document" while another source prints the value.
+const SEGMENTS = [['mainboard', 'MAINBOARD'], ['nse-sme', 'SME'], ['bse-sme', 'SME']];
+// The same path as the nightly run: the page's own wording or the API reason, then classify, then the list.
+function claimNight(slug, segment, { cg = false, ipw = false, cgState = 'read', apiReason = 'NOT_IN_FILING', pageHtml = html } = {}) {
+  const ours = readSitePage(pageText(pageHtml), '2026-12-24');
+  const cell = { class: classify({ key: 'lotSize', ours: ours.lotSize, na: null, cg, ipw, apiReason }) };
+  if (cell.class !== 'value') Object.assign(cell, { words: ours.lotSize.words, reason: apiReason, cg, ipowatch: ipw });
+  return { results: [{ slug, segment, chittorgarh: cgState, fields: { lotSize: cell } }] };
+}
+const gone = blanked;
+const said = html.replace(TILE, '<dt>Lot size</dt><dd>Not stated in the offer document</dd>');
+
+for (const [slug, segment] of SEGMENTS) {
+  test(`${slug}: a "Not stated" claim another source disproves is named`, () => {
+    for (const pageHtml of [gone, said]) {
+      const out = falseAbsence(claimNight(slug, segment, { cg: true, pageHtml }));
+      assert.deepEqual(out.named, [{ slug, segment, field: 'lotSize', sources: ['Chittorgarh'] }]);
+    }
+    // the tile says it even if the API reason says otherwise
+    assert.equal(falseAbsence(claimNight(slug, segment, { ipw: true, apiReason: null, pageHtml: said })).named[0].sources[0], 'ipowatch');
+  });
+
+  test(`${slug}: a true absence is not named; a source that is down is not named and is counted`, () => {
+    assert.deepEqual(falseAbsence(claimNight(slug, segment, { pageHtml: gone })), { named: [], noOtherValue: 1, notChecked: 0 });
+    for (const cgState of ['unread', 'no page']) {
+      assert.deepEqual(falseAbsence(claimNight(slug, segment, { cgState, pageHtml: gone })), { named: [], noOtherValue: 0, notChecked: 1 });
+    }
+  });
+}
+
+test('only the "Not stated" claim is listed: a shown value or another reason is not', () => {
+  assert.deepEqual(falseAbsence(claimNight('a', 'SME', { cg: true })).named, []);
+  assert.deepEqual(falseAbsence(claimNight('a', 'SME', { cg: true, apiReason: 'UNCONFIRMED', pageHtml: gone })).named, []);
+});
+
+test('a row only when a claim is new; a standing one is not reported as new again', () => {
+  const two = [...falseAbsence(claimNight('a', 'SME', { cg: true, pageHtml: gone })).named, ...falseAbsence(claimNight('b', 'SME', { cg: true, pageHtml: gone })).named];
+  const rows = falseAbsenceRows([two[0]], two);
+  assert.deepEqual(rows.map((r) => [r.id, r.newIpos, r.allIpos, r.count]), [['E-npc-lotSize-false-not-stated', ['b'], ['a', 'b'], 2]]);
+  assert.deepEqual(falseAbsenceRows(two, two), []);
+  assert.equal(falseAbsenceRows(undefined, two)[0].newIpos.length, 2);
 });
