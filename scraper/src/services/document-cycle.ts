@@ -83,6 +83,7 @@ import {
   getStoreDir,
   storeDocument,
 } from './document-store.js';
+import { isEarlierOfferDocument } from './earlier-offer-document.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { walkFieldPlanForIPO } from './field-plan-walk.js';
 import { runAnswersOnlyRound, buildAnswersRoundStore } from './field-plan-answers-round.js';
@@ -2073,16 +2074,23 @@ export async function demoteMissingFiles(
    * "any file of this type" check still applies, so a row stored before the
    * column existed is not demoted for lacking a hash.
    */
-  sha256ByDocumentId: Map<string, string | null> = new Map()
+  sha256ByDocumentId: Map<string, string | null> = new Map(),
+  /** documentId -> the type the file is stored under, which need not be the type that was asked. */
+  typeByDocumentId: Map<string, string> = new Map()
 ): Promise<number> {
   let demoted = 0;
   for (const row of rows) {
     if (row.state !== 'FOUND') continue;
     const sha = row.documentId ? sha256ByDocumentId.get(row.documentId) ?? null : null;
-    if (hasStoredFile(ipoId, row.docType, storeDir, sha)) continue;
+    const storedType = (row.documentId && typeByDocumentId.get(row.documentId)) || row.docType;
+    // An RHP does not answer a Prospectus row: that filing is still missing.
+    const earlier = isEarlierOfferDocument(storedType, row.docType);
+    if (!earlier && hasStoredFile(ipoId, storedType, storeDir, sha)) continue;
     logger.warn(
-      { ipoId, docType: row.docType },
-      'FOUND document has no file on disk — demoting to WANTED so it is re-fetched'
+      { ipoId, docType: row.docType, storedType },
+      earlier
+        ? 'FOUND row points at an earlier offer document — demoting to WANTED, this type is still missing'
+        : 'FOUND document has no file on disk — demoting to WANTED so it is re-fetched'
     );
     await store.update(row.id, { state: 'WANTED', nextRetryAt: null, documentId: null });
     row.state = 'WANTED';
@@ -2294,8 +2302,10 @@ export async function runDocumentCycle(
       // own discovery budget runs out. The real tally runs after pass 2, over
       // every candidate.
       const shaByDocId = new Map<string, string | null>();
+      const typeByDocId = new Map<string, string>();
       try {
         for (const d of await documents.findByIPO(ipo.id)) {
+          typeByDocId.set(d.id, String(d.type));
           shaByDocId.set(d.id, (d as { sha256?: string | null }).sha256 ?? null);
         }
       } catch (error) {
@@ -2306,7 +2316,7 @@ export async function runDocumentCycle(
           'Could not load document hashes for demotion (non-fatal)'
         );
       }
-      const demoted = await demoteMissingFiles(store, ipo.id, persisted, getStoreDir(), shaByDocId);
+      const demoted = await demoteMissingFiles(store, ipo.id, persisted, getStoreDir(), shaByDocId, typeByDocId);
 
       // MAJOR-2: a demotion (FOUND -> WANTED) opens up a doc type the
       // enrichment-time plan did not see as due, so a precomputed plan is
