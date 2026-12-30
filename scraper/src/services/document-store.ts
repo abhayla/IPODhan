@@ -9,10 +9,11 @@
  *     and are then `rename`d, which is atomic within a filesystem. The previous
  *     code had no store at all; a naive `writeFile` would let the extractor
  *     (WP C) open a truncated PDF on a crash.
- *  2. The disk cannot fill. `PROSPECTUS_STORE_MAX_GB` (default 5) is checked
- *     BEFORE a write and the write is REFUSED with an alert. IPODhan has been
- *     here: the 2026-06-13 VPS incident took prod's DB, SSH and runner down
- *     because a deploy-backup filled the disk. RHPs are 15-25 MB each.
+ *  2. The disk cannot fill. `PROSPECTUS_STORE_MAX_GB` (default 10) and the
+ *     disk's own free space (5 GB must remain) are checked BEFORE a write; the
+ *     write is REFUSED and the owner is told, as they are when the store passes
+ *     80%. IPODhan has been here: the 2026-06-13 VPS incident took prod's DB,
+ *     SSH and runner down because a deploy-backup filled the disk.
  *  3. Files are transient, rows are permanent. `purgeIpoDocuments` deletes the
  *     IPO's DIRECTORY once `close_date + PROSPECTUS_RETENTION_DAYS` has passed
  *     (or on withdrawal) and never touches the database — the `documents` and
@@ -28,6 +29,7 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import logger from '../utils/logger.js';
+import { notifyOwner } from './owner-notify.js';
 
 export const DEFAULT_RETENTION_DAYS = 7;
 
@@ -43,8 +45,11 @@ export const DEFAULT_RETENTION_DAYS = 7;
  * so 30 days is the point where disk safety outranks the unread copy.
  */
 export const DEFAULT_MAX_RETENTION_DAYS = 30;
-export const DEFAULT_MAX_STORE_GB = 5;
+export const DEFAULT_MAX_STORE_GB = 10;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
+/** A write is refused if it would leave the disk with less than this: the database shares it. */
+export const MIN_FREE_DISK_BYTES = 5 * BYTES_PER_GB;
+export const STORE_WARN_FRACTION = 0.8;
 
 /** Root of the local store. Overridable per environment/slot. */
 export function getStoreDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -145,6 +150,30 @@ export function resetStoreSizeCache(storeDir?: string): void {
   else storeSizeCache.clear();
 }
 
+/** Free bytes on the disk that will hold `dir` (its nearest existing parent). Null when unreadable. */
+async function freeDiskBytes(dir: string): Promise<number | null> {
+  try {
+    const st = await fsp.statfs(dir);
+    return st.bavail * st.bsize;
+  } catch (error) {
+    const parent = path.dirname(dir);
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT' && parent !== dir) return freeDiskBytes(parent);
+    logger.warn({ dir, cause: error instanceof Error ? error.message : String(error) }, 'Could not read free disk space');
+    return null;
+  }
+}
+
+/** Owner alert, at most one per kind, store and IST day (Notifier drops a repeated key). */
+function tellOwner(kind: 'refused' | 'nearly-full', storeDir: string, title: string, body: string): void {
+  const slot = path.basename(storeDir);
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  notifyOwner('P2', `${title} (${slot})`, {
+    body,
+    type: `document-store-${kind}`,
+    dedupeKey: `document-store-${kind}:${slot}:${day}`,
+  });
+}
+
 export type StoreResult =
   | { stored: true; filePath: string; bytes: number; sha256: string; alreadyPresent: boolean }
   | { stored: false; reason: 'store_full'; detail: string };
@@ -164,6 +193,7 @@ export async function storeDocument(params: {
   sha256?: string;
   storeDir?: string;
   maxStoreBytes?: number;
+  minFreeDiskBytes?: number;
 }): Promise<StoreResult> {
   const storeDir = params.storeDir ?? getStoreDir();
   const maxBytes = params.maxStoreBytes ?? getMaxStoreBytes();
@@ -174,16 +204,26 @@ export async function storeDocument(params: {
     return { stored: true, filePath, bytes: params.pdf.length, sha256, alreadyPresent: true };
   }
 
-  // Cap check BEFORE the write, not after: the point is to never exceed it.
+  // Both checks BEFORE the write, not after: the point is to never exceed them.
   const currentBytes = await cachedStoreSize(storeDir);
+  const freeBytes = await freeDiskBytes(storeDir);
+  const minFree = params.minFreeDiskBytes ?? MIN_FREE_DISK_BYTES;
+  let detail: string | null = null;
   if (currentBytes + params.pdf.length > maxBytes) {
-    const detail =
+    detail =
       `document store is full: ${currentBytes} bytes held + ${params.pdf.length} incoming ` +
       `exceeds the ${maxBytes}-byte cap (PROSPECTUS_STORE_MAX_GB) at ${storeDir}`;
+  } else if (freeBytes !== null && freeBytes - params.pdf.length < minFree) {
+    detail =
+      `disk is nearly full: ${freeBytes} bytes free, ${params.pdf.length} incoming, ` +
+      `${minFree} must remain at ${storeDir}`;
+  }
+  if (detail) {
     logger.error(
-      { ipoId: params.ipoId, docType: params.docType, currentBytes, incoming: params.pdf.length, maxBytes, storeDir },
+      { ipoId: params.ipoId, docType: params.docType, currentBytes, incoming: params.pdf.length, maxBytes, freeBytes, storeDir },
       'Document store full — REFUSING the write (P2)'
     );
+    tellOwner('refused', storeDir, 'An offer document was refused: no room to store it', detail);
     return { stored: false, reason: 'store_full', detail };
   }
 
@@ -199,6 +239,15 @@ export async function storeDocument(params: {
   }
 
   adjustCachedStoreSize(storeDir, params.pdf.length);
+  const held = currentBytes + params.pdf.length;
+  if (held >= maxBytes * STORE_WARN_FRACTION) {
+    tellOwner(
+      'nearly-full',
+      storeDir,
+      'Document store is over 80% full',
+      `${held} of ${maxBytes} bytes held at ${storeDir}. New offer documents are refused when it is full.`
+    );
+  }
   logger.info(
     { ipoId: params.ipoId, docType: params.docType, bytes: params.pdf.length, sha256: sha256.slice(0, 8), filePath },
     'Stored document PDF'
