@@ -307,3 +307,108 @@ test('live values: a PR opened before the review rule is exempt from the review 
   assert.match(without.errors.join(' '), /live-value-check/);
   assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
 });
+
+// Row E-reader-merge-order (D180): a document reader change goes live in its own release, and releases are cut from
+// main, so it must not merge without naming that release. PR 2341 merged on 30 Dec 2026 ahead of PR 2436 and had to
+// be taken back out of main. Both file lists below are the real ones.
+const PR_2341 = [
+  'docs/design/comparison-family-decisions.mjs',
+  'docs/design/data-sourcing-pull-model.md',
+  'docs/design/field-source-resolution.spec.mjs',
+  'packages/shared/src/db/schema.ts',
+  'packages/shared/src/repositories/ipo-valuation-repository.ts',
+  'packages/shared/src/write-path/new-field-registry.test.ts',
+  'scraper/config/document-only-columns.json',
+  'scraper/config/field-manifest.json',
+  'scraper/config/manifest-rank-coverage-gaps.baseline.json',
+  'scraper/scripts/advert_market_cap.py',
+  'scraper/scripts/extract_filing.py',
+  'scraper/scripts/kpi_table.py',
+  'scraper/scripts/post_issue_holding.py',
+  'scraper/scripts/test_advert_holding.py',
+  'scraper/scripts/test_advert_market_cap_ocr.py',
+  'scraper/scripts/test_kpi_wrapped_borrowings.py',
+  'scraper/src/services/cross-document-agreement.ts',
+  'scraper/src/services/document-only-fields.ts',
+  'scraper/src/services/document-refusals.ts',
+  'scraper/src/services/filing-persister.ts',
+  'scraper/src/services/holding-stale-clear.ts',
+  'scraper/src/services/ocr-value-mark.ts',
+  'scraper/src/services/step-ledger-recorders.ts',
+  'scraper/tests/unit/config/field-manifest-comparison-family.test.ts',
+  'scraper/tests/unit/config/field-name-case.test.ts',
+  'scraper/tests/unit/pipeline-stages/fixtures/stage-0/expected-schema.json',
+  'scraper/tests/unit/scripts/extract-filing.test.ts',
+  'scraper/tests/unit/services/cross-document-agreement.test.ts',
+  'scraper/tests/unit/services/filing-persister-advert-holding.test.ts',
+  'scripts/ops/build-plan-board.mjs',
+  'web/drizzle/migrations/20261230064746_military_terrax.sql',
+  'web/drizzle/migrations/meta/20261230064746_snapshot.json',
+  'web/drizzle/migrations/meta/_journal.json',
+  'web/lib/services/provenance-field-groups.ts',
+];
+const PR_2436 = [
+  '.github/workflows/pr-gate.yml',
+  'packages/shared/src/services/exchange-override.ts',
+  'packages/shared/src/write-path/new-field-writers.test.ts',
+  'scraper/src/index.ts',
+  'scraper/src/scheduler/listing-day-quote-wake.ts',
+  'scraper/src/scrapers/listing-day-price-step.ts',
+  'scraper/src/scrapers/listing-day-quote.ts',
+  'scraper/src/scrapers/listing-performance-updater.ts',
+  'scraper/src/services/admin-alerts.ts',
+  'scraper/src/services/job-failure-alerts.ts',
+  'scraper/src/services/listing-day-price-store.ts',
+  'scraper/src/services/listing-day-price.ts',
+  'scraper/src/services/listing-price-unconfirmed.ts',
+  'scraper/tests/integration/listing-day-quote.integration.test.ts',
+  'scraper/tests/integration/listing-price-admin-hold.integration.test.ts',
+  'scraper/tests/unit/scrapers/listing-day-quote.test.ts',
+  'scraper/tests/unit/services/listing-day-first-day-proof.test.ts',
+  'scraper/tests/unit/services/listing-price-unconfirmed.test.ts',
+  'scripts/deploy-linux.sh',
+  'scripts/scraper-wake.sh',
+  'scripts/tests/scraper-wake.test.sh',
+];
+const replay = (filenames, extraLines = [], createdAt = '2026-12-26T07:02:43Z') => check(
+  body('Review tier: 1', 'Tracker row: E-advert-holding-shares-borrowings', 'Fix kind: LIVE-PATH',
+    `Review: PASS @ ${SHA.slice(0, 12)}`, `Live values: PASS @ ${SHA.slice(0, 12)}`, 'Spec case: none - replay',
+    'Self-check: replay', ...extraLines), C1, { createdAt, filenames });
+const readerRefusal = (r) => r.errors.filter((e) => /Reader release:/.test(e));
+
+test('reader release: PR 2341 as it was merged is refused, and the refusal says what to write', () => {
+  const r = replay(PR_2341);
+  assert.equal(r.ok, false);
+  assert.equal(r.errors.length, 1, r.errors.join('; '));
+  assert.match(r.errors[0], /scraper\/scripts\/extract_filing\.py/);
+  assert.match(r.errors[0], /'Reader release: <tracker row of that release>'/);
+});
+
+test('reader release: PR 2436 as it was merged passes', () => {
+  const r = replay(PR_2436, [], '2026-12-29T12:01:12Z');
+  assert.equal(r.ok, true, r.errors.join('; '));
+});
+
+test('reader release: the line naming the release row lets a reader change through', () => {
+  assert.equal(replay(PR_2341, ['Reader release: E-release-2']).ok, true);
+  for (const v of ['TBD', 'none', 'later', '']) {
+    assert.equal(readerRefusal(replay(PR_2341, [`Reader release: ${v}`])).length, 1, `'${v}' is not a release row`);
+  }
+  assert.equal(replay(PR_2341, ['Reader release: E-release-2', 'Reader release: E-release-3']).ok, false);
+  assert.equal(readerRefusal(replay(PR_2341, ['<!-- Reader release: E-release-2 -->'])).length, 1);
+});
+
+test('reader release: every kind of reader file asks, also when renamed away and on an old PR', () => {
+  for (const p of ['scraper/scripts/extract_filing.py', 'scraper/scripts/requirements.txt', 'scraper/src/services/extractor-version-floors.ts']) {
+    assert.equal(readerRefusal(replay([p])).length, 1, p);
+  }
+  assert.equal(readerRefusal(check('x', C1, { filenames: ['docs/a.md'], previousFilenames: ['scraper/scripts/a.py'] })).length, 1);
+  assert.equal(readerRefusal(replay(['scraper/scripts/a.py'], [], '2026-12-01T00:00:00Z')).length, 1);
+});
+
+test('reader release: a reader test file, documentation and a web change are not asked', () => {
+  for (const p of ['scraper/scripts/test_advert_holding.py', 'scraper/tests/unit/scripts/extract-filing.test.ts',
+    'docs/design/data-sourcing-pull-model.md', 'web/lib/services/provenance-field-groups.ts']) {
+    assert.deepEqual(readerRefusal(replay([p])), [], p);
+  }
+});
