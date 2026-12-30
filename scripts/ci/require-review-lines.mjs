@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { isReaderPath } from './release-brief.mjs';
 import { RANK, TIER_OF_RANK, classifyFiles, safePath } from './review-tiers.mjs';
 
 export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: older PRs pass with a note
@@ -14,7 +15,7 @@ export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: olde
 // already queued for the 26 or 27 Dec release is blocked. The pre-review script asks for them at once.
 export const PAPERWORK_FROM = '2026-12-28T00:00:00+05:30';
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values'];
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values', 'reader release'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -141,12 +142,20 @@ export function liveValueErrors({ lines, filenames, headSha, body }) {
     : [`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`];
 }
 
+// Row E-reader-merge-order (D180): a reader change ships in its own release and releases are cut from main, so once
+// merged it holds back every other fix. The author names that release; the gate cannot check the row is still open.
+export function readerReleaseErrors({ lines, filenames }) {
+  const reader = filenames.filter(isReaderPath);
+  if (!reader.length || lines['reader release']?.row) return [];
+  return [`this PR changes the document reader (${reader.map(safePath).join(', ')}), which goes live in its own release: do not merge it until the coordinator names that release, then add the line 'Reader release: <tracker row of that release>' to the PR body, for example 'Reader release: E-release-2'`];
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
     return m ? { tier: m[1].toLowerCase() } : { bad: v };
   }
-  if (key === 'tracker row') {
+  if (key === 'tracker row' || key === 'reader release') {
     // Tracker ids start with a group letter A-E, then a digit (B27, E1667) or a dash and a name (E-A36c), either with dash-separated suffixes (A46-W6).
     // Backlog ids are W<workflow>-<number>: workflows 1 to 14, with 2 split into 2A and 2B (W5-01, W2A-07, W13-01).
     const m = /^([A-E](?:\d[A-Za-z0-9]*|-[A-Za-z0-9]+)(?:-[A-Za-z0-9]+)*|W(?:1[0-4]|2[AB]|[13-9])-\d{2,3}(?:-[A-Za-z0-9]+)*)\b/i.exec(v);
@@ -175,9 +184,11 @@ export function checkBody(pr, computed) {
   const { lines, error, errors: perr = [] } = parseBody(pr.body);
   const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
   const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
+  const readerErrors = readerReleaseErrors({ lines, filenames: readPaths });
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
-    // The age exemption covers the review lines only: an old PR still writes to today's live values.
-    return { ok: liveErrors.length === 0, errors: liveErrors, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
+    // The age exemption covers the review lines only: an old PR still writes to today's live values and release.
+    const old = [...liveErrors, ...readerErrors];
+    return { ok: old.length === 0, errors: old, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
   }
   if (error) errors.push(error);
   errors.push(...perr);
@@ -221,7 +232,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
-  errors.push(...liveErrors);
+  errors.push(...liveErrors, ...readerErrors);
   if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }

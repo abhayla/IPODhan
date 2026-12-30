@@ -36,7 +36,7 @@ export function checkFingerprint(jobs, current) {
   return { ok: true, stamp: current };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   if (process.argv[2] === 'fingerprint') {
     const [, , , jobsFile, current] = process.argv;
     const fp = checkFingerprint(JSON.parse(fs.readFileSync(jobsFile, 'utf8')), current);

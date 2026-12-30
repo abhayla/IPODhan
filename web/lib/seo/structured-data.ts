@@ -104,7 +104,7 @@ export function generateOrganizationSchema(): OrganizationSchema {
     '@type': 'Organization',
     name: 'IPODhan',
     url: BASE_URL,
-    logo: `${BASE_URL}/logo.png`,
+    logo: `${BASE_URL}/icons/icon-512x512.png`,
     description: 'Real-time IPO tracking and analysis platform for Indian stock markets',
     sameAs: [
       'https://twitter.com/ipodhan',
@@ -256,7 +256,7 @@ export function generateIPODetailBreadcrumbs(
 ): BreadcrumbItem[] {
   return [
     { name: 'Home', url: `${BASE_URL}/` },
-    { name: 'IPOs', url: `${BASE_URL}/ipos` },
+    { name: 'IPOs', url: `${BASE_URL}/dashboard` },
     { name: `${companyName} IPO`, url: `${BASE_URL}/ipos/${slug}` },
   ];
 }
