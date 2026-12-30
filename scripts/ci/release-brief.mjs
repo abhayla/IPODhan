@@ -574,7 +574,7 @@ async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, 
 const noRun = (slot, since) => `no finished ${slot} run of this candidate since ${ist(new Date(since))}`;
 
 async function comparison(ref, mode) {
-  const name = '400-day comparison (staging against production)';
+  const name = 'Chittorgarh list comparison (staging against production)';
   const lines = [];
   let status = 'PASS';
   // Production first: the staging run is judged against the stored production run.
@@ -744,7 +744,7 @@ async function main() {
   const checks = [];
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
   checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
-  checks.push(await guarded('400-day comparison (staging against production)', () => comparison(args.ref, mode)));
+  checks.push(await guarded('Chittorgarh list comparison (staging against production)', () => comparison(args.ref, mode)));
   checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
   checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed, mode.knownRedGiven)));
   checks.push(await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)));
