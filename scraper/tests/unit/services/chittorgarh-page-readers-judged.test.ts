@@ -46,6 +46,21 @@ describe('2A.5: no Chittorgarh page is read without the page judge', () => {
     expect(readers.filter((f) => !JUDGES.test(code(join(SRC, f))))).toEqual([]);
   });
 
+  it('only the page fetch and the named report readers use the Chittorgarh transport', () => {
+    const users = files(SRC)
+      .filter((f) => /\bchittorgarhFetch\(/.test(code(f)))
+      .map((f) => relative(SRC, f).split('\\').join('/'))
+      .sort();
+    expect(users).toEqual([
+      'scrapers/chittorgarh-detail-sector.ts', // the one page fetch, guarded by the readers test above
+      'scrapers/chittorgarh-document-scraper.ts', // report reads, no IPO page
+      'scrapers/chittorgarh-listing-scraper.ts', // report reads
+      'scrapers/chittorgarh-scraper.ts', // report reads
+      'scrapers/nse-host-guard.ts', // the transport itself
+      'services/promoter-holding-check.ts', // report 118 list; its pages go through deps.fetchHtml and the judge
+    ]);
+  });
+
   it('the filing path gives the second-site check a judged fetch, never the raw one', () => {
     expect(code(join(SRC, 'services/filing-persist-deps.ts'))).toMatch(/secondSiteFetch: makeJudgedPageFetch\(/);
   });
