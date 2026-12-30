@@ -268,11 +268,48 @@ test('live values: a read or save change is refused without a result for this he
 test('live values: a waiver must name every value', () => {
   const at = SHA.slice(0, 12);
   const head = [`Live values: WAIVED @ ${at} - 2 values, the reader now takes the newer figure coordinator (owner) 10:30 IST`,
-    `Live values run: @ ${at} 2 values need a waiver`];
+    `Live values run: @ ${at} 2 values need a waiver; IPOs not judged: none`];
   const one = (name) => `Live value waived @ ${at}: ${name} :: the offer document prints the new figure, page 12 coordinator (owner) 10:31 IST`;
   assert.equal(lv([...head, one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, true);
   assert.equal(lv([...head, one('alpha lot size 100 -> 120')]).ok, false);
   assert.equal(lv([head[0], one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, false);
+});
+
+// Row E-live-check-waiver-hides-unjudged (requirement 13.7): a waiver for 0 values let a change merge without
+// naming the IPOs the run could not judge.
+test('live values: a waiver names every IPO the run did not judge, with its reason', () => {
+  const at = SHA.slice(0, 12);
+  const waived = `Live values: WAIVED @ ${at} - 0 values, the run could not judge two IPOs coordinator (owner) 10:30 IST`;
+  const run = `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: alpha-ipo, beta-ipo`;
+  const ipo = (slug, sha = at, why = 'its advert is a scan the reader cannot open here') =>
+    `Live IPO not judged @ ${sha}: ${slug} :: ${why} coordinator (owner) 10:31 IST`;
+  assert.equal(lv([waived, `Live values run: @ ${at} 0 values need a waiver`]).ok, false, 'a run line that does not say what was judged');
+  assert.equal(lv([waived, run]).ok, false, 'no IPO named');
+  assert.match(lv([waived, run]).errors.join(' '), /alpha-ipo, beta-ipo/);
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo')]).ok, true);
+  const one = lv([waived, run, ipo('alpha-ipo'), ipo('alpha-ipo')]);
+  assert.equal(one.ok, false);
+  assert.match(one.errors.join(' '), /beta-ipo/);
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', '1111111')]).ok, false, 'a line for another head');
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', at, 'short')]).ok, false, 'no reason');
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', at, '<why this IPO was not judged, from the NOT JUDGED line>')]).ok, false, 'the placeholder');
+  // A second run line on the same head cannot drop an IPO the first one named.
+  assert.equal(lv([waived, run, `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: none`]).ok, false);
+});
+
+test('live values: a try-out run (--slugs or --base) cannot be waived', () => {
+  const at = SHA.slice(0, 12);
+  const r = lv([`Live values: WAIVED @ ${at} - 0 values, tried out on one IPO only coordinator (owner) 10:30 IST`,
+    `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: none; try-out only`]);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(' '), /try-out/);
+});
+
+test('live values: a PR opened before the review rule cannot carry two conflicting result lines', () => {
+  const old = { ...READ, createdAt: '2026-12-13T00:00:00Z' };
+  const r = check(body(`Live values: PASS @ ${SHA.slice(0, 12)}`, 'Live values: CANNOT-JUDGE @ abcdef1'), C1, old);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(' '), /conflicting 'live values'/);
 });
 
 test('live values: test-only, docs, web and group PRs are not stopped; a file moved out of the read path is', () => {

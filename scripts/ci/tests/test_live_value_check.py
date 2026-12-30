@@ -859,5 +859,22 @@ class TesterFindings(Repo):
         self.assertFalse(lvc.whole_reading(path))
 
 
+class RunLineNamesUnjudged(unittest.TestCase):
+    """The line a waiver is checked against names every IPO the run did not judge (requirement 13.7)."""
+
+    HEAD = 'h' * 40
+
+    def test_every_unjudged_ipo_is_named(self):
+        line = lvc.run_line(self.HEAD, [], lvc.not_judged(['a', 'b', 'c'], ['c'], {'b': 'x', 'a': 'y'}), False)
+        self.assertEqual(line, f"Live values run: @ {'h' * 12} 0 values need a waiver; IPOs not judged: a, b")
+
+    def test_a_run_that_judged_nothing_names_every_ipo(self):
+        self.assertEqual(lvc.not_judged(['b', 'a'], [], {}), ['a', 'b'])
+
+    def test_a_full_run_says_none_and_a_try_out_says_so(self):
+        self.assertTrue(lvc.run_line(self.HEAD, [], lvc.not_judged(['a', 'b'], ['a'], {}), False).endswith('IPOs not judged: none'))
+        self.assertTrue(lvc.run_line(self.HEAD, [], [], True).endswith('IPOs not judged: none; try-out only'))
+
+
 if __name__ == '__main__':
     unittest.main()
