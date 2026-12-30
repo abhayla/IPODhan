@@ -92,6 +92,13 @@ describe('otherIpoOwningDocument', () => {
     expect(await otherIpoOwningDocument({ ...KANOHAR, openDate: null }, GLASS_WALL.cin, holdersOf([GLASS_WALL]))).toBeNull();
   });
 
+  it('accepts the company own CIN with a changed industry code, without a lookup (E1680b)', async () => {
+    const findByCin = vi.fn();
+    const ipo = { id: 'm', cin: 'U29221RJ2005PLC021373', companyName: 'Monomark' };
+    expect(await otherIpoOwningDocument(ipo, 'U33200RJ2005PLC021373', findByCin)).toBeNull();
+    expect(findByCin).not.toHaveBeenCalled();
+  });
+
   it('lets a lookup failure reach the caller (the read fails and is retried)', async () => {
     await expect(otherIpoOwningDocument(KANOHAR, GLASS_WALL.cin, async () => { throw new Error('db down'); })).rejects.toThrow('db down');
   });

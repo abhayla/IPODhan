@@ -40,7 +40,7 @@ import {
   type SourceKeyType,
 } from '../repositories/ipo-source-keys';
 import { IdentityHeldForReviewError } from '../errors/repository-errors';
-import { normalizeCin } from '../utils/cin';
+import { normalizeCin, sameCinCompany } from '../utils/cin';
 import { normalizeCompanyNameForMatching } from '../utils/company-name-normalizer';
 import { generateIPOSlug } from '../utils/slug';
 import { logger } from '../logger';
@@ -354,7 +354,7 @@ async function whyBound(
   id: { cin: string | null; symbol: string | null; keys: SourceKeyRef[] }
 ): Promise<string> {
   const rowCin = typeof row.cin === 'string' ? row.cin.trim().toUpperCase() : null;
-  if (id.cin && rowCin === id.cin) return `the CIN ${id.cin} you gave is on it`;
+  if (id.cin && sameCinCompany(rowCin, id.cin)) return `the CIN ${id.cin} you gave is on it`;
   const rowSymbol = typeof row.symbol === 'string' ? row.symbol.trim().toUpperCase() : null;
   if (id.symbol && rowSymbol === id.symbol.toUpperCase()) return `the symbol ${id.symbol} you gave is on it`;
   if (id.keys.length > 0) {

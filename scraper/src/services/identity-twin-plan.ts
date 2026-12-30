@@ -1,5 +1,6 @@
 /**
  * Identity-twin plan (E-A36g, spec 2.3.3.1 item 3): two or more stored rows that carry the same CIN
+ * company (requirement 3.1; two spellings of it are only ever HELD)
  * or ISIN are the same IPO unless they are different filing attempts. This is the ONE pure decision
  * shared by the daily duplicate sweep (live path) and the repair CLI/workflow.
  *
@@ -21,6 +22,7 @@
  * mergeDuplicateInto itself, which is the final gate for every MERGE verdict.
  */
 import { createHash } from 'node:crypto';
+import { cinRegistration, normalizeCin, sameCinCompany } from '@ipodhan/shared/utils/cin';
 import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
 
 export interface TwinRow {
@@ -142,6 +144,10 @@ function decidePair(keep: TwinRow, drop: TwinRow, childValue: Map<string, number
   if (dropChildren > 0 && !sameBidDates(keep, drop)) {
     return { verdict: 'HOLD', reason: `${drop.slug} holds ${dropChildren} child row(s) (subscriptions) and the two close dates are not both set and equal, so they are not moved (OD-266)` };
   }
+  // The merge tool compares whole CINs, and a merge cannot be undone: a person decides these.
+  if (sameCinCompany(keep.cin, drop.cin) && normalizeCin(keep.cin) !== normalizeCin(drop.cin)) {
+    return { verdict: 'HOLD', reason: `one company under two CIN spellings (${keep.cin} / ${drop.cin})` };
+  }
   return { verdict: 'MERGE', reason: 'same CIN/ISIN, same open date, issue sizes agree, child data, if any, moves to the survivor' };
 }
 
@@ -164,7 +170,7 @@ export function planIdentityTwins(rows: TwinRow[], childValue: Map<string, numbe
   for (const r of rows) {
     const cin = r.cin?.trim().toUpperCase() ?? '';
     const isin = r.isin?.trim().toUpperCase() ?? '';
-    for (const k of [CIN_SHAPE.test(cin) ? `cin:${cin}` : null, ISIN_SHAPE.test(isin) ? `isin:${isin}` : null]) {
+    for (const k of [CIN_SHAPE.test(cin) ? `cin:${cinRegistration(cin)}` : null, ISIN_SHAPE.test(isin) ? `isin:${isin}` : null]) {
       if (!k) continue;
       (byKey.get(k) ?? byKey.set(k, []).get(k)!).push(r);
     }

@@ -89,13 +89,18 @@ export interface StructureFillSummary {
 }
 
 /** The new-field write check (D53/D55): a value that fails is left out of the plan. */
-export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): string[] {
+export function gatePlan(plan: ColumnPlan, stored: StoredStructure, ipoId: string, companyName: string): string[] {
   const values: Record<string, unknown> = { ...plan.ipo_details };
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   // An empty set takes this job's own rows back; there is no value to check.
   if (plan.reservationSet?.length) values.reservation = plan.reservationSet;
   if (plan.sellerSet?.length) values.sellingShareholders = plan.sellerSet;
-  const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
+  const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: {
+    companyName,
+    // Refund and credit dates are ordered against these (D16, D60); the refund date is this write's, else the stored one.
+    closeDate: stored.ipos.closeDate ?? null,
+    refundDate: (plan.ipo_details.initiationOfRefundsDate ?? stored.details?.initiationOfRefundsDate ?? null) as string | null,
+  } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
     if (field === 'companyWebsite') delete plan.ipos.companyWebsite;
@@ -143,7 +148,7 @@ export async function runIssueStructureFillJob(
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
       const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id), dots), anchor: anchorPlan.write };
-      const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
+      const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, stored, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
       for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
       if (wrote === null) {
@@ -216,7 +221,7 @@ async function readStored(dbx: any, ipoId: string) {
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate },
     details: details ?? null,
     valuation,
     reservation,

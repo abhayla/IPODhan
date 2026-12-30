@@ -445,7 +445,27 @@ export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPr
     const state = { hidden: block.hidden, ipoLocked: block.locked, fieldHeld: held.has('listingPrice') || held.has('listingOpenPrice') };
     const filled = { price: false, high: false, low: false, close: false };
     const none = { ...state, replaced: null, filled };
-    if (!ipo || state.hidden || !(state.fieldHeld || state.ipoLocked) || !(open > 0)) return none;
+    if (!ipo || state.hidden || !(open > 0)) return none;
+    // The gain is worked from the price, so it follows the price wherever the price is written: a hold on the gain
+    // alone never leaves an old percentage beside a new price.
+    const releaseGainHold = async (): Promise<void> => {
+      if (!held.has('listingGainPercent') || gainPercent === null) return;
+      await tx
+        .update(fieldProtectionMetadata)
+        .set({ isProtected: false, autoProtected: false, editNote: `Released: the gain follows the ${source} listing price ${open.toFixed(2)}`, updatedAt: await readDatabaseNow(tx as never) })
+        .where(
+          and(
+            eq(fieldProtectionMetadata.ipoId, ipoId),
+            eq(fieldProtectionMetadata.tableName, 'listing_performance'),
+            eq(fieldProtectionMetadata.fieldName, 'listingGainPercent'),
+            eq(fieldProtectionMetadata.isProtected, true)
+          )
+        );
+    };
+    if (!(state.fieldHeld || state.ipoLocked)) {
+      await releaseGainHold();
+      return none;
+    }
 
     const found = await tx.execute(sql`
       SELECT listing_price::float8 AS price, listing_open_price::float8 AS open, listing_high_price::float8 AS high,
@@ -494,13 +514,14 @@ export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPr
           )
         );
     }
+    if (fillPrice) await releaseGainHold();
     const priceValues =
       fillPrice || replacePrice
         ? {
             listingPrice: open,
             listingOpenPrice: newText,
-            // A gain an admin holds stays when the price is only filled; a replaced price releases it (D233).
-            ...(fillPrice && held.has('listingGainPercent') ? {} : { listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2) }),
+            // A filled price with no gain to work keeps what is stored; a replaced price takes the new gain, or none.
+            ...(fillPrice && gainPercent === null ? {} : { listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2) }),
           }
         : {};
     if (stored) {

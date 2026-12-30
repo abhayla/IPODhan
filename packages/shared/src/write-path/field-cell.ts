@@ -17,6 +17,10 @@ export const fieldCellShape = z.object({
   page: z.number().int().positive().nullable().optional(),
   pageLink: z.string().url().nullable().optional(),
   errorCode: z.string().min(1).nullable().optional(),
+  // When the source was really read for this value: a kept older value keeps its own (requirement 5.2).
+  readAt: z.string().datetime({ offset: true }).nullable().optional(),
+  // The unit a money value was printed in (requirement 5.5).
+  unit: z.string().nullable().optional(),
   // ADMIN rows (D13) carry the tool's reason instead of a quote.
   reason: z.string().nullable().optional(),
   tool: z.string().nullable().optional(),
