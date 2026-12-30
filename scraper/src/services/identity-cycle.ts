@@ -1,7 +1,8 @@
 // The identity step of a data-job wake (M-ID): held claims every time, the daily work once per IST day.
 import { documentPath, getStoreDir } from './document-store.js';
 import { extractCoverText } from './pdf-cover-text.js';
-import { coverNamesCompany } from './document-download-verifier.js';
+import { coverNameJudgeable, coverNamesCompany } from './document-download-verifier.js';
+import { namesIssuerWhole } from './document-issuer-proof.js';
 import { collectReportPagesFor, type IdentityCycleDeps } from './identity-cycle-types.js';
 import { recheckHolds, syncHolds } from './identity-holds-job.js';
 import { runListingDebutKeyFill } from './listing-debut-key.js';
@@ -14,9 +15,57 @@ import fs from 'node:fs';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 
 const MAX_COVER_BYTES = 40 * 1024 * 1024;
-const CIN = /\b[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}\b/;
 
-/** Page 1 of the newest stored offer document: the name it carries and the CIN it prints. */
+/** A printed CIN; a cover may space it inside ("U12345 MH2015PLC123456"). */
+const PRINTED_CIN = /(?<![A-Z0-9])[LU](?:[ \t\u00a0]*\d){5}(?:[ \t\u00a0]*[A-Z]){2}(?:[ \t\u00a0]*\d){4}(?:[ \t\u00a0]*[A-Z]){3}(?:[ \t\u00a0]*\d){6}(?![A-Z0-9])/g;
+const CIN_LABEL = /(?:\bCIN|CORPORATE\s+IDENTI(?:TY|FICATION)\s+(?:NUMBER|NO\b))[\s.:#\u2013\u2014-]*$/;
+/** Where a cover starts to speak of somebody else. "Registrar of Companies" is not the offer's registrar. */
+const OTHER_PARTY = /LEAD\s+MANAGER|BOOK[\s-]+RUNNING|\bBRLM|REGISTRAR(?!\s+OF\b)|OUR\s+PROMOTERS?\b|PROMOTERS?\s+OF\b|PROMOTERS?\s*:|SELLING\s+SHAREHOLDER|MARKET\s+MAKER|UNDERWRITER|BANKER|AUDITOR|SUBSIDIAR|GROUP\s+COMPAN|HOLDING\s+COMPANY|SYNDICATE|MONITORING\s+AGENCY/;
+const FORMER_NAME = /FORMERLY|ERSTWHILE|ORIGINALLY|PREVIOUSLY|EARLIER|KNOWN\s+AS|NAME\s+AND\s+STYLE|UNDER\s+THE\s+NAME|CHANGED\s+(?:FROM|TO)/;
+
+/** Page numbers and footnote marks stick to the last word of a name ("LIMITED2"). */
+const coverTextOf = (text: string) => text.replace(/\b(limited|ltd)\d+/gi, '$1');
+
+/** The last company named before a number, former names aside, is this one; no company named there also passes. */
+function standsUnderOwnName(before: string, companyName: string): boolean {
+  const ends = [...before.matchAll(/\b(?:LIMITED|LTD)\b/g)].map((m) => ({ start: m.index!, end: m.index! + m[0].length }));
+  for (let i = ends.length - 1; i >= 0; i--) {
+    const { start, end } = ends[i];
+    // "a private limited company" names nobody.
+    if (/(?:PRIVATE|PUBLIC)\s+$/.test(before.slice(0, start)) && /^\s+(?:COMPANY(?!\s+SECRETARY)|LIABILITY)/.test(before.slice(end))) continue;
+    const own = before.slice(i === 0 ? 0 : ends[i - 1].end, end);
+    if (namesIssuerWhole(own, companyName)) return true;
+    if (!FORMER_NAME.test(own)) return false;
+  }
+  return true;
+}
+
+/**
+ * The issuer's own CIN as its cover prints it, or null: never merely the first CIN on the page, which may be the
+ * registrar's or a lead manager's. It must be labelled, stand before any other party, under this company's name,
+ * on a page that prints that name whole, and be the only such number.
+ */
+export function issuerCinOnCover(coverText: string, companyName: string): string | null {
+  const text = coverTextOf(coverText);
+  if (!namesIssuerWhole(text, companyName)) return null;
+  const upper = text.toUpperCase();
+  const limit = OTHER_PARTY.exec(upper)?.index ?? upper.length;
+  const own = new Set<string>();
+  for (const m of upper.matchAll(PRINTED_CIN)) {
+    const before = upper.slice(0, m.index);
+    if (m.index! < limit && CIN_LABEL.test(before) && standsUnderOwnName(before, companyName)) own.add(m[0].replace(/\s+/g, ''));
+  }
+  return own.size === 1 ? [...own][0] : null;
+}
+
+/** The company the cover names, if it is this one. A short name must be printed whole, as a name of its own. */
+export function coverNameOf(coverText: string, companyName: string): string | null {
+  const text = coverTextOf(coverText);
+  const named = coverNameJudgeable(companyName) ? coverNamesCompany(text, companyName) : namesIssuerWhole(text, companyName);
+  return named ? companyName : null;
+}
+
+/** Page 1 of the newest stored offer document: the name it carries and the CIN that is the company's own. */
 export async function readStoredCover(db: IdentityDb, ipoId: string, companyName: string): Promise<CoverReading | null> {
   const docs = sqlRows<{ type: string; sha256: string; url: string | null }>(await db.execute(sql`
     SELECT type::text AS type, sha256, url FROM documents
@@ -29,7 +78,7 @@ export async function readStoredCover(db: IdentityDb, ipoId: string, companyName
     if (size > MAX_COVER_BYTES) continue;
     const cover = await extractCoverText(fs.readFileSync(file));
     if (cover.usable === false) continue;
-    return { name: coverNamesCompany(cover.text, companyName) ? companyName : null, cin: CIN.exec(cover.text.toUpperCase())?.[0] ?? null, documentType: d.type, sourceUrl: d.url };
+    return { name: coverNameOf(cover.text, companyName), cin: issuerCinOnCover(cover.text, companyName), documentType: d.type, sourceUrl: d.url };
   }
   return null;
 }

@@ -248,6 +248,7 @@ const PROOF_TOOL = 'identity-proof-lookup';
 
 /** Requirement 3.4 covers upcoming, open and closed-within-7-days IPOs (D177); `today` is the IST day. */
 function isCurrent(row: KeyRowLite, today: string): boolean {
+  if (row.status === 'WITHDRAWN') return false;
   if (row.status === 'UPCOMING' || row.status === 'OPEN') return true;
   const weekAgo = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
   return !!row.closeDate && row.closeDate >= weekAgo;
@@ -291,9 +292,15 @@ export async function runKeyLookup(
     if (filing && !row.blocked && isCurrent(row, today)) {
       try {
         if (proof.verdict === 'BIND') {
-          filed = await fileProvenKeys(db, filing.redis, row, proof.keys, { exchange, cover, odd: proof.odd }, scrip);
-          if (filed.length) out.filed.push({ slug: row.slug, fields: filed });
-          await closeProofHold(db, row.id);
+          const written = await fileProvenKeys(db, filing.redis, row, proof.keys, { exchange, cover, odd: proof.odd }, scrip);
+          if ('takenBy' in written) {
+            // 3.2: a code on two IPOs is held for the admin, never written.
+            await holdProofClaim(db, row, `proof lookup: the proven ISIN ${proof.keys.isin ?? '-'} or BSE code ${proof.keys.scripCode ?? '-'} is already on ${written.takenBy}; nothing filed.`);
+          } else {
+            filed = written.fields;
+            if (filed.length) out.filed.push({ slug: row.slug, fields: filed });
+            await closeProofHold(db, row.id);
+          }
         } else if (proof.reason === 'NO_MAJORITY' && (!row.isin || !row.cin)) {
           await holdProofClaim(db, row, `proof lookup NO_MAJORITY: exchange reads "${exchange?.name}", offer-document cover ${cover?.name ? `reads "${cover.name}"` : 'does not name the company'}; no third reading decides.`);
         }
@@ -308,21 +315,25 @@ export async function runKeyLookup(
   return out;
 }
 
-/** Writes the blank keys a proof gives, each with its source and both readings. A stored value is never replaced. */
+/**
+ * Writes the blank keys a proof gives, each with its source and both readings. A stored value is never replaced.
+ * Writes nothing and names the other row when the proven ISIN or BSE code is already on another IPO.
+ */
 async function fileProvenKeys(
   db: IdentityDb, redis: Redis | null, row: KeyRowLite, keys: { isin: string | null; cin: string | null; scripCode: string | null },
   proofs: { exchange: ProofReading | null; cover: CoverReading | null; odd: 'exchange' | 'cover' | null }, scrip: KeyScrip | null
-): Promise<string[]> {
+): Promise<{ fields: string[] } | { takenBy: string }> {
   // app-clock-ok: read time of the two proofs for the gate's provenance, never ordered against a database time
   const readAt = new Date();
   const exchange = scrip?.exchange ?? 'BSE';
+  let takenBy: string | null = null;
   const stored = await db.transaction(async (tx) => {
-    const cur = sqlRows<{ isin: string | null; code: string | null; cin: string | null; taken: boolean }>(await tx.execute(sql`
+    const cur = sqlRows<{ isin: string | null; code: string | null; cin: string | null; takenBy: string | null }>(await tx.execute(sql`
       SELECT isin, bse_scrip_code AS code, cin,
-             EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${keys.isin} OR o.bse_scrip_code = ${keys.scripCode})) AS taken
+             (SELECT o.slug FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${keys.isin} OR o.bse_scrip_code = ${keys.scripCode}) ORDER BY o.slug LIMIT 1) AS "takenBy"
         FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
     if (!cur) return [];
-    if (cur.taken) throw new Error(`proven ISIN ${keys.isin} or BSE code ${keys.scripCode} is on another IPO; nothing written`);
+    if (cur.takenBy) { takenBy = cur.takenBy; return []; }
     const fields = [
       // Two IPOs of one company share its CIN, so the CIN has no "taken" test.
       { name: 'cin', value: keys.cin, blank: !cur.cin, source: 'DRHP', url: proofs.cover?.sourceUrl, winnerSource: proofs.cover?.documentType },
@@ -354,7 +365,7 @@ async function fileProvenKeys(
     await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
     await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
   }
-  return stored;
+  return takenBy ? { takenBy } : { fields: stored };
 }
 
 const proofHoldKey = (ipoId: string) => `proof:${ipoId}`;

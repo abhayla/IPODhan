@@ -1,5 +1,6 @@
 // OD-248 / OD-249: the proof for a doubtful claim. Two official readings (exchange page, offer-document cover)
 // must agree; when they disagree a third reading decides two against one; otherwise hold. Pure, shadow only.
+import { sameCinCompany } from '../../utils/cin';
 import { nameSimilarity } from './link-score';
 
 export interface ProofReading { name?: string | null; isin?: string | null; cin?: string | null; scripCode?: string | null }
@@ -12,8 +13,10 @@ export type KeyProof =
 const SAME_NAME = 0.97;
 const up = (v: string | null | undefined) => (v ? v.trim().toUpperCase() : null);
 const names = (claim: string, r: ProofReading) => !!r.name && nameSimilarity(claim, r.name) >= SAME_NAME;
+/** 3.1: a listing-letter or industry-code change is the same company. */
+const sameCin = (a: string, b: string) => up(a) === up(b) || sameCinCompany(a, b);
 const conflicts = (a: ProofReading, b: ProofReading) =>
-  (!!a.isin && !!b.isin && up(a.isin) !== up(b.isin)) || (!!a.cin && !!b.cin && up(a.cin) !== up(b.cin));
+  (!!a.isin && !!b.isin && up(a.isin) !== up(b.isin)) || (!!a.cin && !!b.cin && !sameCin(a.cin, b.cin));
 
 export function proveKeys(claimName: string, exchange: ProofReading | null, cover: ProofReading | null, third: ProofReading | null): KeyProof {
   if (!exchange?.name) return { verdict: 'HOLD', reason: 'EXCHANGE_MISSING' };

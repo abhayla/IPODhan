@@ -120,6 +120,29 @@ describe('requirement 3.4: a proven claim is filed by itself', () => {
     expect(await stored(id)).toEqual({ isin: null, code: null, cin: null });
   });
 
+  it('files nothing for a withdrawn IPO that closed within 7 days', async () => {
+    const id = await add('midp-wdrn', 'Midp Wdrnco Widgets Limited', { status: 'WITHDRAWN', open: -3 });
+    await run(readers({ master: master(scrip('938009', 'Midp Wdrnco Widgets Ltd', 'INE938G01019')) }));
+    expect(await stored(id)).toEqual({ isin: null, code: null, cin: null });
+  });
+
+  it('3.2: a proven ISIN already on another IPO is held and announced once, nothing written', async () => {
+    await add('midp-owner', 'Midp Ownerco Widgets Limited', { status: 'LISTED', open: -300, isin: 'INE938K01019' });
+    const id = await add('midp-taken', 'Midp Takenco Widgets Limited');
+    const both = readers({ master: master(scrip('938010', 'Midp Takenco Widgets Ltd', 'INE938K01019')) });
+    const result = await run(both);
+    expect(result.failed).toEqual([]);
+    expect(await stored(id)).toEqual({ isin: null, code: null, cin: null });
+    expect(await holds(id)).toEqual([{ state: 'OPEN', reason: expect.stringContaining('already on midp-owner') }]);
+    const notices: string[] = [];
+    const note = async (title: string) => { if (title.includes('midp-taken')) notices.push(title); return true; };
+    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(), note);
+    await run(both);
+    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(), note);
+    expect(notices).toEqual(['Held claim needs a decision: midp-taken']);
+    expect((await holds(id)).map((h) => h.state)).toEqual(['OPEN']);
+  });
+
   it('no majority: held, announced the same day for an open IPO and after 3 days for a listed one, closed by a later proof', async () => {
     const open = await add('midp-hopen', 'Midp Hopen Widgets Limited', { isin: 'INE938H01019' });
     const listed = await add('midp-hlisted', 'Midp Hlisted Widgets Limited', { status: 'LISTED', open: -5, isin: 'INE938L01019' });
