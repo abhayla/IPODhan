@@ -105,6 +105,7 @@ test('the database reading prints one RUN line per discovery and job run, oldest
       async connect() {} async end() {}
       async query(sql) {
         if (sql.includes('current_database')) return { rows: [{ db: 'ipodhan_staging' }] };
+        if (sql.includes('KEY_PROOF') && sql.includes('DISTINCT ON')) return { rows: [{ slug: 'a-ltd', status: 'OPEN', payload: { proof: { verdict: 'HOLD', reason: 'COVER_MISSING' }, errors: [] } }] };
         if (sql.includes("step LIKE 'job:%'")) return { rows: [
           { at: '2026-12-29 14:00:05', step: 'job:data', status: 'ok', duration_ms: 900, reason: '' },
           { at: '2026-12-29 08:00:04', step: 'primarySourceDiscovery', status: 'failed', duration_ms: 12, reason: 'BSE did not answer' },
@@ -121,6 +122,9 @@ test('the database reading prints one RUN line per discovery and job run, oldest
       'RUN 2026-12-29 08:00:04 primarySourceDiscovery failed 12 BSE did not answer',
       'RUN 2026-12-29 14:00:05 job:data ok 900 ',
     ]);
+    // W3-02 (requirement 3.4): each recorded answer of the proof lookup is printed with its IPO.
+    assert.match(out, /^KEY_PROOF_CURRENT lines=1 ipos=1$/m);
+    assert.match(out, /^KEY_PROOF \{"slug":"a-ltd","status":"OPEN","proof":\{"verdict":"HOLD","reason":"COVER_MISSING"\},"errors":\[\]\}$/m);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
