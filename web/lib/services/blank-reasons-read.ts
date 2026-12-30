@@ -29,11 +29,11 @@ import staged from '../../../scraper/src/config/stated-absence-reasons.json';
 import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/extractor-version-floors';
 
 /**
- * The oldest reading whose stated absence still counts for an IPO that is not read again (D177): the
- * version the blank-reason rule was written against (OD-312). Raise it if a later reader is found to have
- * stated an absence wrongly.
+ * The oldest reading whose stated absence still counts for an IPO that is not read again (D177). Readers
+ * before 26a could say "no listed peers" of a filing that introduces them (d6dfd0f5). Raise it if a later
+ * reader is found to have stated an absence wrongly.
  */
-const ABSENCE_PROVEN_SINCE = 'extract_filing.py@2026-12-24';
+const ABSENCE_PROVEN_SINCE = 'extract_filing.py@2026-12-27a';
 
 const FAILED_READS: ReadonlySet<string> = new Set(['FAILED', 'MANUAL_REVIEW']);
 

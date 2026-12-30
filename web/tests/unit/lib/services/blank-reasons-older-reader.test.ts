@@ -51,8 +51,9 @@ describe('blankEvidence: an absence proven by an earlier reader', () => {
     expect(evidence({ notReadAgain: false }).statedAbsent.size).toBe(0);
   });
 
-  it('does not stay for a reader older than the blank-reason rule, or with no recorded reading', () => {
-    expect(evidence({ reads: [read('extract_filing.py@2026-12-23')] }).statedAbsent.size).toBe(0);
+  it('does not stay for a reader known to state absences wrongly, or with no recorded reading', () => {
+    expect(evidence({ reads: [read('extract_filing.py@2026-12-24v')] }).statedAbsent.size).toBe(0);
+    expect(evidence({ reads: [read('extract_filing.py@2026-12-26b')] }).statedAbsent.size).toBe(0);
     expect(evidence({ reads: [read(null)] }).statedAbsent.size).toBe(0);
     expect(evidence({ reads: [] }).statedAbsent.size).toBe(0);
   });
