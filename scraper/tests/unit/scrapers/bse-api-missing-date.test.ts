@@ -7,6 +7,7 @@ import {
   type BSEDetailRow,
 } from '../../../src/scrapers/bse-api-scraper.js';
 import { buildDescriptionScrapedIPO } from '../../../src/services/description-backfill.js';
+import { validateBSEIPOData, validateIPOData } from '../../../src/utils/validators.js';
 import { istDateIso } from '../../../src/scheduler/due-step-cycle.js';
 
 const LIST: BSEListRow = {
@@ -35,7 +36,7 @@ describe('a missing or unreadable BSE date is saved as missing (E-bse-missing-da
       expect(ipo.openDate).toBeUndefined();
       expect(ipo.closeDate).toBeUndefined();
       expect(Object.values(ipo)).not.toContain(istDateIso(new Date()));
-      expect(ipo.status).toBe('UPCOMING');
+      expect(ipo).not.toHaveProperty('status');
       expect(ipo.sourceKeys?.[0]?.recordOpenDate).toBeNull();
     },
   );
@@ -44,6 +45,20 @@ describe('a missing or unreadable BSE date is saved as missing (E-bse-missing-da
     const ipo = mapBSEToScrapedIPO({ ...LIST, End_Dt: '' }, DETAIL);
     expect(ipo.openDate).toBe('2026-06-11');
     expect(ipo.closeDate).toBeUndefined();
+    expect(ipo).not.toHaveProperty('status');
+  });
+
+  it('a stated withdrawal or postponement is still sent without dates', () => {
+    const undated = { ...LIST, Start_Dt: '', End_Dt: '' };
+    expect(mapBSEToScrapedIPO(undated, { ...DETAIL, Notes: 'The issue has been withdrawn.' }).status).toBe('WITHDRAWN');
+    expect(mapBSEToScrapedIPO(undated, { ...DETAIL, Notes: 'The issue has been postponed.' }).status).toBe('POSTPONED');
+  });
+
+  it('only the BSE check accepts a record without a status, and keeps the other checks', () => {
+    const ipo = mapBSEToScrapedIPO({ ...LIST, Start_Dt: '', End_Dt: '' }, DETAIL);
+    expect(validateBSEIPOData(ipo).success).toBe(true);
+    expect(validateIPOData(ipo).success).toBe(false); // NSE, Chittorgarh and the rest
+    expect(validateBSEIPOData({ ...ipo, openDate: '2026-06-15', closeDate: '2026-06-11' }).success).toBe(false);
   });
 
   it('valid dates are unchanged', () => {

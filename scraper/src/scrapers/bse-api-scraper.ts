@@ -327,8 +327,13 @@ function buildScrapedIPO(
   const registrar = parseBSERegistrar(detail.Registrar);
   const leads = parseLeadManagers(detail.Book_Running_Lead_Manager, detail.Co_Book_Running_Lead_Manager);
   const today = istDateIso(new Date());
+  const notes = [detail.Notes, detail.Remarks, detail.Public_Notices];
+  const companyNames = [companyName, detail.ScripName];
+  const derived = deriveBSEStatus(openDate, closeDate, today, { statusCode: listStatusCode ?? null, notes, companyNames });
+  // Without both dates the record says nothing about status unless BSE states a pull: send none.
+  const status = (openDate && closeDate) || classifyRecordNotes(notes, companyNames) ? derived : undefined;
 
-  return {
+  const ipo = {
     companyName,
     // Item 14 (#728): the sentinel 0 stops HERE. `computeBSEIssueSize` returns
     // 0 when its inputs are missing or unparseable, which is "BSE did not say",
@@ -344,11 +349,7 @@ function buildScrapedIPO(
     openDate: openDate ?? undefined,
     closeDate: closeDate ?? undefined,
     listingExchange: 'BSE',
-    status: deriveBSEStatus(openDate, closeDate, today, {
-      statusCode: listStatusCode ?? null,
-      notes: [detail.Notes, detail.Remarks, detail.Public_Notices],
-      companyNames: [companyName, detail.ScripName],
-    }),
+    ...(status ? { status } : {}),
     // BSE's JSON API exposes no segment field (the old HTML scraper read a
     // `platform` column that no longer exists). The IR_flag=IPO board carries
     // both SME and mainboard IPOs, so asserting a segment here mislabels them
@@ -363,6 +364,8 @@ function buildScrapedIPO(
     symbol: detail.Symbol?.trim() || null,
     sourceKeys: bseSourceKeys(detail, shares, band, openDate, closeDate, today, listStatusCode, companyName),
   };
+  // Only BSE's validator accepts the missing status (validateBSEIPOData).
+  return ipo as ScrapedIPO;
 }
 
 /**
