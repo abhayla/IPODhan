@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { walkStore, summarise, keptBecause, classifyFiles } from '../audit-document-store-size.mjs';
+import { walkStore, summarise, keptBecause, classifyFiles, dryRunRemoval } from '../audit-document-store-size.mjs';
 
 test('totals by folder, type and age; nothing on disk changes', () => {
   const dir = mkdtempSync(join(tmpdir(), 'store-'));
@@ -42,4 +42,16 @@ test('copies, rowless files and saved-again files are told apart', () => {
   assert.equal(c.noRow.files, 1);
   assert.equal(c.recentOlderDocument.files, 2);
   assert.equal(c.recentNoRow.files, 1);
+});
+
+test('D292 dry run: lists what the given decision removes; a hidden or unknown folder is kept', () => {
+  const folders = ['old', 'new', 'hidden', 'orphan'].map((name) => ({ name, files: 1, bytes: 10 }));
+  const row = (purge_eligible, close_date) => ({ purge_eligible, close_date, status: 'LISTED' });
+  const byId = new Map([['old', row(true, '2026-01-01')], ['new', row(true, '2026-12-30')], ['hidden', row(false, '2026-01-01')]]);
+  const verdict = ({ closeDate }) => (closeDate < '2026-06-01' ? 'remove' : 'within_month');
+  const plan = dryRunRemoval(folders, byId, verdict, '2026-12-31');
+  assert.deepEqual(plan.remove.map((f) => f.name), ['old']);
+  assert.deepEqual(plan.kept.map((f) => [f.name, f.why]), [['new', 'within_month'], ['hidden', 'not an IPO or hidden'], ['orphan', 'no IPO row']]);
+  const workflow = readFileSync(new URL('../../.github/workflows/document-gaps-reading.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /sparse-checkout: \|\s+scripts\s+scraper\/src\/services\s/);
 });

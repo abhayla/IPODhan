@@ -69,7 +69,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            scraper/src/services
       - name: Read the document store size
         shell: bash
         env:

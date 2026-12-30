@@ -9,14 +9,15 @@
  *     and are then `rename`d, which is atomic within a filesystem. The previous
  *     code had no store at all; a naive `writeFile` would let the extractor
  *     (WP C) open a truncated PDF on a crash.
- *  2. The disk cannot fill. `PROSPECTUS_STORE_MAX_GB` (default 10) and the
+ *  2. The disk cannot fill. `PROSPECTUS_STORE_MAX_GB` (default 5) and the
  *     disk's own free space (5 GB must remain) are checked BEFORE a write; the
  *     write is REFUSED. The discovery runner tells the owner of a refusal and of
  *     a store at 80% or more. IPODhan has been here: the 2026-06-13 VPS incident took prod's DB,
  *     SSH and runner down because a deploy-backup filled the disk.
  *  3. Files are transient, rows are permanent. `purgeIpoDocuments` deletes the
  *     IPO's DIRECTORY once `close_date + PROSPECTUS_RETENTION_DAYS` has passed
- *     (or on withdrawal) and never touches the database — the `documents` and
+ *     (or on withdrawal). D292: more than one calendar month after close it goes
+ *     whatever held it (`closed-ipo-removal.ts`). The purge never touches the database — the `documents` and
  *     `document_fetch_state` rows, and everything extracted from the PDF,
  *     survive. We keep what we learned, not the 23 MB we learned it from.
  *
@@ -28,7 +29,9 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import logger from '../utils/logger.js';
+import { closedRemovalVerdict } from './closed-ipo-removal.js';
 
 export const DEFAULT_RETENTION_DAYS = 7;
 
@@ -44,7 +47,7 @@ export const DEFAULT_RETENTION_DAYS = 7;
  * so 30 days is the point where disk safety outranks the unread copy.
  */
 export const DEFAULT_MAX_RETENTION_DAYS = 30;
-export const DEFAULT_MAX_STORE_GB = 10;
+export const DEFAULT_MAX_STORE_GB = 5;
 const BYTES_PER_GB = 1024 * 1024 * 1024;
 /** A write is refused if it would leave the disk with less than this: the database shares it. */
 export const MIN_FREE_DISK_BYTES = 5 * BYTES_PER_GB;
@@ -321,7 +324,7 @@ export function everyDocumentPastItsOwnWindow(
 export const PURGE_TEXTLESS_REASON = 'extracted_but_no_stored_text' as const;
 
 export type PurgeDecision =
-  | { purge: true; reason: 'withdrawn' | 'read_and_expired' | 'hard_cap' }
+  | { purge: true; reason: 'withdrawn' | 'read_and_expired' | 'hard_cap' | 'closed_over_one_month' }
   | {
       purge: false;
       reason:
@@ -431,6 +434,8 @@ export function decidePurge(params: {
 export interface IpoPurgeInputs {
   closeDate: Date | string | null;
   withdrawn: boolean;
+  /** `ipos.status`, read by the D292 rule. */
+  status?: string | null;
   /** `document_fetch_state` rows not EXTRACTED / NOT_APPLICABLE. */
   unreadCount: number;
   /** COMPLETED documents with no stored page text (item 18 slice 2 veto). */
@@ -450,7 +455,10 @@ export interface IpoPurgeInputs {
 
 export type IpoPurgeDecision =
   | PurgeDecision
-  | { purge: false; reason: 'held_own_window' | 'not_a_purge_candidate' };
+  | {
+      purge: false;
+      reason: 'held_own_window' | 'not_a_purge_candidate' | 'keep_postponed' | 'keep_no_close_date' | 'keep_future_close';
+    };
 
 /**
  * The whole purge decision for one IPO: `decidePurge` AND the item 18 s2b "every document past
@@ -464,6 +472,16 @@ export function decideIpoPurge(
   if (inputs.eligible === false) return { purge: false, reason: 'not_a_purge_candidate' };
   const retentionDays = opts.retentionDays ?? DEFAULT_RETENTION_DAYS;
   const now = opts.now ?? new Date();
+  // D292: decided on the stored close date alone, above every hold (no text, unread, re-read, 7-day clock).
+  const closed = closedRemovalVerdict({
+    closeDate: inputs.closeDate,
+    status: inputs.withdrawn ? 'WITHDRAWN' : inputs.status,
+    todayIst: istDayIso(now),
+  });
+  if (closed === 'remove') return { purge: true, reason: 'closed_over_one_month' };
+  if (closed === 'keep_postponed' || closed === 'keep_no_close_date' || closed === 'keep_future_close') {
+    return { purge: false, reason: closed };
+  }
   const decision = decidePurge({
     closeDate: inputs.closeDate,
     withdrawn: inputs.withdrawn,
@@ -612,6 +630,10 @@ export async function purgeIpoDocuments(
   }
 
   const dir = path.join(storeDir, ipoId);
+  if (path.dirname(path.resolve(dir)) !== path.resolve(storeDir)) {
+    logger.error({ ipoId, dir }, 'Refusing to purge: not a folder of the document store');
+    return { ipoId, purged: false, filesDeleted: 0, bytesFreed: 0, error: 'outside the store' };
+  }
   let filesDeleted = 0;
   let bytesFreed = 0;
   try {

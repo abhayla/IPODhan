@@ -10,6 +10,7 @@ import { markCatchUpCadenceRan, readCatchUpCadenceLastRun } from '../scheduler/c
 import { isClosedIpoJobDue } from '../scheduler/closed-ipo-job.js';
 import { DocumentDiscoveryRunner, defaultFetcher } from './document-discovery-runner.js';
 import { getStoreDir, hasStoredFile } from './document-store.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { LIVE_WINDOW_DAYS_AFTER_LISTING } from './document-state-machine.js';
 import { FILING_EXTRACTION_LOCK_KEY, registerHeldLock, unregisterHeldLock, releaseHeldLocks } from './document-cycle.js';
 import {
@@ -70,6 +71,7 @@ export function linkedFinalDocStallDeps(now: Date) {
     countQueued: async () =>
       selectLinkedFinalDocs(await loadLinkedFinalDocRows(), {
         version: EXTRACTOR_VERSION,
+        todayIst: istDayIso(now),
         hasFile: (row) => hasStoredFile(row.ipoId, row.type, storeDir, row.sha256),
       }).length,
   };

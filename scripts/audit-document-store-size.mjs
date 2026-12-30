@@ -135,6 +135,22 @@ export function keptBecause(row, decide, opts) {
   return decision.purge ? `purge due (${decision.reason})` : decision.reason;
 }
 
+/** D292 dry run: what the purge will remove, by its own decision (`closed-ipo-removal.ts` of this checkout). */
+export function dryRunRemoval(perFolder, byId, verdict, todayIst) {
+  const remove = [];
+  const kept = [];
+  for (const f of perFolder) {
+    const row = byId.get(f.name);
+    if (!row || row.purge_eligible !== true) {
+      kept.push({ ...f, row, why: row ? 'not an IPO or hidden' : 'no IPO row' });
+      continue;
+    }
+    const why = verdict({ closeDate: row.close_date, status: row.status, todayIst });
+    (why === 'remove' ? remove : kept).push({ ...f, row, why });
+  }
+  return { remove, kept };
+}
+
 const SQL = `
   SELECT i.id, i.company_name, i.status::text AS status, i.close_date::text AS close_date,
          (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS purge_eligible,
@@ -226,6 +242,16 @@ async function main() {
   console.log('(a pending re-read is not evaluated here: such an IPO can read "purge due")');
   for (const [why, v] of [...reasons].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`reason ${why}: ${v.folders} IPOs ${mb(v.bytes)}`);
   for (const line of lines) console.log(line);
+
+  const tsx = await import(pathToFileURL(createRequire(join(release, 'scraper/package.json')).resolve('tsx/esm/api')).href);
+  const rule = await tsx.tsImport(new URL('../scraper/src/services/closed-ipo-removal.ts', import.meta.url).href, import.meta.url);
+  const todayIst = istDay(now);
+  const plan = dryRunRemoval(s.perFolder, byId, rule.closedRemovalVerdict, todayIst);
+  const sum = (list, key) => list.reduce((n, f) => n + f[key], 0);
+  console.log(`DRY RUN D292 (nothing deleted), IST day ${todayIst}, removes closed before ${rule.oneMonthBefore(todayIst)}`);
+  for (const f of plan.remove) console.log(`would_remove ${mb(f.bytes)} files=${f.files} close=${f.row.close_date} status=${f.row.status} ${f.row.company_name}`);
+  for (const f of plan.kept) if (f.why !== 'within_month') console.log(`kept ${f.why}: ${mb(f.bytes)} files=${f.files} close=${f.row?.close_date ?? '-'} ${f.row?.company_name ?? f.name}`);
+  console.log(`would_remove_total ipos=${plan.remove.length} files=${sum(plan.remove, 'files')} ${mb(sum(plan.remove, 'bytes'))}; store before ${mb(s.bytes)} after ${mb(s.bytes - sum(plan.remove, 'bytes'))}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

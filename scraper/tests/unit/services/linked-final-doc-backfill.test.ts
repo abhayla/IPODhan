@@ -35,7 +35,7 @@ const row = (over: Partial<LinkedDocRow> = {}): LinkedDocRow => ({
 });
 
 const select = (rows: LinkedDocRow[], stored: string[] = []) =>
-  selectLinkedFinalDocs(rows, { version: VERSION, hasFile: (r) => stored.includes(r.documentId) });
+  selectLinkedFinalDocs(rows, { version: VERSION, todayIst: '2026-01-20', hasFile: (r) => stored.includes(r.documentId) });
 
 describe('selectLinkedFinalDocs', () => {
   it('takes a linked final document that was never downloaded', () => {
@@ -45,6 +45,11 @@ describe('selectLinkedFinalDocs', () => {
   it('takes a downloaded-then-lost file, and leaves one still on disk to the document cycle', () => {
     expect(select([row({ sha256: 'a'.repeat(64) })])).toHaveLength(1);
     expect(select([row({ sha256: 'a'.repeat(64) })], ['doc-1'])).toHaveLength(0);
+  });
+
+  it('takes none for an IPO closed over one month ago, whose files are removed (D292)', () => {
+    expect(select([row({ closeDate: '2025-12-19' })])).toHaveLength(0);
+    expect(select([row({ closeDate: '2025-12-20' })])).toHaveLength(1);
   });
 
   it('never takes a third-party link', () => {
@@ -139,6 +144,7 @@ const deps = (rows: LinkedDocRow[], over: Partial<LinkedFinalDocDeps> = {}): Lin
   now: () => 0,
   deadlineMs: 1000,
   cap: 10,
+  todayIst: '2026-01-20',
   ...over,
 });
 

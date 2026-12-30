@@ -63,8 +63,8 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
 
   it('a closed IPO at the 30-day hard cap is still read before them', () => {
     // Last read 23 Nov: the hard cap takes it at 00:00 UTC on 24 Dec.
-    const dying = ipo('closed-dying', 'CLOSED', '2026-11-18', '2026-11-20', '2026-11-23T01:00:00Z');
-    const expired = ipo('closed-expired', 'LISTED', '2026-11-01', '2026-11-03', '2026-11-10T01:00:00Z');
+    const dying = ipo('closed-dying', 'CLOSED', '2026-11-22', '2026-11-24', '2026-11-23T01:00:00Z');
+    const expired = ipo('closed-expired', 'LISTED', '2026-11-21', '2026-11-23', '2026-11-10T01:00:00Z');
     expect(order([...queue, dying, expired]).slice(0, 3)).toEqual(['closed-expired', 'closed-dying', 'oswal-cables']);
   });
 
@@ -82,8 +82,8 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
   it('E-final-doc-years-missing: an IPO listed in the last 30 days counts as just closed, an older one not', () => {
     const airpro = { ...ipo('airpro', 'LISTED', '2026-11-27', '2026-12-01', '2026-12-18T01:00:00Z'), listingDate: '2026-12-04' };
     const foodlink = ipo('foodlink-no-listing-date', 'LISTED', '2026-11-26', '2026-11-30', '2026-12-18T01:00:00Z');
-    const day30 = { ...ipo('day-30', 'LISTED', '2026-11-16', '2026-11-18', '2026-12-18T01:00:00Z'), listingDate: '2026-11-23' };
-    const day31 = { ...ipo('day-31', 'LISTED', '2026-11-16', '2026-11-18', '2026-12-18T01:00:00Z'), listingDate: '2026-11-22' };
+    const day30 = { ...ipo('day-30', 'LISTED', '2026-11-22', '2026-11-24', '2026-12-18T01:00:00Z'), listingDate: '2026-11-23' };
+    const day31 = { ...ipo('day-31', 'LISTED', '2026-11-22', '2026-11-24', '2026-12-18T01:00:00Z'), listingDate: '2026-11-22' };
     expect(select([airpro, foodlink, day30, day31]).map((c) => [c.id, c.justClosed])).toEqual([
       ['airpro', true], ['foodlink-no-listing-date', true], ['day-30', true], ['day-31', false],
     ]);
@@ -91,7 +91,7 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
 
   it('a recently listed IPO final document is offered before an older closed IPO that purges sooner', () => {
     const airpro = { ...ipo('airpro', 'LISTED', '2026-11-27', '2026-12-01', '2026-12-20T01:00:00Z'), listingDate: '2026-12-04' };
-    const older = ipo('older', 'LISTED', '2026-10-20', '2026-10-22', '2026-12-01T01:00:00Z');
+    const older = { ...ipo('older', 'LISTED', '2026-11-22', '2026-11-24', '2026-12-01T01:00:00Z'), listingDate: '2026-11-01' };
     const picked = select([older, airpro]);
     const byId = new Map(picked.map((c) => [c.id, c]));
     expect(rereadVisits(orderForRereads(picked, byId), byId).map((v) => `${v.ipo.id}:${v.finalsOnly}`)[0]).toBe('airpro:true');
@@ -100,7 +100,7 @@ describe('E-doc-reread-order: upcoming and open IPOs are re-read first', () => {
   it('a recently listed IPO takes a capped out-of-window pick ahead of older IPOs that purge sooner', () => {
     const airpro = { ...ipo('airpro', 'LISTED', '2026-11-27', '2026-12-01', '2026-12-20T01:00:00Z'), listingDate: '2026-12-04' };
     const older = ['a', 'b', 'c', 'd'].map((n) =>
-      ipo(`older-${n}`, 'LISTED', '2026-10-20', '2026-10-22', '2026-11-30T01:00:00Z'));
+      ({ ...ipo(`older-${n}`, 'LISTED', '2026-11-22', '2026-11-24', '2026-11-30T01:00:00Z'), listingDate: '2026-11-01' }));
     const plan = planRereadPasses([], select([...older, airpro]));
     expect(plan.outOfWindow.map((c) => c.id)[0]).toBe('airpro');
   });

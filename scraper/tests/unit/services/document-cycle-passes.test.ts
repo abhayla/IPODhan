@@ -1908,7 +1908,7 @@ describe('PR #1472 r1 — item 45 re-read order inside runDocumentCycle', () => 
     documentId: `doc-${id}`, type: 'RHP', sha256: `${id}`.padEnd(64, '0'), recordedVersion: null,
   });
   const purgeRow = (id: string, latestExtractedAt: string) => ({
-    id, close_date: null, status: 'OPEN', unread_count: 0, textless_count: 0,
+    id, close_date: daysAgo(10), status: 'OPEN', unread_count: 0, textless_count: 0,
     latest_extracted_at: latestExtractedAt, document_count: 1, unextracted_count: 0, purge_eligible: true,
   });
   function wire(cycleIds: string[], rereadIds: string[], purge: Record<string, string>) {

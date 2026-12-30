@@ -7,6 +7,8 @@
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { istMinuteOfDay } from './admin-alerts.js';
 import { documentExtractionBlocked } from './filing-auto-persist.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { closedRemovalVerdict } from './closed-ipo-removal.js';
 import type { FetchAttempt } from '@ipodhan/shared/repositories/document-fetch-state-repository';
 
 export const LINKED_DOC_IPOS_PER_NIGHT = 10;
@@ -86,11 +88,14 @@ const at = (v: LinkedDocRow['closeDate']): number => (!v ? 0 : v instanceof Date
 
 export function selectLinkedFinalDocs(
   rows: LinkedDocRow[],
-  options: { version: string; hasFile: (row: LinkedDocRow) => boolean }
+  options: { version: string; hasFile: (row: LinkedDocRow) => boolean; todayIst?: string }
 ): LinkedDocIpo[] {
+  const todayIst = options.todayIst ?? istDayIso();
   const byIpo = new Map<string, LinkedDocIpo>();
   for (const row of rows) {
     if (thirdParty.test(row.url) || settled(row.extractionError, options.version)) continue;
+    // D292: an IPO closed over one month ago keeps no files, so none is fetched for it.
+    if (closedRemovalVerdict({ closeDate: row.closeDate, status: 'LISTED', todayIst }) === 'remove') continue;
     // A file still on disk is the extraction-only pass's work (OD-98).
     if (row.sha256 && options.hasFile(row)) continue;
     const gate = documentExtractionBlocked(
@@ -153,6 +158,8 @@ export interface LinkedFinalDocDeps {
   loadRows: () => Promise<LinkedDocRow[]>;
   version: string;
   hasFile: (row: LinkedDocRow) => boolean;
+  /** The IST day the one-month rule (D292) is judged on; today when absent. */
+  todayIst?: string;
   /** Null when another process holds the extraction lock. */
   acquireLock: () => Promise<(() => Promise<void>) | null>;
   fetch: (ipo: LinkedDocIpo, doc: LinkedDocRow) => Promise<{ stored: boolean; attempts: Array<Pick<FetchAttempt, 'outcome' | 'http'>> }>;
@@ -173,7 +180,11 @@ export interface LinkedFinalDocSummary {
 }
 
 export async function runLinkedFinalDocBackfill(deps: LinkedFinalDocDeps): Promise<LinkedFinalDocSummary> {
-  const queue = selectLinkedFinalDocs(await deps.loadRows(), deps);
+  const queue = selectLinkedFinalDocs(await deps.loadRows(), {
+    version: deps.version,
+    hasFile: deps.hasFile,
+    todayIst: deps.todayIst,
+  });
   const summary: LinkedFinalDocSummary = { queued: queue.length, attempted: 0, outcomes: {} };
   const count = (doc: LinkedDocRow, outcome: LinkedOutcome, detail?: string) => {
     summary.outcomes[outcome] = (summary.outcomes[outcome] ?? 0) + 1;

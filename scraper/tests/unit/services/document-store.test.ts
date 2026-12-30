@@ -159,7 +159,7 @@ describe('store configuration', () => {
   it('falls back to safe defaults for absent or nonsense values', () => {
     expect(getRetentionDays({} as NodeJS.ProcessEnv)).toBe(DEFAULT_RETENTION_DAYS);
     expect(getRetentionDays({ PROSPECTUS_RETENTION_DAYS: 'soon' } as NodeJS.ProcessEnv)).toBe(DEFAULT_RETENTION_DAYS);
-    expect(getMaxStoreBytes({ PROSPECTUS_STORE_MAX_GB: '0' } as NodeJS.ProcessEnv)).toBe(10 * 1024 ** 3);
+    expect(getMaxStoreBytes({ PROSPECTUS_STORE_MAX_GB: '0' } as NodeJS.ProcessEnv)).toBe(5 * 1024 ** 3);
     expect(getStoreDir({ DEPLOY_SLOT: 'blue' } as NodeJS.ProcessEnv)).toContain(path.join('prospectus', 'blue'));
   });
 
@@ -176,14 +176,14 @@ describe('limit, disk guard and the 80% mark (E-document-store-full)', () => {
   const save = (extra: Partial<Parameters<typeof storeDocument>[0]> & { pdf?: Buffer } = {}) =>
     storeDocument({ ipoId: IPO_ID, docType: 'RHP', pdf: pdf(5000), storeDir, minFreeDiskBytes: 0, ...extra });
 
-  it('the default limit is 10 GB: a store holding 5 GB still takes a document', async () => {
-    expect(DEFAULT_MAX_STORE_GB).toBe(10);
+  it('the default limit stays 5 GB (D292)', async () => {
+    expect(DEFAULT_MAX_STORE_GB).toBe(5);
     await fsp.mkdir(path.join(storeDir, 'held'));
     const held = path.join(storeDir, 'held', 'RHP-00000000.pdf');
     await fsp.writeFile(held, '');
     await fsp.truncate(held, 5 * GB); // sparse: no disk is used
-    expect((await save({ maxStoreBytes: 5 * GB })).stored).toBe(false);
-    expect((await save()).stored).toBe(true);
+    expect((await save()).stored).toBe(false);
+    expect((await save({ maxStoreBytes: 6 * GB })).stored).toBe(true);
   });
 
   it('marks a stored file as nearly full from 80%, not below', async () => {

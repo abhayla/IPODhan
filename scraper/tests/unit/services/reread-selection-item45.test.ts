@@ -62,11 +62,11 @@ describe('item 45: selectRereadCandidates', () => {
     });
     expect(candidates.map((c) => c.id)).toEqual(['live', 'nse']);
     expect(skippedNoFile).toBe(0);
-    // NSE closed 2026-09-21, last read 2026-09-29T04:57: a pending re-read holds it to the 30-day
-    // hard cap (OD-279), counted in whole days by decidePurge.
-    expect(candidates[1].purgeDueAt?.toISOString()).toBe('2026-10-30T00:00:00.000Z');
-    // 'live' has not closed, but OD-32's clock is the last extraction (2026-10-02), not close.
-    expect(candidates[0].purgeDueAt?.toISOString()).toBe('2026-11-02T00:00:00.000Z');
+    // NSE closed 2026-09-21: more than one month after close it goes, re-read pending or not (D292),
+    // before the 30-day hard cap (OD-279) would take it on 30 Oct.
+    expect(candidates[1].purgeDueAt?.toISOString()).toBe('2026-10-22T00:00:00.000Z');
+    // 'live' has no close date: never deleted (D292), so it has no purge date.
+    expect(candidates[0].purgeDueAt).toBeNull();
   });
 
   it('a document already at the new version is not selected', () => {
@@ -115,36 +115,36 @@ describe('PR #1472 r1 (MAJOR-2): purgeDueAt is the REAL purge decision projected
     selectRereadCandidates([row], new Map([[row.id, [doc(row.id, 'RHP', null)]]]), { now: NOW, storeDir: '/s', fileState: allPresent })
       .candidates[0];
 
-  it('an IPO holding a never-extracted document is not ranked as purging (s2b holds it forever)', () => {
-    const held = ipo('held', '2026-08-01', '2026-08-10T00:00:00Z', { documentCount: 2, unextractedCount: 1 });
+  it('a never-extracted document holds an IPO only until one month after close (s2b, D292)', () => {
+    const held = ipo('held', '2026-09-10', '2026-08-10T00:00:00Z', { documentCount: 2, unextractedCount: 1 });
     expect(decideIpoPurge(held.purgeInputs, { now: NOW }).purge).toBe(false);
-    expect(pick(held).purgeDueAt).toBeNull();
+    expect(pick(held).purgeDueAt?.toISOString()).toBe('2026-10-11T00:00:00.000Z');
   });
 
-  it('an UNCLOSED IPO past its 7-day window is held to the hard cap while its re-read is pending (OD-279)', () => {
-    const open = ipo('unclosed', null, '2026-09-20T00:00:00Z');
+  it('a closed IPO past its 7-day window is held to the hard cap while its re-read is pending (OD-279)', () => {
+    const open = ipo('unclosed', '2026-09-20', '2026-09-20T00:00:00Z');
     expect(decideIpoPurge(open.purgeInputs, { now: NOW }).purge).toBe(true);
     expect(pick(open).purgeDueAt?.toISOString()).toBe('2026-10-21T00:00:00.000Z');
   });
 
   it('a textless document, an unread state row inside the hard cap and a non-candidate IPO all follow the purge', () => {
-    expect(pick(ipo('textless', '2026-08-01', '2026-08-10T00:00:00Z', { textlessCount: 1 })).purgeDueAt).toBeNull();
+    expect(pick(ipo('textless', '2026-09-10', '2026-08-10T00:00:00Z', { textlessCount: 1 })).purgeDueAt?.toISOString()).toBe('2026-10-11T00:00:00.000Z');
     expect(pick(ipo('hidden', '2026-08-01', '2026-08-10T00:00:00Z', { eligible: false })).purgeDueAt).toBeNull();
     // Unread: kept past the soft window, purged at the 30-day hard cap from its last extraction.
-    expect(pick(ipo('unread', '2026-09-01', '2026-09-20T00:00:00Z', { unreadCount: 1 })).purgeDueAt?.toISOString())
+    expect(pick(ipo('unread', '2026-09-25', '2026-09-20T00:00:00Z', { unreadCount: 1 })).purgeDueAt?.toISOString())
       .toBe('2026-10-21T00:00:00.000Z');
   });
 
-  it('orders by the real date: unclosed-but-expired first, never-extracted hold after every purging IPO', () => {
+  it('orders by the real date, a month-after-close removal included', () => {
     const rows = [
-      ipo('held', '2026-08-01', '2026-08-10T00:00:00Z', { documentCount: 2, unextractedCount: 1 }),
+      ipo('held', '2026-09-10', '2026-08-10T00:00:00Z', { documentCount: 2, unextractedCount: 1 }),
       ipo('nse', '2026-09-21', '2026-09-29T04:57:46Z'),
-      ipo('unclosed', null, '2026-09-20T00:00:00Z'),
+      ipo('unclosed', '2026-09-20', '2026-09-20T00:00:00Z'),
     ];
     const docsBy = new Map(rows.map((r) => [r.id, [doc(r.id, 'RHP', null)]]));
     const { candidates } = selectRereadCandidates(rows, docsBy, { now: NOW, storeDir: '/s', fileState: allPresent });
     const byId = new Map(candidates.map((c) => [c.id, c]));
-    expect(orderForRereads(rows, byId).map((r) => r.id)).toEqual(['unclosed', 'nse', 'held']);
+    expect(orderForRereads(rows, byId).map((r) => r.id)).toEqual(['held', 'unclosed', 'nse']);
   });
 });
 
