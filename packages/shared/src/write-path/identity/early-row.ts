@@ -48,12 +48,36 @@ const nameWords = (name: string, expand = true) => {
   return plainWords(kept, expand);
 };
 
-/** Every spacing-free reading of a name: short forms written out or not, "(India)" also read as a plain word. */
-const readings = (name: string) =>
+/** Every word list of a name: short forms written out or not, "(India)" also read as a plain word. */
+const wordReadings = (name: string) =>
   [true, false]
     .flatMap((expand) => [plainWords(name.replace(/[()]/g, ' '), expand), nameWords(name, expand)])
-    .map((words) => words.map(singular).join(''))
-    .filter(Boolean);
+    .map((words) => words.map(singular))
+    .filter((words) => words.length > 0);
+
+/** Every spacing-free reading of a name. */
+const readings = (name: string) => wordReadings(name).map((words) => words.join(''));
+
+const shareReading = (a: string[], b: string[]) => {
+  const other = new Set(b);
+  return a.some((r) => other.has(r));
+};
+
+const SHRI_SPELLINGS = new Set(['shree', 'shri', 'sri']);
+
+/** Word boundaries are kept, so 'Shree Ram' stays apart from 'Shriram'. */
+const shriReadings = (name: string) =>
+  wordReadings(name).map((words) => words.map((w) => (SHRI_SPELLINGS.has(w) ? 'shri' : w)).join(' '));
+
+/**
+ * The same name only once Shree, Shri and Sri are read as one word (requirement 3.2). One company's sources
+ * spell it either way, but two companies can differ in nothing else, so their other facts must not disagree.
+ */
+export function differsOnlyInShriSpelling(first: string, second: string): boolean {
+  const a = untitled(first);
+  const b = untitled(second);
+  return !shareReading(readings(a), readings(b)) && shareReading(shriReadings(a), shriReadings(b));
+}
 
 /** One letter added, dropped or changed, or two neighbours swapped. */
 function oneSlip(a: string, b: string): boolean {
@@ -69,8 +93,7 @@ export type NameRelation = 'SAME' | 'SHORT' | 'SLIP' | 'DIFFERENT';
 export function companyNameRelation(first: string, second: string): NameRelation {
   const a = untitled(first);
   const b = untitled(second);
-  const other = new Set(readings(b));
-  if (readings(a).some((r) => other.has(r))) return 'SAME';
+  if (shareReading(readings(a), readings(b)) || shareReading(shriReadings(a), shriReadings(b))) return 'SAME';
   const x = nameWords(a);
   const y = nameWords(b);
   const [short, full] = x.length < y.length ? [x, y] : [y, x];
@@ -103,6 +126,8 @@ export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow
   const shift = daysBetweenIso(record.openDate ?? record.openedOn, page.openDate ?? page.closeDate ?? page.listingDate);
   if (shift !== null && Math.abs(shift) > r['early.window_days']) return no;
   const bandDiffers = differs(record.priceMin, page.priceMin) || differs(record.priceMax, page.priceMax);
+  const dayDiffers = differs(record.openDate ?? record.openedOn, page.openDate);
+  if ((dayDiffers || bandDiffers) && differsOnlyInShriSpelling(page.name, record.name)) return { relation: 'DIFFERENT', verdict: 'NO' };
   if (relation === 'SAME') {
     return { relation, verdict: isSettledPage(page) && bandDiffers ? 'HELD' : 'JOIN' };
   }
@@ -136,7 +161,10 @@ export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly Joi
   const judged = rows.map((row) => ({ row, ...judgeEarlyPage(record, row, r) }));
   const joins = judged.filter((j) => j.verdict === 'JOIN');
   // A page of the same name outranks pages whose name only starts it or is one slip away.
-  const sameName = joins.filter((j) => j.relation === 'SAME');
+  // Of those, a page spelled as the record spells it outranks a Shree / Shri / Sri variant.
+  const alike = joins.filter((j) => j.relation === 'SAME');
+  const spelled = alike.filter((j) => !differsOnlyInShriSpelling(j.row.name, record.name));
+  const sameName = spelled.length ? spelled : alike;
   const best = sameName.length ? sameName : joins;
   // A settled page that disagrees outranks a weaker name's join, and holds whether or not it has this exchange's key.
   const held = judged.filter((j) => j.verdict === 'HELD');

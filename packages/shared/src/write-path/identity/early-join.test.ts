@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { REPLAY_270 } from './__fixtures__/early-join-replay-270';
-import { companyNameRelation, decideEarlyJoin, type JoinRow } from './early-row';
+import { companyNameRelation, decideEarlyJoin, differsOnlyInShriSpelling, type JoinRow } from './early-row';
 import { DEFAULT_IDENTITY_RULES as R } from './rules';
 
 // Requirement 1.18 on the workflow page (D255). One fixed rule decides, never a person.
@@ -158,5 +158,50 @@ describe('270 real BSE records with their Chittorgarh page names', () => {
 
   it('joins none to another page when its own page is missing', () => {
     expect(run(false).filter((v) => v !== 'NONE')).toEqual([]);
+  });
+});
+
+describe('Shree, Shri and Sri are one word (requirement 3.2)', () => {
+  const page = 'Shree Oswal Cables Limited';
+  it.each([
+    ['Shree Oswal Cables Limited', 'Shri Oswal Cables Limited'],
+    ['Shree Oswal Cables Limited', 'SRI OSWAL CABLES LTD.'],
+    ['Shri Oswal Cables', 'Sri Oswal Cables Limited'],
+    ['Oswal Shree Cables', 'Oswal Sri Cables Limited'],
+    ['Oswal Cables (Shree)', 'Oswal Cables (Shri) Limited'],
+    ['Shree Shri Cables', 'Sri Sri Cables Limited'],
+  ])('%s / %s', (a, b) => {
+    expect(companyNameRelation(a, b)).toBe('SAME');
+    expect(differsOnlyInShriSpelling(a, b)).toBe(true);
+  });
+
+  it.each([
+    ['Shree Oswal Cables', 'Shri Oswal Wires'],
+    ['Shree Oswal Cables', 'Shri Oswal Cable Industries'],
+    ['Shri Ram Proteins', 'Shree Rama Proteins'],
+    ['Shree Ram Proteins', 'Shriram Proteins'],
+    ['Shreeram Proteins', 'Shriram Proteins'],
+    ['Srinivasa Proteins', 'Shreenivasa Proteins'],
+  ])('%s / %s is not read as one word', (a, b) => {
+    expect(differsOnlyInShriSpelling(a, b)).toBe(false);
+    expect(companyNameRelation(a, b)).not.toBe('SAME');
+  });
+
+  it.each(['MAINBOARD', 'SME'])('joins the early %s page when the dates and band agree', (segment) => {
+    expect(decide({ name: 'Shri Oswal Cables Limited', segment }, [row('p', page, { segment })])).toEqual(BIND);
+  });
+
+  it.each([
+    ['open date', { openDate: day(1) }],
+    ['lower band', { priceMin: 90 }],
+    ['upper band', { priceMax: 110 }],
+  ])('another company when the %s differs: not joined, not held on the name', (_what, over) => {
+    expect(decide({ name: 'Shri Oswal Cables Limited' }, [row('p', page, over)])).toEqual(NONE);
+    expect(decide({ name: 'Shri Oswal Cables Limited' }, [row('p', page, { ...over, status: 'LISTED' })])).toEqual(NONE);
+  });
+
+  it('the page of the very same spelling outranks the other spelling', () => {
+    const rows = [row('p', 'Shri Oswal Cables'), row('q', page)];
+    expect(decide({ name: 'Shri Oswal Cables Limited' }, rows)).toEqual(BIND);
   });
 });

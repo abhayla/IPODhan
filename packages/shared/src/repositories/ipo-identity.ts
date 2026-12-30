@@ -44,7 +44,13 @@ import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-wr
 import { logger } from '../logger';
 import { and, eq, inArray } from 'drizzle-orm';
 import { auditLogs, fieldSources, ipoSourceKeys } from '../db/schema';
-import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
+import {
+  companyNameRelation,
+  decideEarlyJoin,
+  differsOnlyInShriSpelling,
+  EARLY_HOLD_MARK,
+  judgeEarlyPage,
+} from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
@@ -649,7 +655,9 @@ async function ownPageOverKey(
     .map((r) => ({ ...r, early: true }));
   // A symbol page the rule joins is itself the record's own: only a page of the very same name outranks it.
   const symbolJoins = key === 'symbol' && judgeEarlyPage(record, page, rules).verdict === 'JOIN';
-  const rivals = symbolJoins ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME') : others;
+  const rivals = symbolJoins
+    ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME' && !differsOnlyInShriSpelling(r.name, record.name))
+    : others;
   const decision = decideEarlyJoin(record, rivals, rules);
   if (decision.verdict === 'HOLD') {
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', decision.ids.map((id) => others.find((r) => r.id === id)!), decision.reason);
@@ -1063,6 +1071,23 @@ const isSameCompanyName = (a: string, b: string): boolean =>
   companyNameRelation(a, b) !== 'DIFFERENT' || strictIdentityCompanyName(a) === strictIdentityCompanyName(b);
 
 /**
+ * A Shree / Shri / Sri variant is the page's own name only while no symbol, open date or band known on both
+ * sides disagrees; otherwise it may be another current company.
+ */
+function isThisPagesName(name: string, identity: IpoIdentity, row: IPO): boolean {
+  if (!isSameCompanyName(name, identity.companyName)) return false;
+  if (!differsOnlyInShriSpelling(name, identity.companyName)) return true;
+  const record = earlyRecord(identity);
+  const disagrees = (a: unknown, b: unknown) => Boolean(a && b && a !== b);
+  return !(
+    disagrees(normalizeSourceKeyValue(identity.symbol), normalizeSourceKeyValue(row.symbol))
+    || disagrees(record.openDate, toCalendarDateString(row.openDate))
+    || disagrees(record.priceMin, Number(row.priceRangeMin))
+    || disagrees(record.priceMax, Number(row.priceRangeMax))
+  );
+}
+
+/**
  * Requirement 3.2: a code that points to another company is held. An exchange record whose name is a different
  * company's and whose CIN does not prove the same one writes nothing (not the name, band, lot or dates), its
  * keys are not saved, and one flag goes to the admin list. A shortened or one-letter-off name is left to the
@@ -1079,11 +1104,11 @@ async function holdRecordOfAnotherCompany(
   if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
-  if (!identity.companyName || !stored || isSameCompanyName(stored, identity.companyName)) return;
+  if (!identity.companyName || !stored || isThisPagesName(stored, identity, row)) return;
   if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
   const formerNames = await namesBeforeAdminName(ipoRepository, row.id);
   if (formerNames && (adminRemovedMatchCorroborated(identity, row as never)
-    || formerNames.some((former) => isSameCompanyName(former, identity.companyName)))) return;
+    || formerNames.some((former) => isThisPagesName(former, identity, row)))) return;
   await holdAliasOnlyMatch(ipoRepository, identity, {
     candidate: row,
     reason: `${boundBy} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
