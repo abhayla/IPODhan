@@ -23,7 +23,7 @@ Group reviews pin each PR head sha.
 | REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs and audits land (no time gap, D260); INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
-Old S1/S2 = REL, old P = R. Deploy input `final_review=<release row>@<sha12>` points at that sha's REL record.
+Deploy input `final_review=<release row>@<sha12>` points at that sha's REL record.
 
 **Tier 1 (R with the tier 1 checks):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -62,7 +62,7 @@ A line that does not apply is `ok: n/a, <reason from the file list>`. Always ans
 right value with no tool run: yes/no + the code path.", "which field or invariant could get worse", "mobile-proven".
 
 ## R3 - Mechanical items are read by a script, never reviewed by Opus
-**Before dispatch (D150):** `review-mechanical.mjs dispatch <n> --row=<db_get file>` must say `PAPERWORK: PASS`; the reviewer
+**Before dispatch:** `review-mechanical.mjs dispatch <n> --row=<db_get file>` must say `PAPERWORK: PASS`; the reviewer
 reruns it first and writes NO record when it fails. From 28 Dec the merge gate also asks for `Self-check` and `Fix kind:`.
 `node scripts/ci/review-mechanical.mjs pr <n>` prints the head sha and names every red or missing CI check; `timing
 --candidate=<sha> --go-sha=<sha> --go-at=<iso+zone> --proof-done=<iso+zone> --audit-done=<iso+zone> --blockers=none`
@@ -94,7 +94,10 @@ cmsg_01CYghrDrn4xJyM1i1BJNyBpVATBafdwiTWKEhZdyBmHc1) and OWNER MODE (15:20 IST).
 `ALLOW_UNMERGED_DEPLOY`, force-push or history rewrite, bypassing a deploy gate (`DEPLOY_ALLOW_LIVE_RUN`, `preflight_waiver`),
 committing a secret, GMP on a public surface, and any use of Fable. A coordinator WAIVED line never covers one of these.
 
-## R6 - One review plus at most one re-check (replaces the old R10 budget)
+## Tester pass (13.10)
+Data or reader changes need `Tester: PASS @ <head>` from a non-builder (`needsTester`).
+
+## R6 - One review plus at most one re-check
 Each PR group gets one R and each release one REL. A re-check happens only when a BLOCKER changes what readers see or touches
 security or data correctness (wrong prod data, data loss, auth or security hole, failed prod deploy, production service or
 scraper cycle down, GMP on a public surface (OD-172), spec contradiction). The re-check reads only the diff since the pinned
