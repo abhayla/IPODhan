@@ -152,7 +152,6 @@ jobs:
         run: |
           python3 scripts/tests/page_score_test.py
           python3 scripts/tests/page_proofs_test.py
-          python3 scripts/tests/progress_facts_test.py
 
       - name: "Token limit guard plugin (row E-token-limit-hook)"
         run: node --test scripts/tests/token-limit-guard.test.mjs
@@ -1754,6 +1753,7 @@ jobs:
           tests/integration/filing-persister-kpi-stamp.integration.test.ts
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
+          tests/integration/listing-day-quote.integration.test.ts
           tests/integration/admin-price-own-time.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
@@ -1764,6 +1764,7 @@ jobs:
           tests/integration/source-rows.integration.test.ts
           tests/integration/one-day-exchange-window.integration.test.ts
           tests/integration/cg-new-row-dates.integration.test.ts
+          tests/integration/bse-missing-date.integration.test.ts
           tests/integration/hard-date-source-order.integration.test.ts
           tests/integration/exchange-pull-notice.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child

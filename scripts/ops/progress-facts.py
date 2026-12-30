@@ -431,9 +431,9 @@ def recent_releases(per_release, shipped, off, passes, records, hours=24):
     stage_report(out)
 
 
-def pass_waits(shipped, passed, newest_release):
+def pass_waits(shipped, paths, newest_release):
     """shipped: (pr, first staging deploy time, production deploy time) for the last 3 releases."""
-    passes, oldest, newest = passed
+    passes, oldest, newest = pass_times(paths)
     if not newest or newest < newest_release:
         raise RuntimeError(f"review PASS to production: no review record is newer than the newest production release "
                            f"({ist(newest_release)}), so the --reviews files may be incomplete; pass every page")
@@ -528,11 +528,11 @@ def waits(prs, reviews):
           f"{'on main' if contains(repo, staging[-1][1], 'main') else 'NOT on main'})")
     if not reviews:
         raise RuntimeError("review PASS to production: no --reviews file given")
-    passed = pass_times(reviews)
+    passes = pass_times(reviews)[0]
     print("\nSTAGES OF EACH FIX, releases of the last 24 h (IST)")
-    recent_releases(per_release, shipped, off, passed[0], list(review_docs(reviews)))
+    recent_releases(per_release, shipped, off, passes, list(review_docs(reviews)))
     print()
-    pass_waits(last3, passed, prod[-1][2])
+    pass_waits(last3, reviews, prod[-1][2])
 
 
 def enforcement_files():
