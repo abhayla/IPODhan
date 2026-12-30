@@ -126,6 +126,24 @@ describe('BSE fetcher — SUPPLIED from real fixtures', () => {
   });
 });
 
+describe('BSE fetcher — a reversed price band (requirement 4.3)', () => {
+  it.each(['price_range_min', 'price_range_max'])('fails %s with the reason instead of supplying a turned-round value', async (field) => {
+    fetchBSEBoardMock.mockResolvedValue([listRow]);
+    fetchBSEDetailMock.mockResolvedValue({ ...detailRow, Price_Band: '120.00-100.00' });
+    const fetcher = buildBseFetcher(
+      { ipoRepository: makeIpoRepository(listRow.Scrip_name), isBseCapable: () => true },
+      new BseFieldFetcherState()
+    );
+
+    const answer = await fetcher(IPO_ID, 'ipos', '', field);
+
+    expect(answer).toEqual({
+      outcome: 'CHECK_FAILED',
+      reason: 'FAILED_VALIDATION: BSE price band 120.00-100.00 BAND_MAX_BELOW_MIN: band max 100 is below min 120',
+    });
+  });
+});
+
 describe('BSE fetcher — no board row', () => {
   it('answers NOT_AVAILABLE_YET when no board row matches this IPO', async () => {
     fetchBSEBoardMock.mockResolvedValue([]);

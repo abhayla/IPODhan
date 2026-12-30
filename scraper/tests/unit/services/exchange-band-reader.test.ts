@@ -44,6 +44,8 @@ describe('readExchangeBand', () => {
     const bse = (over = {}) => deps({ fetchBseDetail: async () => ({ ScripName: 'Runwal Enterprises Limited', Price_Band: '290.00-305.00', ...over }) as never });
     expect((await readExchangeBand(bse(), row, 'BSE')).status).toBe('unavailable');
     expect(await readExchangeBand(bse(), { ...row, bseIpoNo: 1234 }, 'BSE')).toEqual({ status: 'read', exchange: 'BSE', min: 290, max: 305 });
+    expect(await readExchangeBand(bse({ Price_Band: '305.00-290.00' }), { ...row, bseIpoNo: 1234 }, 'BSE'))
+      .toMatchObject({ status: 'unavailable', cause: 'BSE price band 305.00-290.00 BAND_MAX_BELOW_MIN: band max 290 is below min 305' });
     expect((await readExchangeBand(bse({ ScripName: 'Glass Wall Ltd' }), { ...row, bseIpoNo: 1234 }, 'BSE')).status).toBe('unavailable');
   });
 });
