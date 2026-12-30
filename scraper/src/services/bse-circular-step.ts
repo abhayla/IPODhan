@@ -8,7 +8,7 @@ import type { OpeningDayPayload, OpeningDaySource, OpeningDayWriteOutcome } from
 import type { UnwrittenNotice } from './stated-pull-notice.js';
 import type { sendOwnerAlert } from './owner-notify.js';
 import { logger } from '../utils/logger.js';
-import { isListedPostponement, noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from './bse-circular-decision.js';
+import { isIssuePullSubject, isListedPostponement, isPullSubject, noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from './bse-circular-decision.js';
 
 export const BSE_NOTICE_FEED_URL = 'https://www.bseindia.com/data/xml/notices.xml';
 const FETCH_TIMEOUT_MS = 10_000;
@@ -80,7 +80,8 @@ export async function fetchNoticeText(notice: BseNotice): Promise<string> {
 }
 
 async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, deps: CircularStepDeps, older?: BseNotice): Promise<boolean> {
-  const earlier = older ? `\nAn earlier circular ${older.id} announces the postponement: "${older.title.slice(0, 300)}"\n${older.url}` : '';
+  const says = older && isListedPostponement(older.title) ? 'announces the postponement' : 'may postpone or withdraw the issue';
+  const earlier = older ? `\nAn earlier circular ${older.id} ${says}: "${older.title.slice(0, 300)}"\n${older.url}` : '';
   const key = `unread-bse-circular:${deps.env}:${ipo.id}:${notice.id}`;
   if (await deps.isClaimed(key)) return false;
   const out = await deps.send('P1', `[${deps.env}] BSE circular may change an issue: ${ipo.companyName}`, {
@@ -94,6 +95,20 @@ async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, 
   }
   await deps.claim(key);
   return true;
+}
+
+/** A postponement or withdrawal of a public issue whose subject matches no loaded IPO: the stored name may be wrong. */
+async function alertUnmatched(notice: BseNotice, deps: CircularStepDeps): Promise<'none' | 'sent' | 'unsent'> {
+  const key = `unmatched-bse-circular:${deps.env}:${notice.id}`;
+  if (await deps.isClaimed(key)) return 'none';
+  const out = await deps.send('P1', `[${deps.env}] BSE circular matches no IPO on the site`, {
+    body: `BSE circular ${notice.id}: "${notice.title.slice(0, 300)}"\n${notice.url}\nIt reads as a postponement or withdrawal, and no open or upcoming IPO has this name. No status has changed. Check the circular against the IPO list.`,
+    type: 'pull-notice-not-understood',
+    dedupeKey: key,
+  });
+  if (!out.sent) return 'unsent';
+  await deps.claim(key);
+  return 'sent';
 }
 
 /**
@@ -136,7 +151,9 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
   const gap = await alertGap(notices, deps, now);
   if (gap === 'sent') summary.alerted.push('BSE notice feed');
 
+  const matched = new Set<string>();
   for (const ipo of targets) {
+    for (const n of noticesAbout(notices, ipo.companyName, true)) matched.add(n.id);
     // The newest notice decides: a later one, however worded, may correct or take back an earlier one.
     const [notice, ...rest] = noticesAbout(notices, ipo.companyName, !deps.autoPostpone);
     if (!notice) continue;
@@ -151,7 +168,7 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
         const reason = verdict.kind === 'unread' ? verdict.reason
           : verdict.kind === 'status' ? 'it reads as a postponement, and the automatic change is switched off'
           : 'the company name in the subject is not exactly this one';
-        if (await alertUnread(ipo, notice, reason, deps, rest.find((n) => isListedPostponement(n.title)))) summary.alerted.push(ipo.companyName);
+        if (await alertUnread(ipo, notice, reason, deps, rest.find((n) => isPullSubject(n.title)))) summary.alerted.push(ipo.companyName);
         continue;
       }
       const outcome = await deps.writeStatus('BSE', {
@@ -173,9 +190,15 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
       summary.errors.push(`${ipo.companyName} circular ${notice.id}: ${error instanceof Error ? error.message : String(error)}${cause}`);
     }
   }
+  let unsent = gap === 'unsent';
+  for (const notice of notices.filter((n) => !matched.has(n.id) && isIssuePullSubject(n.title))) {
+    const out = await alertUnmatched(notice, deps);
+    if (out === 'sent') summary.alerted.push(`BSE notice ${notice.id}`);
+    if (out === 'unsent') unsent = true;
+  }
   summary.success = summary.errors.length === 0;
-  // A failed notice or an unsent gap alert keeps the old mark, so a later roll of the feed still alerts.
-  if (summary.success && gap !== 'unsent') {
+  // A failed notice or an unsent gap or unmatched alert keeps the old mark, so a later roll of the feed still alerts.
+  if (summary.success && !unsent) {
     await deps.saveLastRead({ at: now, day: notices.map((n) => n.id.slice(0, 8)).sort().at(-1) as string });
   }
   logger.info({ notices: summary.notices, targets: targets.length, written: summary.written, alerted: summary.alerted }, 'BSE circulars read');

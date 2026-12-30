@@ -5,6 +5,7 @@
  * Uncertain means the page is unchanged and the admin is told.
  */
 import { foldCompanySpelling } from '@ipodhan/shared/utils/company-identity-fold';
+import { stripIdentityNameDecoration } from '@ipodhan/shared/utils/identity-decoration';
 
 export interface BseNotice {
   /** `20261224-47`: issue date and that day's running number. */
@@ -58,6 +59,13 @@ const CLOSING = new RegExp(
   `^ market participants may please note the same\\.(?: for bse limited)?(?: (?:[a-z]+\\.? ){1,4}?${TITLES})? (?:${DAY}, )?${DATE}$`,
 );
 
+/** Subject wording that pulls an issue, and the words that say the subject is about a public issue. */
+const PULLS = /\b(?:postpon|defer|reschedul|suspen|withdr[ae]w|cancel|abandon|scrap|revo[kc])\w*|\bcall(?:s|ed|ing)?[\s-]*off\b/i;
+const PUBLIC_ISSUE = /\b(?:ipo|initial public|public issue|public offer|issue opening)\b/i;
+
+export const isPullSubject = (title: string): boolean => PULLS.test(title);
+export const isIssuePullSubject = (title: string): boolean => PULLS.test(title) && PUBLIC_ISSUE.test(title);
+
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 function decodeXml(s: string): string {
@@ -85,15 +93,28 @@ const noticeOrder = (id: string) => id.split('-').map((part) => part.padStart(8,
  * (longer) name is dropped, so it never hides this one.
  */
 export function noticesAbout(notices: readonly BseNotice[], companyName: string, keepOtherNames = false): BseNotice[] {
-  const name = foldCompanySpelling(companyName);
-  if (name.length < 4) return [];
+  const names = nameForms(companyName);
   const about = notices.filter((n) => {
-    if (!foldCompanySpelling(n.title).includes(name)) return false;
+    if (!names.some((form) => titleNames(n.title, form))) return false;
     const named = listedName(n.title);
-    return keepOtherNames || !named || foldCompanySpelling(named) === name;
+    return keepOtherNames || !named || names.some((form) => foldCompanySpelling(named) === foldCompanySpelling(form));
   });
   if (!about.some((n) => MATTERS.test(n.title))) return [];
   return about.sort((a, b) => noticeOrder(b.id).localeCompare(noticeOrder(a.id)));
+}
+
+/** A stored name may carry what the exchange never prints: a bracketed alias, "(P)", or a tail after "Limited". */
+function nameForms(companyName: string): string[] {
+  const bare = companyName.replace(/\([^)]*\)/g, ' ');
+  return [...new Set([companyName, stripIdentityNameDecoration(companyName), stripIdentityNameDecoration(bare), flat(bare)])];
+}
+
+/** A name that folds to under 4 letters is matched as whole words, so "KRN" is not found inside another word. */
+function titleNames(title: string, name: string): boolean {
+  const key = foldCompanySpelling(name);
+  if (key.length >= 4) return foldCompanySpelling(title).includes(key);
+  const words = name.toLowerCase().replace(/\b(?:limited|ltd|private|pvt|the)\b|[^a-z0-9]+/g, ' ').trim();
+  return words.length > 0 && ` ${title.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `.includes(` ${words} `);
 }
 
 function isoDate(date: string): string {

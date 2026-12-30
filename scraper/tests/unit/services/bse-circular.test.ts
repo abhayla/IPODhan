@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from '../../../src/services/bse-circular-decision.js';
+import { isIssuePullSubject, noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from '../../../src/services/bse-circular-decision.js';
 import { noticePdfText, runBseCircularCheck, type CircularIpo, type CircularStepDeps, type LastRead } from '../../../src/services/bse-circular-step.js';
 
 // Saved from www.bseindia.com on 30 Dec 2026, unchanged.
@@ -56,6 +56,7 @@ describe('the feed', () => {
     const notices = parseNoticeFeed(fixture('notices-feed-2026-12-29.xml').toString('utf8'));
     expect(notices).toHaveLength(55);
     expect(noticesAbout(notices, UTAZZO.companyName)).toEqual([]);
+    expect(notices.filter((n) => isIssuePullSubject(n.title))).toEqual([]);
   });
 
   it('drops a link that is not a BSE notice file, and puts the newest notice first', () => {
@@ -162,6 +163,47 @@ describe('runBseCircularCheck', () => {
   });
 
   describe('alert only (the live setting)', () => {
+    it.each([
+      ['Billionbrains Garage Ventures (Groww)', 'Billionbrains Garage Ventures Limited'],
+      ['Pine Labs (Pine Labs One)', 'Pine Labs Limited'],
+      ['Rays of Belief Limited- For Profit Social Enterprise', 'Rays of Belief Limited'],
+      ['Utazzo Services Ltd. (Utazzo IPO)', 'Utazzo Services Pvt. Ltd'],
+      ['Utazzo Services (P) Limited', 'Utazzo Services Pvt. Ltd'],
+      ['KRN Limited', 'KRN Ltd'],
+    ])('alerts for the stored name "%s"', async (companyName, printed) => {
+      const d = deps([ipo({ companyName })], feed(['20261224-47', `Postponement of the SME IPO of ${printed}`]), { autoPostpone: false });
+      expect((await runBseCircularCheck(d, '2026-12-24')).alerted).toEqual([companyName]);
+    });
+
+    it('does not find a short name inside another word', () => {
+      const notices = parseNoticeFeed(feed(['20261224-47', 'Postponement of the SME IPO of Akrnit Limited']));
+      expect(noticesAbout(notices, 'KRN Limited', true)).toEqual([]);
+    });
+
+    it('alerts once for a postponed public issue that matches no IPO on the site, and writes nothing', async () => {
+      const d = deps([ipo()], feed(['20261224-60', 'Withdrawal of Public Issue of Unknown Foods Limited']), { autoPostpone: false });
+      expect((await runBseCircularCheck(d, '2026-12-24')).alerted).toEqual(['BSE notice 20261224-60']);
+      await runBseCircularCheck(d, '2026-12-24');
+      expect(d.send).toHaveBeenCalledTimes(1);
+      expect(d.writeStatus).not.toHaveBeenCalled();
+    });
+
+    it('keeps the old read mark when the unmatched alert is not sent', async () => {
+      const d = deps([ipo()], feed(['20261224-60', 'Postponement of the SME IPO of Unknown Foods Limited']), {
+        autoPostpone: false,
+        send: vi.fn(async () => ({ sent: false, reason: 'down' }) as never),
+      });
+      await runBseCircularCheck(d, '2026-12-24');
+      expect(d.saveLastRead).not.toHaveBeenCalled();
+    });
+
+    it('names an older postponement of unlisted wording when a newer harmless notice causes the alert', async () => {
+      const d = deps([ipo()], feed(['20261224-47', 'Postponement of IPO of Utazzo Services Limited'], ['20261224-50', 'Bidding terminals for Utazzo Services Limited']), { autoPostpone: false });
+      await runBseCircularCheck(d, '2026-12-24');
+      const body = (d.send.mock.calls as unknown as Array<[string, string, { body: string }]>)[0][2].body;
+      expect(body).toContain('earlier circular 20261224-47 may postpone or withdraw the issue');
+    });
+
     const run = async (xml: string, over: Partial<CircularIpo> = {}) => {
       const d = deps([ipo(over)], xml, { autoPostpone: false });
       const summary = await runBseCircularCheck(d, '2026-12-24');
