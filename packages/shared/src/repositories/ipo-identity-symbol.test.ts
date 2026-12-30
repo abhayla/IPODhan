@@ -131,4 +131,19 @@ describe('an NSE relaunch under a new symbol (OD-83)', () => {
   ])('holds it with %s', async (_what, world) => {
     await held({}, world);
   });
+
+  // A run that writes no symbol (live figures, opening day) may save the relaunch before the full run.
+  const replaced = (over: object = {}) => old({ ...SHARES, postponed: true }, { id: 'k1', state: 'SUPERSEDED', supersededBy: 'k2', stateReason: 'OD-83 relaunch', ...over });
+  const newer = (symbol: string) => ({ ...nseKey(symbol), id: 'k2', state: 'ACTIVE' });
+
+  it('accepts it once the relaunch key is saved in place of the page symbol key', async () => {
+    await accepted({}, { writer: 'NSE', saved: [replaced(), newer('OTHER')] });
+  });
+
+  it.each<[string, World]>([
+    ['the key that replaced it is not the record’s', { writer: 'NSE', saved: [replaced(), newer('THIRD')] }],
+    ['an admin removed the page symbol key', { writer: 'NSE', saved: [replaced({ stateReason: 'admin_edit: symbol' }), newer('OTHER')] }],
+  ])('still holds it when %s', async (_what, world) => {
+    await held({}, world);
+  });
 });

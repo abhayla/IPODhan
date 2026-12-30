@@ -236,3 +236,27 @@ for (const join of ['true', 'false']) for (const t of ['MB', 'NSE', 'BSE'] as H.
     });
   }
 });
+
+// OD-83: the live-figures and opening-day runs save the relaunch's NSE number without writing the symbol.
+for (const t of ['MB', 'NSE'] as H.Type[]) describe(`${t}: a relaunch under a new symbol, saved first by a run that writes no symbol`, () => {
+  it('is written by the full run on every send, and never held', async () => {
+    const ipo = await H.seedIpo(env, t, 'OPEN');
+    await feed('NSE', ipo);
+    const keys = () => env.db.select().from(env.schema.ipoSourceKeys).where(eq(env.schema.ipoSourceKeys.ipoId, ipo.id));
+    const [first] = await keys();
+    const symbol = `NW${ipo.n}Q`;
+    const relaunch = { ...ipo, symbol, phase: 'UPCOMING' as const };
+    const next = H.base(t, 'UPCOMING');
+    const repo = new scope.IPORepository(env.db, env.redis as never);
+    await repo.bindSourceKeys(ipo.id, [{
+      source: 'NSE', keyType: 'NSE_ISSUE', keyValue: first.keyValue.replace(ipo.symbol, symbol),
+      attrs: first.attrs as never, recordOpenDate: next.open,
+    }], { boundVia: 'NAME', boundBy: 'scraper:NSE' });
+    expect((await keys()).map((k) => k.state).sort()).toEqual(['ACTIVE', 'SUPERSEDED']);
+    const flagged = await holds();
+    for (let cycle = 0; cycle < 3; cycle++) await feed('NSE', relaunch);
+    const after = await page(ipo);
+    expect([after.symbol, after.openDate]).toEqual([symbol, next.open]);
+    expect(await holds()).toBe(flagged);
+  });
+});

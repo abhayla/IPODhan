@@ -81,6 +81,8 @@ import {
   IpoHiddenError,
   sameIpoBySymbol,
   od83Supersedes,
+  isAdminRemovedSourceKey,
+  sameKeyValue,
   type SourceKeyRef,
 } from './ipo-source-keys';
 import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
@@ -1096,8 +1098,18 @@ async function relaunchedUnderNewSymbol(
   const refs = normalizeSourceKeyRefs(identity.sourceKeys ?? []).filter((k) => k.keyType === 'NSE_ISSUE');
   if (refs.length === 0) return false;
   const saved = await db.select().from(ipoSourceKeys).where(eq(ipoSourceKeys.ipoId, ipoId));
-  return saved.some((old) => old.keyType === 'NSE_ISSUE' && old.state === 'ACTIVE'
-    && old.keyValue.split('|')[0] === pageSymbol && refs.some((ref) => od83Supersedes(old, ref).ok));
+  const underPageSymbol = saved.filter((k) => k.keyType === 'NSE_ISSUE' && k.keyValue.split('|')[0] === pageSymbol);
+  return underPageSymbol.some((old) => {
+    if (old.state === 'ACTIVE') return refs.some((ref) => od83Supersedes(old, ref).ok);
+    // The relaunch may already be saved by a run that writes no symbol (live figures, opening day).
+    let next = old;
+    for (let hop = 0; hop < saved.length && next.state === 'SUPERSEDED' && !isAdminRemovedSourceKey(next); hop++) {
+      const newer = saved.find((k) => k.id === next.supersededBy);
+      if (!newer) return false;
+      next = newer;
+    }
+    return next.state === 'ACTIVE' && refs.some((ref) => sameKeyValue('NSE_ISSUE', ref.keyValue, next.keyValue));
+  });
 }
 
 /**
