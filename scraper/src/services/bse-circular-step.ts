@@ -12,6 +12,14 @@ import { isListedPostponement, noticesAbout, parseNoticeFeed, readCircular, type
 export const BSE_NOTICE_FEED_URL = 'https://www.bseindia.com/data/xml/notices.xml';
 const FETCH_TIMEOUT_MS = 10_000;
 const MAX_NOTICE_BYTES = 5_000_000;
+/** The live job wakes every 30 minutes; anything longer since the last good read is a missed read. */
+const NORMAL_READ_GAP_MS = 45 * 60_000;
+
+/** When the feed was last read in full, and the issue day (`YYYYMMDD`) of the newest notice it then held. */
+export interface LastRead {
+  at: number;
+  day: string;
+}
 
 export interface CircularIpo {
   id: string;
@@ -29,8 +37,8 @@ export interface CircularStepDeps {
   writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   alertUnwritten: (notice: UnwrittenNotice) => Promise<void>;
   env: string;
-  loadLastRead: () => Promise<number | null>;
-  saveLastRead: (ms: number) => Promise<void>;
+  loadLastRead: () => Promise<LastRead | null>;
+  saveLastRead: (read: LastRead) => Promise<void>;
   isClaimed: (key: string) => Promise<boolean>;
   claim: (key: string) => Promise<void>;
   send: typeof sendOwnerAlert;
@@ -85,13 +93,19 @@ async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, 
   return true;
 }
 
-/** The feed drops old notices: if none it still holds was there at the last good read, some may never be read. */
-async function alertGap(notices: readonly BseNotice[], deps: CircularStepDeps): Promise<'none' | 'sent' | 'unsent'> {
-  const lastRead = await deps.loadLastRead();
-  if (lastRead === null) return 'none';
+/**
+ * BSE empties the feed when a new day's first notice goes in (seen 30 Dec 2026), so a feed with nothing from before
+ * the last read is a real gap only when it is still the same day, or the last good read is older than one interval.
+ */
+async function alertGap(notices: readonly BseNotice[], deps: CircularStepDeps, now: number): Promise<'none' | 'sent' | 'unsent'> {
+  const last = await deps.loadLastRead();
+  if (last === null) return 'none';
   const times = notices.map((n) => n.publishedAt).filter(Number.isFinite);
   const oldest = times.length ? Math.min(...times) : null;
-  if (oldest !== null && oldest <= lastRead) return 'none';
+  if (oldest !== null && oldest <= last.at) return 'none';
+  const newDay = notices.every((n) => n.id.slice(0, 8) > last.day);
+  if (oldest !== null && newDay && now - last.at <= NORMAL_READ_GAP_MS) return 'none';
+  const lastRead = last.at;
   const key = `bse-circular-gap:${deps.env}:${lastRead}`;
   if (await deps.isClaimed(key)) return 'none';
   const since = new Date(lastRead).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
@@ -109,14 +123,14 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
   const summary: CircularStepSummary = { notices: 0, written: [], alerted: [], success: true, errors: [] };
   const targets = await deps.loadTargets(todayIso);
   if (targets.length === 0) {
-    await deps.saveLastRead(now);
+    await deps.saveLastRead({ at: now, day: '' });
     return summary;
   }
   const notices = parseNoticeFeed(await deps.fetchFeed());
   summary.notices = notices.length;
   // An empty or reshaped feed must never read as "no postponements".
   if (notices.length === 0) throw new Error('BSE notice feed held no readable notice');
-  const gap = await alertGap(notices, deps);
+  const gap = await alertGap(notices, deps, now);
   if (gap === 'sent') summary.alerted.push('BSE notice feed');
 
   for (const ipo of targets) {
@@ -155,7 +169,9 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
   }
   summary.success = summary.errors.length === 0;
   // A failed notice or an unsent gap alert keeps the old mark, so a later roll of the feed still alerts.
-  if (summary.success && gap !== 'unsent') await deps.saveLastRead(now);
+  if (summary.success && gap !== 'unsent') {
+    await deps.saveLastRead({ at: now, day: notices.map((n) => n.id.slice(0, 8)).sort().at(-1) as string });
+  }
   logger.info({ notices: summary.notices, targets: targets.length, written: summary.written, alerted: summary.alerted }, 'BSE circulars read');
   return summary;
 }

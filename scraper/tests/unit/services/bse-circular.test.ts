@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from '../../../src/services/bse-circular-decision.js';
-import { noticePdfText, runBseCircularCheck, type CircularIpo, type CircularStepDeps } from '../../../src/services/bse-circular-step.js';
+import { noticePdfText, runBseCircularCheck, type CircularIpo, type CircularStepDeps, type LastRead } from '../../../src/services/bse-circular-step.js';
 
 // Saved from www.bseindia.com on 30 Dec 2026, unchanged.
 const fixture = (name: string) => readFileSync(join(__dirname, '../../fixtures/bse-circulars', name));
@@ -75,8 +75,8 @@ describe('runBseCircularCheck', () => {
       writeStatus: vi.fn(async () => 'updated' as const),
       alertUnwritten: vi.fn(async () => {}),
       env: 'test',
-      loadLastRead: async (): Promise<number | null> => null,
-      saveLastRead: vi.fn(async (_: number) => {}),
+      loadLastRead: async (): Promise<LastRead | null> => null,
+      saveLastRead: vi.fn(async (_: LastRead) => {}),
       isClaimed: async (k: string) => claimed.has(k),
       claim: async (k: string) => void claimed.add(k),
       send: vi.fn(async () => ({ sent: true }) as never),
@@ -124,7 +124,7 @@ describe('runBseCircularCheck', () => {
     expect(summary.alerted).toEqual([UTAZZO.companyName]);
   });
 
-  it.each(['stands withdrawn', '- Cancelled', '- Corrigendum', '- Revised Schedule', 'stands withdrawn by BSE Limited', '- Revised Schedule - BSE Limited', 'and Foo Ltd', 'formerly known as Foo Ltd'])('treats "<postponement> %s" as this company\'s own unread notice, alone or newer', async (tail) => {
+  it.each(['stands withdrawn', '- Cancelled', '- Corrigendum', '- Revised Schedule', 'stands withdrawn by BSE Limited', '- Revised Schedule - BSE Limited', 'and Foo Ltd', 'formerly known as Foo Ltd', 'qzv marlin teapot', 'qzv marlin Ltd', '. 7', '- SME IPO'])('treats "<postponement> %s" as this company\'s own unread notice, alone or newer', async (tail) => {
     const title = `${UTAZZO_TITLE} ${tail}`;
     for (const xml of [feed(['20261224-50', title]), feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', title])]) {
       const d = deps([ipo()], xml);
@@ -145,19 +145,34 @@ describe('runBseCircularCheck', () => {
   const timed = (when: string) =>
     feed(['20261224-47', 'Daily Bulletin']).replace('</item>', `<pubDate>${when}</pubDate></item>`);
   const lastRead = Date.parse('2026-12-24T10:00:00Z');
+  const after = 'Thu, 24 Dec 2026 10:10:00 GMT';
+  const run = async (when: string, day: string, now: number) => {
+    const d = deps([ipo()], timed(when), { loadLastRead: async () => ({ at: lastRead, day }) });
+    const summary = await runBseCircularCheck(d, '2026-12-24', now);
+    return { d, summary };
+  };
 
-  it('alerts once when every notice in the feed is newer than the last good read', async () => {
-    const d = deps([ipo()], timed('Thu, 24 Dec 2026 11:00:00 GMT'), { loadLastRead: async () => lastRead });
-    expect((await runBseCircularCheck(d, '2026-12-24')).alerted).toEqual(['BSE notice feed']);
-    await runBseCircularCheck(d, '2026-12-24');
+  it('alerts once when the same day\'s feed no longer holds anything from before the last read', async () => {
+    const { d, summary } = await run(after, '20261224', lastRead + 30 * 60_000);
+    expect(summary.alerted).toEqual(['BSE notice feed']);
+    await runBseCircularCheck(d, '2026-12-24', lastRead + 30 * 60_000);
     expect(d.send).toHaveBeenCalledTimes(1);
   });
 
-  it('does not alert while the feed still holds a notice from before the last good read', async () => {
-    const d = deps([ipo()], timed('Thu, 24 Dec 2026 09:00:00 GMT'), { loadLastRead: async () => lastRead });
-    await runBseCircularCheck(d, '2026-12-24', lastRead + 1);
+  it('does not alert when a new day emptied the feed and the last read is one interval old', async () => {
+    const { d } = await run(after, '20261223', lastRead + 30 * 60_000);
     expect(d.send).not.toHaveBeenCalled();
-    expect(d.saveLastRead).toHaveBeenCalledWith(lastRead + 1);
+    expect(d.saveLastRead).toHaveBeenCalledWith({ at: lastRead + 30 * 60_000, day: '20261224' });
+  });
+
+  it('alerts at a new day when reads were missed', async () => {
+    const { summary } = await run(after, '20261223', lastRead + 3 * 3_600_000);
+    expect(summary.alerted).toEqual(['BSE notice feed']);
+  });
+
+  it('does not alert while the feed still holds a notice from before the last good read', async () => {
+    const { d } = await run('Thu, 24 Dec 2026 09:00:00 GMT', '20261224', lastRead + 3 * 3_600_000);
+    expect(d.send).not.toHaveBeenCalled();
   });
 
   it('keeps the old read mark when a notice file fails', async () => {

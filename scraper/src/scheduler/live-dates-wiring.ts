@@ -240,8 +240,11 @@ export async function runBseCircularStep(now: Date = new Date()): Promise<Circul
     writeStatus: (source, payload, ipoId) => shared.writeNotice(source, payload, ipoId),
     alertUnwritten: shared.alertUnwritten,
     env,
-    loadLastRead: async () => Number(await redis.get(lastReadKey)) || null,
-    saveLastRead: async (ms) => void (await redis.set(lastReadKey, String(ms))),
+    loadLastRead: async () => {
+      const [at, day] = String((await redis.get(lastReadKey)) ?? '').split('|');
+      return Number(at) ? { at: Number(at), day: day ?? '' } : null;
+    },
+    saveLastRead: async ({ at, day }) => void (await redis.set(lastReadKey, `${at}|${day}`)),
     isClaimed: redisClaims(redis as never).isClaimed,
     claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
     send: sendOwnerAlert,
