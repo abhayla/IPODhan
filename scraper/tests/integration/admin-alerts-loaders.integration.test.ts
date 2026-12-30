@@ -141,6 +141,7 @@ describe.skipIf(!DATABASE_URL)('admin-alert loaders on a real database', () => {
     expect(events).toHaveLength(1);
     expect(events[0].record).toBe('Item16 Open Limited');
     const digest = buildAdminDigest([], events, { env: 'test', day: '2026-09-29' });
-    expect(digest.body).toContain('Item16 Open Ltd (OPEN): A record with this symbol was not joined, check for a second page');
+    expect(digest.body).toContain('Not joined by symbol, check for a second page (1): ');
+    expect(digest.body).toContain('- Item16 Open Limited not joined to Item16 Open Ltd (OPEN)');
   });
 });

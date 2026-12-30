@@ -23,6 +23,7 @@ import {
   NEW_CONFLICT_OVERLAP_MS,
   DIGEST_AUDIT_OVERLAP_MS,
   redisSentAuditIds,
+  DIGEST_MAX_CARRIED,
   publicBaseUrl,
   editorLink,
   type NewConflictRow,
@@ -823,23 +824,145 @@ describe('a line the digest had no room for is not counted as sent', () => {
     return { bodies, marked };
   }
 
-  it('comes in the next message, naming the refused record, once', async () => {
-    const { bodies, marked } = await twoDays([refusal('a1', 'First Record Limited'), refusal('a2', 'Second Record Limited')]);
+  const relaunch = (auditId: string, field: string): RecordedAdminEvent => ({
+    ...refusal(auditId, ''), type: 'relaunch-cleared', record: undefined, field,
+  });
+
+  it('a cut IPO line comes in the next message, once', async () => {
+    const { bodies, marked } = await twoDays([relaunch('a1', 'ipos.openDate'), relaunch('a2', 'ipos.closeDate')]);
     expect(bodies[0]).not.toContain('Listed Holder Ltd');
     expect(bodies[0]).toContain('2 more IPO(s) not shown, 2 event line(s) of theirs come in the next message');
     expect(marked[0]).toEqual([]);
-    expect(bodies[1]).toContain('First Record Limited');
-    expect(bodies[1]).toContain('Second Record Limited');
-    expect(bodies[2]).not.toContain('Record Limited');
+    expect(bodies[1]).toContain('(ipos.openDate)');
+    expect(bodies[1]).toContain('(ipos.closeDate)');
+    expect(bodies[2]).not.toContain('Listed Holder Ltd');
     for (const b of bodies) expect(b.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
   });
 
-  it('more left-out lines than one message holds are counted and all arrive', async () => {
-    const audit = Array.from({ length: 30 }, (_, i) => refusal(`a${i}`, `Refused Record ${i} Limited`));
+  it('more left-out IPO lines than one message holds are counted and all arrive', async () => {
+    const audit = Array.from({ length: 30 }, (_, i) => relaunch(`a${i}`, `ipos.field${i}x`));
     const { bodies } = await twoDays(audit);
     expect(bodies[1]).toMatch(/and \d+ more left-out line\(s\), in the next message/);
-    const arrived = audit.filter((e) => bodies.some((b) => b.includes(e.record!)));
-    expect(arrived).toHaveLength(30);
+    for (const e of audit) expect(bodies.some((b) => b.includes(`(${e.field})`))).toBe(true);
     for (const b of bodies) expect(b.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
+  });
+
+  it('refusals with no room are kept and each is named once', async () => {
+    const audit = Array.from({ length: 12 }, (_, i) => refusal(`a${i}`, `Refused Record ${i} Limited`));
+    const { bodies } = await twoDays(audit);
+    expect(bodies[0]).toContain(`check for a second page (12): ${publicBaseUrl()}/admin/audit`);
+    for (const e of audit) expect(bodies.filter((b) => b.includes(e.record!))).toHaveLength(1);
+    for (const b of bodies) expect(b.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
+  });
+});
+
+describe('refusals that repeat every day do not push out IPO or SME lines', () => {
+  const DAY1 = new Date('2026-09-29T03:30:00.000Z');
+  const DAY_LENGTH = 86_400_000;
+  const counts: QueueCountRow[] = Array.from({ length: 26 }, (_, i) => ({
+    ipoId: `open-${i}`, slug: `open-ipo-${String(i).padStart(2, '0')}-ltd`, companyName: `Open Company ${i} Limited`,
+    status: 'UPCOMING', nearest: '2026-10-05', disagreements: 1, missing: 0,
+  }));
+  const smeLines = ['- SME One Ltd: NII blank', '- SME Two Ltd: NII blank'];
+
+  async function run(perDay: number, days = 10, failSaveOnDay?: number) {
+    let lastSent: Date | null = null;
+    let sentIds: string[] = [];
+    let carried: RecordedAdminEvent[] = [];
+    const claimed = new Set<string>();
+    const bodies: string[] = [];
+    const titles: string[] = [];
+    const audit: RecordedAdminEvent[] = [];
+    const sizes: number[] = [];
+    for (let day = 0; day < days; day++) {
+      const now = new Date(DAY1.getTime() + day * DAY_LENGTH);
+      for (let r = 0; r < perDay; r++) {
+        audit.push({
+          at: new Date(now.getTime() - 3_600_000).toISOString(), type: 'symbol-join-refused', ipoId: 'listed-1', slug: 'listed-holder-ltd',
+          status: 'LISTED', field: 'ipos.symbol', detail: `listed-holder-ltd -> r${r}`, companyName: 'Listed Holder Ltd',
+          record: `Refused Record ${r} Limited`, auditId: `a-${day}-${r}`,
+        });
+      }
+      await runAdminDigest({
+        now,
+        env: 'staging',
+        isClaimed: async (k) => claimed.has(k),
+        claim: async (k) => void claimed.add(k),
+        send: async (_s, t, o) => {
+          titles.push(t);
+          bodies.push(o.body ?? '');
+          return { sent: true };
+        },
+        loadQueueCounts: async () => counts,
+        loadEvents: async () => [],
+        loadAuditEvents: async (since) => audit.filter((e) => Date.parse(e.at) >= since.getTime()),
+        loadSmePart: async () => ({ failure: null, entries: smeLines.map((line) => ({ line, accepted: async () => {} })) }),
+        lastSentAt: async () => lastSent,
+        markSent: async (at) => void (lastSent = at),
+        sentAuditIds: async () => new Set(sentIds),
+        markSentAuditIds: async (ids) => void (sentIds = ids),
+        loadCarried: async () => carried,
+        saveCarried: async (e) => {
+          if (day === failSaveOnDay) throw new Error('redis down');
+          carried = e;
+        },
+      });
+      sizes.push(carried.length);
+    }
+    return { bodies, titles, sizes };
+  }
+  const liveLines = (body: string) => body.split('\n').filter((l) => l.startsWith('- Open Company')).length;
+
+  it.each([3, 15, 29])('%i refusals a day for 10 days', async (perDay) => {
+    const { bodies, titles, sizes } = await run(perDay);
+    for (const [i, body] of bodies.entries()) {
+      expect(liveLines(body)).toBe(25);
+      for (const l of smeLines) expect(body).toContain(l);
+      expect(body).toContain(`check for a second page (${perDay}): `);
+      expect(body).toContain('/admin/audit');
+      expect(titles[i].length + 1 + body.length).toBeLessThanOrEqual(DIGEST_MAX_CHARS);
+      const shown = [...body.matchAll(/Refused Record (\d+) Limited/g)].map((m) => m[1]);
+      expect(new Set(shown).size).toBe(shown.length);
+    }
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(perDay);
+  });
+
+  it('the saved list is capped when every day brings new records', async () => {
+    const many = await run(DIGEST_MAX_CARRIED + 50, 3);
+    expect(Math.max(...many.sizes)).toBeLessThanOrEqual(DIGEST_MAX_CARRIED);
+  });
+
+  it('saveCarried failing once loses nothing and does not keep repeating', async () => {
+    const audit: RecordedAdminEvent[] = [{
+      at: new Date(DAY1.getTime() - 3_600_000).toISOString(), type: 'relaunch-cleared', ipoId: 'x', slug: 'once-ltd',
+      status: 'OPEN', field: 'ipos.openDate', detail: 'x -> y', companyName: 'Once Ltd', auditId: 'once',
+    }];
+    let lastSent: Date | null = new Date(DAY1.getTime() - DAY_LENGTH);
+    let sentIds: string[] = [];
+    const bodies: string[] = [];
+    for (const day of [0, 1, 2]) {
+      await runAdminDigest({
+        now: new Date(DAY1.getTime() + day * DAY_LENGTH),
+        env: 'staging',
+        isClaimed: async () => false,
+        claim: async () => {},
+        send: async (_s, _t, o) => {
+          bodies.push(o.body ?? '');
+          return { sent: true };
+        },
+        loadQueueCounts: async () => [],
+        loadEvents: async () => [],
+        loadAuditEvents: async (since) => audit.filter((e) => Date.parse(e.at) >= since.getTime()),
+        lastSentAt: async () => lastSent,
+        markSent: async (at) => void (lastSent = at),
+        sentAuditIds: async () => new Set(sentIds),
+        markSentAuditIds: async (ids) => void (sentIds = ids),
+        loadCarried: async () => [],
+        saveCarried: async () => {
+          if (day === 0) throw new Error('redis down');
+        },
+      });
+    }
+    expect(bodies.map((b) => b.includes('Once Ltd'))).toEqual([true, true, false]);
   });
 });
