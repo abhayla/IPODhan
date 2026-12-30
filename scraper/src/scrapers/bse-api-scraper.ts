@@ -21,6 +21,7 @@ import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
 import { parseDdMmmYyyy, parseIsoDatePrefix, parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
 import { reportUnreadBseNotice } from '../services/unread-pull-notice.js';
+import { bseFetch } from './nse-host-guard.js';
 
 const BSE_API_BASE = 'https://api.bseindia.com/BseIndiaAPI/api/';
 const BSE_HEADERS = {
@@ -569,10 +570,22 @@ export function mapBSESubscription(
   };
 }
 
+/**
+ * One BSE API answer, from BSE's own address only. Every endpoint we read answers with a list, empty
+ * when BSE has nothing, so an answer without one is a failed read: `asArray` would turn it into [].
+ */
 export async function fetchBSEJson<T>(path: string): Promise<T> {
-  const res = await fetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
+  const res = await bseFetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
   if (!res.ok) throw new Error(`BSE API HTTP ${res.status} for ${path}`);
-  return (await res.json()) as T;
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch (error) {
+    throw new Error(`BSE API answered ${path} with no JSON`, { cause: error });
+  }
+  const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+  if (!hasList) throw new Error(`BSE API answered ${path} with no list`);
+  return json as T;
 }
 
 export function asArray<T>(j: unknown): T[] {
@@ -609,13 +622,7 @@ export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>
  */
 export async function fetchBSEBoard(): Promise<BSEListRow[]> {
   const listJson = await retryWithExponentialBackoff(
-    async () => {
-      const json = await fetchBSEJson<unknown>('IPO_HomePageDetail/w');
-      // An answer with no list is a failed read, never "no IPOs": `asArray` would turn it into [].
-      const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
-      if (!hasList) throw new Error('BSE board answered with no list');
-      return json;
-    },
+    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
     3,
     1000
   );
@@ -766,58 +773,54 @@ export async function fetchBSESubscription(
   return marketMakerShares ? { ...reading, marketMakerShares } : reading;
 }
 
-/** Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API. */
+/**
+ * Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API.
+ * A failed board read throws, so the run is recorded as failed and never as a day with no IPOs.
+ */
 export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
   const result: BSEApiScrapeResult = { ipos: [], subscriptions: [], errors: [] };
-  try {
-    const listJson = await retryWithExponentialBackoff(
-      () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
-      3,
-      1000,
-    );
-    const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
-    logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
+  const listJson = await retryWithExponentialBackoff(
+    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    3,
+    1000,
+  );
+  const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
+  logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
 
-    for (const row of rows) {
-      try {
-        const detailJson = await retryWithExponentialBackoff(
-          () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
-          3,
-          1000,
-        );
-        const detail = asArray<BSEDetailRow>(detailJson)[0];
-        if (!detail) {
-          logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
-          continue;
-        }
-        const ipo = mapBSEToScrapedIPO(row, detail);
-        result.ipos.push(ipo);
-        await reportUnreadBseNotice(ipo, detail);
-
-        // Stage C: best-effort subscription capture (a failure must not drop the IPO).
-        try {
-          const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
-          if (sub) result.subscriptions.push(sub);
-        } catch (subErr) {
-          const msg = subErr instanceof Error ? subErr.message : String(subErr);
-          logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
-          result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
-        }
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
-        result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
+  for (const row of rows) {
+    try {
+      const detailJson = await retryWithExponentialBackoff(
+        () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
+        3,
+        1000,
+      );
+      const detail = asArray<BSEDetailRow>(detailJson)[0];
+      if (!detail) {
+        logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
+        continue;
       }
+      const ipo = mapBSEToScrapedIPO(row, detail);
+      result.ipos.push(ipo);
+      await reportUnreadBseNotice(ipo, detail);
+
+      // Stage C: best-effort subscription capture (a failure must not drop the IPO).
+      try {
+        const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
+        if (sub) result.subscriptions.push(sub);
+      } catch (subErr) {
+        const msg = subErr instanceof Error ? subErr.message : String(subErr);
+        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
+        result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
+      result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
     }
-    logger.info(
-      { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
-      'BSE API scrape completed',
-    );
-    return result;
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    logger.error({ error: msg }, 'BSE API scrape failed');
-    result.errors.push(`scrape: ${msg}`);
-    return result;
   }
+  logger.info(
+    { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
+    'BSE API scrape completed',
+  );
+  return result;
 }

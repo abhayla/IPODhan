@@ -1,5 +1,5 @@
 /**
- * The only hosts an NSE read may talk to (row E-nse-host-redirect).
+ * The only hosts an NSE read (row E-nse-host-redirect) or a BSE read (row W2A-01) may talk to.
  *
  * www.nseindia.com answers 301 to www.nseindia.in since late 2026. nseindia.in
  * is accepted because NSE's own server sends us there; no official notice of the
@@ -28,6 +28,29 @@ export function isAllowedNseUrl(url: string): boolean {
   return host === 'nseindia.com' || host.endsWith('.nseindia.com') || host === 'nseindia.in' || host === 'www.nseindia.in';
 }
 
+export class BseHostRefusedError extends Error {
+  constructor(url: string) {
+    super(`BSE read refused: ${url} is not an accepted BSE address (https on bseindia.com or its subdomains)`);
+    this.name = 'BseHostRefusedError';
+  }
+}
+
+export function isAllowedBseUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === 'bseindia.com' || host.endsWith('.bseindia.com');
+}
+
+export function assertBseUrl(url: string): void {
+  if (!isAllowedBseUrl(url)) throw new BseHostRefusedError(url);
+}
+
 export function assertNseUrl(url: string): void {
   if (!isAllowedNseUrl(url)) throw new NseHostRefusedError(url);
 }
@@ -44,10 +67,24 @@ export function guardedFetch(url: string | URL | Request, init?: RequestInit): P
  * a read that works today sends exactly what it sent before.
  */
 export async function nseFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return followOnOwnHosts('NSE', assertNseUrl, url, init);
+}
+
+/** `fetch` for BSE, with the same per-hop host check as `nseFetch`. */
+export async function bseFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  return followOnOwnHosts('BSE', assertBseUrl, url, init);
+}
+
+async function followOnOwnHosts(
+  exchange: 'NSE' | 'BSE',
+  assertOwnUrl: (url: string) => void,
+  url: string,
+  init: RequestInit
+): Promise<Response> {
   let current = url;
   let request: RequestInit = init;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    assertNseUrl(current);
+    assertOwnUrl(current);
     const response = await fetch(current, { ...request, redirect: 'manual' });
     if (!REDIRECT_STATUSES.has(response.status)) return response;
     const location = response.headers.get('location');
@@ -62,5 +99,5 @@ export async function nseFetch(url: string, init: RequestInit = {}): Promise<Res
     }
     current = next.toString();
   }
-  throw new Error(`NSE read refused: more than ${MAX_REDIRECTS} redirects from ${url}`);
+  throw new Error(`${exchange} read refused: more than ${MAX_REDIRECTS} redirects from ${url}`);
 }
