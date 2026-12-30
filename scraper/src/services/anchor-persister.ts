@@ -210,8 +210,8 @@ const SHRAPNEL_RUN_THRESHOLD = 4;
  * investor name contains, too short to be a real entity name, or shaped like
  * word-fragment shrapnel (W-89b): a run of short OCR-split tokens, a lone
  * "0"/"1" standing in for a misread "O"/"I" between two words, too few real
- * words to be an entity name, or a dangling "SERIES"/"ACCOUNT" fragment with
- * no identifier after it.
+ * words to be an entity name, or a dangling "SERIES" with no identifier after
+ * it. "... Investment Account" and "... Collection Account" are whole names.
  */
 export function isLowConfidenceName(name: string): boolean {
   const n = (name || '').trim();
@@ -258,9 +258,9 @@ export function isLowConfidenceName(name: string): boolean {
   const realWords = tokens.filter((t) => /^[A-Za-z]{3,}$/.test(t.replace(/[^A-Za-z]/g, ''))).length;
   if (realWords < 2) return true;
 
-  // A name that trails off in a bare "SERIES"/"ACCOUNT" with no identifier
-  // after it is an incomplete OCR read of a series/account-linked investor.
-  if (/\b(SERIES|ACCOUNT)\s*$/i.test(n)) return true;
+  // A name that trails off in a bare "SERIES" with no identifier after it is
+  // an incomplete read of a series-linked investor.
+  if (/\bSERIES\s*$/i.test(n)) return true;
 
   const letters = n.replace(/[^A-Za-z]/g, '').length;
   return letters / n.length < 0.6;
@@ -335,7 +335,7 @@ function keepStoredNames(read: AnchorRow[], stored: AnchorRow[], unusable: (name
     const held = byShares(stored, row.shares);
     const n = taken.get(row.shares) ?? 0;
     taken.set(row.shares, n + 1);
-    if (row.nameWhole || held.length !== byShares(read, row.shares).length || !held[n].name?.trim()) return row;
+    if (row.nameWhole || row.nameUnproven || (row.nameFromGrid && row.name.trim()) || held.length !== byShares(read, row.shares).length || !held[n].name?.trim()) return row;
     const bad = (name: string) => isCutName(name) || unusable(name, row);
     if (bad(held[n].name) && !bad(row.name)) return row;
     return { ...row, name: held[n].name, type: held[n].type };
@@ -565,16 +565,21 @@ export async function persistAnchorReport(
   const readRows = data.investorList || [];
   const unusable = foreignTextTest(readRows, options.companyName);
   // A name holding other text is dropped before the stored names are matched, so the stored one stays.
-  const usable = readRows.map((r) => (unusable(r.name, r) ? { ...r, name: '', nameWhole: false } : r));
+  // A name that cannot be proven whole (loose OCR, a text page with no ruled cell) is never shown, and no stored
+  // name stands in for it: the stored one may be the same cut read. The row keeps its figures.
+  const usable = readRows.map((r) =>
+    r.nameUnproven || unusable(r.name, r) ? { ...r, name: '', nameWhole: false, nameFromGrid: false } : r
+  );
+  const unproven = readRows.filter((r) => r.nameUnproven).length;
   const chosen = keepStoredNames(usable, storedRows, unusable);
-  const rows = chosen.map(({ nameWhole, ...row }) =>
+  const rows = chosen.map(({ nameWhole, nameFromGrid: _grid, nameUnproven: _unproven, ...row }) =>
     unusable(row.name, row) || (!nameWhole && isCutName(row.name)) ? { ...row, name: '' } : row
   );
   const namedRows = rows.filter((r) => r.name.trim().length > 0);
   const skippedBlankNames = rows.length - namedRows.length;
   const storedNamed = storedRows.filter((r) => !isCutName(r.name) && !unusable(r.name, r)).length;
 
-  if (skippedBlankNames > 0 && namedRows.length < storedNamed) {
+  if (unproven === 0 && skippedBlankNames > 0 && namedRows.length < storedNamed) {
     const reason =
       `anchor write refused: ${skippedBlankNames} investor name(s) read blank and the write would hold ` +
       `${namedRows.length} named investors where ${storedNamed} are stored`;
@@ -582,7 +587,7 @@ export async function persistAnchorReport(
     return { ...empty, checks, notCheckable, skippedBlankNames, refusedReason: reason, refusedKind: 'blank_names' };
   }
 
-  if (rows.length > 0 && namedRows.length === 0) {
+  if (unproven === 0 && rows.length > 0 && namedRows.length === 0) {
     const reason =
       `anchor write refused: all ${rows.length} investor rows have a blank name — ` +
       'nothing to publish';
@@ -612,7 +617,8 @@ export async function persistAnchorReport(
 
   // W-81 name-quality gate. A blank name counts as a failed name, not as a free
   // pass: both come from the same broken read of the scan.
-  const unreadableNames = lowConfidenceNames.length + skippedBlankNames;
+  // Names blanked as unproven are already off the page; they do not count against what is published.
+  const unreadableNames = lowConfidenceNames.length + Math.max(0, skippedBlankNames - unproven);
   if (rows.length > 0 && unreadableNames / rows.length > NAME_QUALITY_FLOOR) {
     const reason =
       `anchor write refused: ${unreadableNames} of ${rows.length} investor names are ` +

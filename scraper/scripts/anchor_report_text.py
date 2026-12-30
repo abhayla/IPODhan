@@ -81,6 +81,8 @@ MIN_RULE_PT = 5.0
 SPILL_GAP_PT = 2.0
 # Marks a row whose name was read from its own ruled cell, so it is whole.
 NAME_FROM_CELL = "="
+# Marks a row of a scan's verified ruled grid, where each name was read from its own cell twice.
+NAME_FROM_GRID = "+"
 ROW_GAP_PT = 7.0
 BAND_PAD_PT = 4.0
 ROW_ATTACH_PT = 11.0
@@ -1603,7 +1605,14 @@ def ruled_table_texts(path, page_count, started):
     every = [line for text in texts for line in text.split(NL) if line.startswith("# ")]
     reason = anchor_grid.mismatch(every, NL.join(texts))
     print("ruled tables: %s" % (reason or "verified"), file=sys.stderr)
-    return None if reason else texts
+    return None if reason else [mark_grid_rows(text) for text in texts]
+
+
+def mark_grid_rows(text):
+    """End each row's serial with `NAME_FROM_GRID`."""
+    return NL.join(
+        line.replace(" |", NAME_FROM_GRID + " |", 1) if line.startswith("# ") else line
+        for line in text.split(NL))
 
 
 def main():

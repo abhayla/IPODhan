@@ -126,3 +126,8 @@ def test_a_box_far_wider_than_the_name_column_is_not_a_name_cell():
     out = reader.apply_cell_names(rows, words, [(26, 0, 586, 200)])
     assert out["whole_names"] == [False]
 
+
+
+def test_each_grid_row_serial_ends_in_the_grid_mark_and_other_lines_stay():
+    text = "Total allocation\n# 1 | Alpha Fund | 10\n#  |  | 10"
+    assert reader.mark_grid_rows(text) == "Total allocation\n# 1+ | Alpha Fund | 10\n# + |  | 10"

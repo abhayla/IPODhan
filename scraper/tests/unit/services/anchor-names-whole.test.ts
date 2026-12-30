@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { listRowKey } from '@ipodhan/shared/services/admin-list-hold';
 import { parseAnchorReport } from '../../../src/scrapers/anchor-report-parser.js';
-import { foreignTextTest, isCutName, persistAnchorReport } from '../../../src/services/anchor-persister.js';
+import { foreignTextTest, isCutName, isLowConfidenceName, persistAnchorReport } from '../../../src/services/anchor-persister.js';
 
 const FIXTURES = join(__dirname, '../../fixtures/anchor/ruled');
 
@@ -187,5 +187,47 @@ describe('a name holding other text is never saved', () => {
     const { written, summary } = await persist(investors, null, 'Test Industries Limited');
     expect(written[7].name).toBe('');
     expect(summary.skippedBlankNames).toBe(1);
+  });
+});
+
+describe('a letter read where a name cannot be proven whole (a scan without verified ruled tables)', () => {
+  const cut = () =>
+    asInvestors('swara-baby').map(({ nameWhole: _whole, ...r }) => ({ ...r, name: 'FUND', nameUnproven: true }));
+
+  it('keeps the figures and leaves every name blank, replacing the wrong stored list', async () => {
+    const read = cut();
+    const stored = read.map((r) => ({ name: 'BANDHAN MID CAP FUND EDELWEISS TRUSTEESHIP CO LTD', type: r.type, shares: r.shares }));
+    const { written, summary } = await persist(read, stored);
+    expect(summary.refusedReason).toBeNull();
+    expect(written.map((r) => r.name)).toEqual(read.map(() => ''));
+    expect(written.map((r) => r.shares)).toEqual(read.map((r) => r.shares));
+    expect(written.some((r) => 'nameUnproven' in r)).toBe(false);
+  });
+
+  it('blanks only the unproven row of a letter otherwise read from its cells', async () => {
+    const read = asInvestors('swara-baby') as Array<Investor & { nameUnproven?: boolean }>;
+    read[0] = { ...read[0], nameWhole: false, nameUnproven: true };
+    const { written } = await persist(read, null);
+    expect(written[0].name).toBe('');
+    expect(written[1].name).toBe(read[1].name);
+  });
+});
+
+describe('a name read from a verified ruled grid of a scan', () => {
+  it('replaces the stored name, and a name ending in "Account" is whole', async () => {
+    const names = ['Carnelian Private Growth and Innovation Fund 2 Investment Account', 'Carnelian Private Growth and Innovation Fund Investment Account', 'Nuvama Crossover Opportunities Fund Series IIIB Collection Account'];
+    const read = asInvestors('swara-baby').slice(0, 3).map(({ nameWhole: _whole, ...r }, i) => ({ ...r, name: names[i], nameFromGrid: true }));
+    const stored = read.map((r) => ({ name: 'CARNELIAN', type: r.type, shares: r.shares }));
+    const { written, summary } = await persist(read, stored);
+    expect(summary.refusedReason).toBeNull();
+    expect(written.map((r) => r.name)).toEqual(names);
+    expect(written.some((r) => 'nameFromGrid' in r)).toBe(false);
+  });
+
+  it('still treats a really cut ending as cut', () => {
+    for (const name of ['Axis Mutual Fund Trustee Limited A/C', 'Quant Small Cap Fund SERIES', 'Bandhan Mutual Fund -', 'HDFC Trustee Company Limited A/C HDFC Flexi Cap Fund and']) {
+      expect(isCutName(name) || isLowConfidenceName(name)).toBe(true);
+    }
+    expect(isLowConfidenceName('Carnelian Private Growth and Innovation Fund Investment Account')).toBe(false);
   });
 });

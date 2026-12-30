@@ -52,6 +52,10 @@ interface AnchorInvestor {
   percentOfIssue: number;
   /** Read from the row's own ruled cell. Used to choose between names; never stored. */
   nameWhole?: boolean;
+  /** Read from a verified ruled grid of a scan. Never stored. */
+  nameFromGrid?: boolean;
+  /** Neither of the two: the name cannot be proven whole, so it is not shown. Never stored. */
+  nameUnproven?: boolean;
 }
 
 /**
@@ -362,7 +366,7 @@ export async function scrapeAnchorInvestorsDetailed(
         shares: row.shares,
         amount: row.amountRupees / RUPEES_PER_CRORE,
         percentOfIssue: row.percentOfAnchorPortion,
-        ...(row.nameFromCell ? { nameWhole: true } : {}),
+        ...(row.nameFromCell ? { nameWhole: true } : row.nameFromGrid ? { nameFromGrid: true } : { nameUnproven: true }),
       })),
     };
     return { data };
