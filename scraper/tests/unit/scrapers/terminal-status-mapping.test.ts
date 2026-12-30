@@ -20,6 +20,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   classifyWithdrawalText,
+  classifyRecordNotes,
   deriveBSEStatus,
   mapBSEToScrapedIPO,
   bseSourceKeys,
@@ -43,22 +44,15 @@ describe('classifyWithdrawalText (BSE Notes/Remarks/Public_Notices)', () => {
 
   const withdrawals: [string, string[]][] = [
     ['The Issue has been withdrawn by the Company.', []],
-    ['Public Notice: withdrawal of the public issue', []],
     ['The IPO stands withdrawn.', []],
     ['The issue of Example Industries Limited has been withdrawn.', ['Example Industries Ltd']],
     ['As informed by company mentioned issue of Dhanwel Hybrid Seeds Limited has been withdrawn', DHANWEL],
-    // withdrawn after an earlier postponement: dead, not postponed
-    ['The issue of Dhanwel Hybrid Seeds Limited, which was postponed, has been withdrawn', DHANWEL],
   ];
   it.each(withdrawals)('maps %j -> WITHDRAWN', (text, names) => {
     expect(classifyWithdrawalText(text, names)).toBe('WITHDRAWN');
   });
 
   const postponements: [string, string[]][] = [
-    ['The Issue has been postponed until further notice.', []],
-    ['Postponement of the public issue', []],
-    ['The offer is deferred.', []],
-    ['The issue is rescheduled.', []],
     // reconstructed spelling of the same shape (kept as an extra case; the real one is pinned above)
     ['The issue of Dhanwel Hybrid Seeds Ltd has been postponed', DHANWEL],
   ];
@@ -91,10 +85,43 @@ describe('classifyWithdrawalText (BSE Notes/Remarks/Public_Notices)', () => {
     expect(classifyWithdrawalText(text, names)).toBeNull();
   });
 
-  it('withdrawn wins over postponed when a note carries both', () => {
-    expect(
-      classifyWithdrawalText('The issue was postponed on 01 Sep and the issue has been withdrawn on 03 Sep.'),
-    ).toBe('WITHDRAWN');
+  // PR 2439 review B1/B2: constructed texts and names. A wrong WITHDRAWN can only be undone by an admin.
+  const refused: [string, string[]][] = [
+    ['In case the issue is withdrawn, application money will be refunded.', []],
+    ['The issue is withdrawn if the minimum subscription is not received.', []],
+    ['Refund for the issues has been postponed', []],
+    ['Bids for the issue withdrawn before closing are not counted.', []],
+    ['The NCD issue has been withdrawn.', []],
+    ['The earlier issue has been withdrawn.', []],
+    ['Withdrawal of the issue application is permitted till the closing date.', []],
+    ['The issue of Horizon Infrastructure 2 Limited has been withdrawn', ['Horizon Infrastructure 1 Limited']],
+    ['The issue of Example Properties III Limited has been withdrawn', ['Example Properties II Limited']],
+    ['The issue of Ramesh Textiles Limited has been withdrawn', ['Rajesh Textiles Limited']],
+    ['The issue of Dhanwel Hybrid Seed Limited has been withdrawn', ['Dhanwel Hybrid Seeds Limited']],
+  ];
+  it.each(refused)('does NOT fire on %j', (text, names) => {
+    expect(classifyWithdrawalText(text, names)).toBeNull();
+  });
+
+  it('matches a name with two letters swapped inside one word (BSE 7794 "Hybird")', () => {
+    expect(classifyWithdrawalText(DHANWEL_7794_NOTE, ['Dhanwel Hybird Seeds Limited'])).toBe('POSTPONED');
+  });
+
+  it('withdrawn wins over postponed across a record\'s note fields', () => {
+    expect(classifyRecordNotes(['The issue has been postponed.', 'The issue has been withdrawn.'], [])).toBe('WITHDRAWN');
+  });
+
+  // Whole-note rule (requirement 1.9): a wording that is not listed changes no status; the admin is alerted.
+  it.each([
+    'Public Notice: withdrawal of the public issue',
+    'The issue of Dhanwel Hybrid Seeds Limited, which was postponed, has been withdrawn',
+    'The Issue has been postponed until further notice.',
+    'Postponement of the public issue',
+    'The offer is deferred.',
+    'The issue is rescheduled.',
+    'The issue was postponed on 01 Sep and the issue has been withdrawn on 03 Sep.',
+  ])('not a listed sentence: %j -> no status', (text) => {
+    expect(classifyWithdrawalText(text, DHANWEL)).toBeNull();
   });
 });
 
@@ -150,7 +177,7 @@ describe('deriveBSEStatus with an exchange signal', () => {
     expect(
       deriveBSEStatus(open, close, today, {
         statusCode: 'L',
-        notes: ['', null, 'Public Notice: the issue has been withdrawn'],
+        notes: ['', null, 'Kindly note that the issue has been withdrawn'],
       }),
     ).toBe('WITHDRAWN');
   });

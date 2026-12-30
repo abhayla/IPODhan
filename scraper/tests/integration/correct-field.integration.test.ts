@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import { runCorrection, type Correction } from '../../src/services/admin-correction-apply';
@@ -93,5 +95,49 @@ describe.skipIf(!process.env.DATABASE_URL)('manual field correction on real Post
       .toEqual([{ a: '29.97', b: '41.77' }]);
     expect(await trail('xcf-fy')).toEqual([{ field: 'totalIncomeFy2023', source: 'ADMIN', previous: '9.97' }]);
   });
-});
 
+  it('writes a postponement: status and timetable dates as held ADMIN values', async () => {
+    await seed('xcf-post');
+    const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xcf-post'`))[0].id;
+    await q(sql`UPDATE ipos SET status = 'UPCOMING' WHERE id = ${id}`);
+    await q(sql`INSERT INTO ipo_details (ipo_id, data_source, initiation_of_refunds_date) VALUES (${id}, 'NSE', '2027-01-01')`);
+    const why = { reason: 'issue postponed' };
+    expect(await runCorrection(db as never, ask('xcf-post', 'status', 'UPCOMING', 'POSTPONED'), true)).toMatchObject({ kind: 'WRITTEN' });
+    expect(await runCorrection(db as never, ask('xcf-post', 'refund_date', '2027-01-01', 'blank', why), true)).toMatchObject({ kind: 'WRITTEN' });
+    expect(await q(sql`SELECT i.status::text AS status, d.initiation_of_refunds_date AS refund FROM ipos i JOIN ipo_details d ON d.ipo_id = i.id WHERE i.id = ${id}`))
+      .toEqual([{ status: 'POSTPONED', refund: null }]);
+    expect(await trail('xcf-post')).toMatchObject([{ field: 'initiationOfRefundsDate', source: 'ADMIN' }, { field: 'status', source: 'ADMIN', previous: 'UPCOMING' }]);
+    expect(await q(sql`SELECT field_name AS f FROM field_protection_metadata WHERE ipo_id = ${id} AND is_protected ORDER BY 1`))
+      .toEqual([{ f: 'initiationOfRefundsDate' }, { f: 'status' }]);
+  });
+
+  it('writes the offer split', async () => {
+    await seed('xcf-ofs');
+    const id = (await q(sql`SELECT id FROM ipos WHERE slug = 'xcf-ofs'`))[0].id;
+    await q(sql`INSERT INTO ipo_details (ipo_id, data_source, fresh_issue, ofs_issue) VALUES (${id}, 'NSE', 353000000, 99000000)`);
+    for (const [field, expected, value] of [['ofs_issue', '99000000', '100000000']]) {
+      expect(await runCorrection(db as never, ask('xcf-ofs', field, expected, value), true), field).toMatchObject({ kind: 'WRITTEN' });
+    }
+    expect(await q(sql`SELECT ofs_issue AS ofs, fresh_issue AS fresh FROM ipo_details WHERE ipo_id = ${id}`))
+      .toEqual([{ ofs: '100000000.00', fresh: '353000000.00' }]);
+  });
+
+  // The VPS databases carry a hand-made check from before the migrations; a freshly migrated database does not.
+  it('lets a database with the old status check store every terminal status', async () => {
+    const dir = resolve(__dirname, '../../../web/drizzle/migrations');
+    const file = readdirSync(dir).find((f) => f.endsWith('_ipo_status_check_terminal_states.sql'));
+    const migration = file ? readFileSync(resolve(dir, file), 'utf8') : 'SELECT 1';
+    await seed('xcf-check');
+    const stored: string[] = [];
+    await expect(db.transaction(async (tx) => {
+      await tx.execute(sql`ALTER TABLE ipos ADD CONSTRAINT ipos_status_check CHECK ((status)::text = ANY ((ARRAY['UPCOMING'::character varying, 'OPEN'::character varying, 'LIVE'::character varying, 'CLOSED'::character varying, 'LISTED'::character varying])::text[])) NOT VALID`);
+      for (const statement of migration.split('--> statement-breakpoint')) await tx.execute(sql.raw(statement));
+      for (const status of ['WITHDRAWN', 'POSTPONED', 'DELISTED', 'LISTED']) {
+        await tx.execute(sql`UPDATE ipos SET status = ${status} WHERE slug = 'xcf-check'`);
+        stored.push(status);
+      }
+      tx.rollback();
+    })).rejects.toThrow(/rollback/i);
+    expect(stored).toEqual(['WITHDRAWN', 'POSTPONED', 'DELISTED', 'LISTED']);
+  });
+});

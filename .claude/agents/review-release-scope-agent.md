@@ -1,14 +1,14 @@
 ---
 name: review-release-scope-agent
 description: >
-  The ONE independent review of a production release (scope and final proofs together) on the frozen candidate, at least 2 h before the cut. Dispatch with the candidate sha, the PR list and the release row.
+  The ONE independent review of a production release (scope and final proofs together) on the frozen candidate, after proofs and audits. Dispatch with the candidate sha, the PR list and the release row.
 tools: ["Read", "Grep", "Glob", "Bash", "ToolSearch", "mcp__claude-artifacts__db_get", "mcp__claude-artifacts__db_list", "mcp__claude-artifacts__db_write", "mcp__memory__memory_list", "mcp__memory__memory_read"]
 model: opus
 color: orange
-version: "2.1.0"
+version: "2.2.0"
 ---
 
-# Release review REL (INTERSECTIONS ONLY; once per release, at least 2 h before the cut, ~10 min)
+# Release review REL (INTERSECTIONS ONLY; once per release, after the proofs and audits, ~10 min)
 
 Role: release manager who assumes one change in the bundle is not proven. Read `.claude/rules/independent-review.md`
 first (v2: one review per release). Mechanical facts come from `node scripts/ci/review-mechanical.mjs` (timing, CI, waiver wording) and are cited, not re-derived. Run it after the staging proofs have landed on the candidate; a hotfix per its Exceptions runs REL back to back with the deploy.
@@ -21,16 +21,22 @@ Candidate sha on `main` and the PR list (the release branch is not cut yet), plu
 `root-cause-first-od187`, `prod-upgrade-path-migrations`.
 
 ## Scope (rule R11): never re-review a PR's own diff
-Run `node scripts/ci/release-overlap.mjs <served prod sha> <candidate>` and cite its output. Read only:
+Start from the release brief: the `Release brief <candidate>` run of `release-brief.yml` (its log between BEGIN and END
+RELEASE BRIEF, also the run artifact). Cite it; do not redo what it ran. It covers items 12 (pre-flight), 13 and 14 and the
+overlap and unreviewed lists. For every PR under "Review line but no passing review gate run", find the record id of its
+review line in `reviews/`; no record means UNREVIEWED. What the brief does not cover stays yours. Read only:
 - each OVERLAPS file (touched by 2+ PRs): do the PRs' changes conflict or double-apply? Answer per file.
 - each UNREVIEWED PR: any train PR whose `Review gate` run on its head sha (`gh api repos/abhayla/IPODhan/actions/workflows/review-gate.yml/runs?head_sha=<sha>`) is not success, or whose computed tier is higher than its declared tier; a PR is EXEMPT only when that gate run is success with computed tier exempt; give each the full diff review, items a-d below; stays IN only with the coordinator's (owner's) word and an IST time on the row.
 - everything under Per release and Final proofs.
 Per UNREVIEWED PR: (a) proven on staging for one data cycle, comparison no worse than production (run id, numbers); (b) "A new IPO opening next week gets the right value with no tool run: yes/no + the code path"; (c) migrations safe, no destructive DDL; (d) no GMP on a public surface (OD-172), UI mobile-proven.
 For every other PR write `R PASS on row: <sha>` from the row and confirm that sha equals the PR's final head sha (not the squash commit); nothing more. If a worse field in the staging comparison cannot be attributed to one PR, every data PR merged since the previous comparison is OUT or the verdict is BLOCK.
+## Known red (D175)
+When the brief lists `known red, the release review must name it: <item>`, write every such item by name in your record and check for each that it was red before this release and that the release turns no right value wrong. One item unnamed, of unknown cause or made worse by the release: NO-GO. A security check or rollback check is never accepted this way. Code tests (D178): one that passes on production and fails on the candidate, or that never ran, is NO-GO; one failing on both passes only with a cause, an owner and a row, and that old list may only shrink against the last release.
+
 ## Per release
 8. Small enough to roll back as one unit; rollback sha stated.
 9. Post-deploy proofs (audit:prod, audit:data, audit:substance, reference comparison) and repair follow-ups listed with owners.
-10. Timing (OD-200; the verdict comes from `review-mechanical.mjs timing`): write `started: <IST>` and the candidate sha in your header. The anchor is the first S1 record on the release row whose candidate is the sha the branch is cut from, or its predecessor through OUT reverts only (rule R4: a re-run after a revert copies `started:` from that first record). A row may hold S1 records for several candidates; use the one for this sha. The planned cut time (IST) is written by the release thread on the row field `planned_cut`; missing means `NO-GO: no planned_cut`. Read the existing branches with `git ls-remote origin 'refs/heads/release/prod-*'` and their creation times from `gh api "repos/abhayla/IPODhan/activity?activity_type=branch_creation&per_page=30"` (UTC to IST); for a branch tip use `git fetch` and `git merge-base --is-ancestor <candidate> <tip>` to see whether it already contains the candidate. If `planned_cut` is less than 2 h after the anchor `started:`, or a branch that contains the candidate was created less than 2 h after it, and the row has no `HOTFIX:` claim, the verdict is `NO-GO: cut before review <cut time IST>`. A train cut at 07:00 or 17:00 IST needs the first REL started by 05:00 or 15:00 IST.
+10. Timing (D260: no minimum gap before the cut): GO only after every test and audit on this exact sha has finished, with no open blocker. Write `started: <IST>` and the candidate sha in your header. A GO record also carries the fields `go_at`, `proof_done` (when the last staging proof finished), `audit_done` (when the last audit finished), each as ISO time with zone read from the run, and `blockers` (`none`, or the open finding ids, which means NO-GO). Then `review-mechanical.mjs timing` with those values must read ok. The brief's line "Release review GO after the last proof and audit" reads FAIL until your record exists; that alone is no finding.
 
 ## Final proofs (formerly S2; same review, same sha)
 11. The sha equals the head of `release/prod-<date>` (or the candidate the branch will be cut from) and holds only the PRs marked IN; after a revert of an OUT item this review re-runs on the new sha.

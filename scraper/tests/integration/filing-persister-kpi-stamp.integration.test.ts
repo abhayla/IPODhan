@@ -9,7 +9,8 @@ import { Redis } from 'ioredis';
 import * as schema from '../../../packages/shared/src/db/schema';
 import { FinancialDataRepository } from '../../../packages/shared/src/repositories/financial-data-repository';
 import { hideUnprovenPeriodFigures, type KpiPeriods } from '../../../packages/shared/src/utils/kpi-period';
-import { makeKpiPeriodFillDeps } from '../../src/services/kpi-period-fill.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { makeKpiPeriodFillDeps, runKpiPeriodFill } from '../../src/services/kpi-period-fill.js';
 import { persistFilingExtraction, type FilingPersisterDeps } from '../../src/services/filing-persister.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
@@ -88,20 +89,20 @@ describe('financials persister period stamps', () => {
   });
 });
 
-describe('year fill order (OD-304 condition)', () => {
+describe('year fill window (requirement 1.17)', () => {
   const listedId = '7e1b0c52-0000-4000-8000-00000000b1a6';
   const oldId = '7e1b0c52-0000-4000-8000-00000000b1a7';
   const rows = [
-    { id: listedId, slug: 'just-listed-fixture', closedDaysAgo: 5 },
-    { id: oldId, slug: 'old-listed-fixture', closedDaysAgo: 200 },
+    { id: listedId, slug: 'just-listed-fixture', closedDaysAgo: 7 },
+    { id: oldId, slug: 'old-listed-fixture', closedDaysAgo: 8 },
   ];
-  const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+  const day = (ago: number) => istDayIso(new Date(Date.now() - ago * 86_400_000));
 
   afterAll(async () => {
     for (const r of rows) await db.delete(schema.ipos).where(eq(schema.ipos.id, r.id));
   });
 
-  it('puts a just-listed IPO with the open and upcoming ones, and an old one after them', async () => {
+  it('reads the IPO closed 7 days ago, not the one closed 8 days ago', async () => {
     for (const r of rows) {
       await db.delete(schema.ipos).where(eq(schema.ipos.id, r.id));
       await db.insert(schema.ipos).values({
@@ -111,8 +112,11 @@ describe('year fill order (OD-304 condition)', () => {
       await db.insert(schema.financialData).values({ ipoId: r.id, roe: '10.00' });
     }
     const deps = makeKpiPeriodFillDeps({ db: db as never, redis, filterPatchUnderHold: vi.fn(), fetchHtml: vi.fn(), logger: { info: vi.fn(), warn: vi.fn() } });
-    const live = Object.fromEntries((await deps.loadCandidates()).map((c) => [c.slug, c.live]));
-    expect(live).toMatchObject({ 'just-listed-fixture': true, 'old-listed-fixture': false });
+    const mine = (await deps.loadCandidates()).filter((c) => rows.some((r) => r.slug === c.slug));
+    expect(mine).toHaveLength(2);
+    const asked: string[] = [];
+    await runKpiPeriodFill({ ...deps, loadCandidates: async () => mine, fetchHtml: async (url) => { asked.push(url); return ''; }, save: async () => [] });
+    expect(asked).toEqual(['https://www.chittorgarh.com/ipo/just-listed-fixture/1/']);
   });
 });
 

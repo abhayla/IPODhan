@@ -34,6 +34,13 @@ describe('buildInShort', () => {
     expect(s).toContain('it listed on');
     expect(s).not.toContain('is expected');
   });
+  it('gives no schedule and no invitation to apply for a postponed offer', () => {
+    const s = buildInShort({ ...base, status: 'POSTPONED' });
+    expect(s).toContain('has been postponed');
+    expect(s).not.toContain('Bidding');
+    expect(s).not.toContain('Allotment');
+    expect(s).not.toMatch(/appl(y|ies)/i);
+  });
   it('says nothing about a schedule for a withdrawn offer', () => {
     const s = buildInShort({ ...base, status: 'WITHDRAWN' });
     expect(s).not.toContain('Bidding');

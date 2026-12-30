@@ -49,6 +49,8 @@ const WRITERS: Record<string, Listed> = {
     writers: ['reworkListingGain > listingPerformance', 'writeAdminListingFigures > listingPerformance'],
     check: 'packages/shared/src/services/admin-field-write.ts',
   },
+  // D233: listing price, open and gain from the exchange daily file.
+  'packages/shared/src/services/exchange-override.ts': { writers: ['applyExchangeListingPrice > listingPerformance'], none: 'no new-field rule covers the listing price, open or gain' },
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
   // D94: the plan is gated (`gatePlan`) before `apply` writes it.
   [`${S}/chittorgarh-offer-fill.ts`]: { writers: ['makeChittorgarhOfferFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-offer-fill.ts` },

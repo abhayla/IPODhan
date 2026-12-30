@@ -1305,7 +1305,7 @@ export const scraperSteps = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     cycleId: uuid('cycle_id').notNull(), // one value per `--source=all` run, links every step of that cycle
     step: text('step').notNull(), // one of scraper/src/index.ts's exported STEP_NAMES
-    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'
+    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'; 'running' on a `job:<name>` row (job-run-record.ts) not ended yet
     reason: text('reason'), // required when status='skipped'; the failure message when status='failed'
     durationMs: integer('duration_ms').notNull(),
     // #698: what launched the run that wrote this row - 'schedule' (a cron

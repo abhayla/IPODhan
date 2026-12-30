@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { readChittorgarhKpiPeriods } from '../../../src/scrapers/chittorgarh-detail-financials.js';
 import { extractFinancialsFromDetailHtml } from '../../../src/scrapers/chittorgarh-detail-fields.js';
 import { kpiColumns } from '../../../src/scrapers/chittorgarh-kpi-column.js';
-import { decideKpiPeriods, runKpiPeriodFill, KPI_PERIOD_REREAD_MS, KPI_PERIOD_RETRY_MS, type KpiPeriodCandidate } from '../../../src/services/kpi-period-fill.js';
+import { decideKpiPeriods, makeKpiPeriodFillDeps, runKpiPeriodFill, KPI_PERIOD_REREAD_MS, KPI_PERIOD_RETRY_MS, type KpiPeriodCandidate } from '../../../src/services/kpi-period-fill.js';
 
 const FIX = nodePath.resolve(nodePath.dirname(fileURLToPath(import.meta.url)), '../../fixtures/chittorgarh');
 const read = (f: string) => readFileSync(nodePath.join(FIX, f), 'utf8');
@@ -56,26 +56,60 @@ describe('decideKpiPeriods', () => {
 });
 
 describe('runKpiPeriodFill', () => {
-  const candidate = (slug: string, live: boolean, checkedAt?: number): KpiPeriodCandidate => ({
-    ipoId: slug, slug, companyName: 'x', verifierUrl: `u/${slug}`, live,
+  const candidate = (slug: string, status: string, closeDate: string | null, checkedAt?: number): KpiPeriodCandidate => ({
+    ipoId: slug, slug, companyName: 'x', verifierUrl: `u/${slug}`, status, closeDate,
     stored: { roe: stored(1, null) }, periods: checkedAt ? { checkedAt } : null,
   });
 
-  it('reads open and upcoming issues first, up to the cap, and leaves out rows checked today', async () => {
+  const run = async (rows: KpiPeriodCandidate[], cap?: number) => {
     const read: string[] = [];
     const summary = await runKpiPeriodFill(
       {
-        loadCandidates: async () => [candidate('listed', false), candidate('open', true), candidate('fresh', true, Date.parse('2026-12-23T00:00:00Z')), candidate('old', false)],
-        fetchHtml: async (url) => { read.push(url); return ''; },
+        loadCandidates: async () => rows,
+        fetchHtml: async (url) => { read.push(url.slice(2)); return ''; },
         pageIsOwn: async () => true,
         save: async () => [],
         logger: { info: vi.fn(), warn: vi.fn() },
-        now: () => Date.parse('2026-12-23T01:00:00Z'),
+        // 24 Dec 2026, 06:30 IST
+        now: () => Date.parse('2026-12-24T01:00:00Z'),
       },
-      2
+      cap
     );
-    expect(read).toEqual(['u/open', 'u/listed']);
+    return { read, summary };
+  };
+
+  it('reads only open, upcoming and closed-within-7-days issues (requirement 1.17)', async () => {
+    const { read, summary } = await run([
+      candidate('open', 'OPEN', '2026-12-26'),
+      candidate('upcoming-no-date', 'UPCOMING', null),
+      candidate('six-days', 'CLOSED', '2026-12-18'),
+      candidate('seven-days', 'LISTED', '2026-12-17'),
+      candidate('eight-days', 'LISTED', '2026-12-16'),
+      candidate('old-never-read', 'LISTED', '2025-11-01'),
+      candidate('closed-no-date', 'CLOSED', null),
+      candidate('withdrawn', 'WITHDRAWN', '2026-12-20'),
+    ]);
+    expect(read).toEqual(['open', 'upcoming-no-date', 'six-days', 'seven-days']);
+    expect(summary).toMatchObject({ candidates: 4, read: 4, deferred: 0 });
+  });
+
+  it('reads never-checked rows first, up to the cap, and leaves out rows checked today', async () => {
+    const { read, summary } = await run([
+      candidate('yesterday', 'OPEN', '2026-12-26', Date.parse('2026-12-23T00:00:00Z')),
+      candidate('never', 'OPEN', '2026-12-26'),
+      candidate('today', 'OPEN', '2026-12-26', Date.parse('2026-12-24T00:00:00Z')),
+      candidate('never-2', 'CLOSED', '2026-12-20'),
+    ], 2);
+    expect(read).toEqual(['never', 'never-2']);
     expect(summary).toMatchObject({ candidates: 4, read: 2, deferred: 1 });
+  });
+});
+
+describe('the loaded candidate', () => {
+  it('carries the status and closing date the window is decided on', async () => {
+    const row = { id: 'a', slug: 'a', companyName: 'x', verifierUrl: 'u', status: 'CLOSED', closeDate: '2026-12-20', roe: '1.00' };
+    const deps = makeKpiPeriodFillDeps({ db: { execute: async () => ({ rows: [row] }) } as never, redis: {} as never, filterPatchUnderHold: async () => ({ patch: {}, hold: null }), fetchHtml: async () => '', logger: { info: vi.fn(), warn: vi.fn() } });
+    expect((await deps.loadCandidates())[0]).toMatchObject({ status: 'CLOSED', closeDate: '2026-12-20' });
   });
 });
 
@@ -84,7 +118,7 @@ describe('a page that cannot be read', () => {
     const saved: number[] = [];
     const now = Date.parse('2026-12-23T01:00:00Z');
     const summary = await runKpiPeriodFill({
-      loadCandidates: async () => [{ ipoId: 'a', slug: 'a', companyName: 'x', verifierUrl: 'u', live: false, stored: { roe: stored(1, null) }, periods: null }],
+      loadCandidates: async () => [{ ipoId: 'a', slug: 'a', companyName: 'x', verifierUrl: 'u', status: 'CLOSED', closeDate: '2026-12-20', stored: { roe: stored(1, null) }, periods: null }],
       fetchHtml: async () => { throw new Error('404'); },
       pageIsOwn: async () => true,
       save: async (_c, _d, checkedAt) => { saved.push(checkedAt); return []; },

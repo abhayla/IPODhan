@@ -16,7 +16,23 @@ describe('hardDatesToKeepOnCreate (OD-202)', () => {
     expect(hardDatesToKeepOnCreate('CHITTORGARH', { ...closed, closeDate: TODAY }, TODAY).closeDate).toBe(false);
     expect(hardDatesToKeepOnCreate('CHITTORGARH', { ...closed, openDate: '2026-12-10', closeDate: '2026-12-13' }, TODAY).closeDate).toBe(true);
   });
-  it.each([['UPCOMING'], ['OPEN'], [undefined]])('strips for status %s', (status) => {
+  it.each([['UPCOMING'], ['OPEN']])('keeps the window of a %s CHITTORGARH issue from its first day, never the listing date', (status) => {
+    const live = { status, openDate: '2026-12-14', closeDate: '2026-12-16' };
+    expect(hardDatesToKeepOnCreate('CHITTORGARH', live, TODAY)).toEqual({ openDate: true, closeDate: true, listingDate: false });
+    expect(hardDatesToKeepOnCreate('CHITTORGARH', { ...live, openDate: '2026-12-10', closeDate: TODAY }, TODAY).closeDate).toBe(true);
+  });
+  it.each([['UPCOMING'], ['OPEN']])('strips a %s window that already ended, is reversed, half given or over 21 days', (status) => {
+    for (const w of [
+      { openDate: '2026-11-20', closeDate: '2026-11-24' },
+      { openDate: '2026-12-18', closeDate: '2026-12-16' },
+      { openDate: '2026-12-16' },
+      { closeDate: '2026-12-16' },
+      { openDate: '2026-12-16', closeDate: '2027-01-30' },
+    ]) {
+      expect(hardDatesToKeepOnCreate('CHITTORGARH', { status, ...w }, TODAY)).toEqual({ openDate: false, closeDate: false, listingDate: false });
+    }
+  });
+  it.each([[undefined], ['WITHDRAWN'], ['POSTPONED']])('strips for status %s', (status) => {
     expect(hardDatesToKeepOnCreate('CHITTORGARH', { ...closed, status }, TODAY)).toEqual({ openDate: false, closeDate: false, listingDate: false });
   });
   it('strips when close is missing, open is after close, or the window is over 21 days', () => {

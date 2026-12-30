@@ -35,6 +35,7 @@ export type SkipReason =
   | 'no-listing-source-match'
   | 'no-listing-price'
   | 'kept-exchange-or-admin-price'
+  | 'admin-locked-or-held'
   | 'not-an-ipo'
   | 'listing-date-mismatch'
   | 'implausible-listing-gain';
@@ -54,6 +55,27 @@ export interface SkippedIpo {
 export interface ListingPerformancePlan {
   records: PlannedRecord[];
   skipped: SkippedIpo[];
+}
+
+/**
+ * D233: on an IPO an admin locked, or whose listing price an admin holds, the report writes no listing price, neither
+ * over a stored one nor into a blank: its figure is the day-1 close, and the daily file fills the blank. A record that
+ * repeats the stored price (only the issue price is new) changes no price and stays.
+ */
+export function withoutBlockedListingPrices(
+  plan: ListingPerformancePlan,
+  blockedIds: ReadonlySet<string>,
+  stored: ReadonlyMap<string, StoredListingPrice>
+): ListingPerformancePlan {
+  const writes = ({ ipo, record }: PlannedRecord): boolean =>
+    blockedIds.has(ipo.id) && Number(stored.get(ipo.id)?.listingPrice) !== Number(record.listingPrice);
+  return {
+    records: plan.records.filter((r) => !writes(r)),
+    skipped: [
+      ...plan.skipped,
+      ...plan.records.filter(writes).map(({ ipo }) => ({ ipoId: ipo.id, companyName: ipo.companyName, reason: 'admin-locked-or-held' as const })),
+    ],
+  };
 }
 
 /** What the database already holds for one IPO's listing price, and who wrote it. */

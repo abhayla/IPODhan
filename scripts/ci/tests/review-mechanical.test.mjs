@@ -1,7 +1,8 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
+import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-import { prGateRuns, prGatePatterns, ciReading, shaMatches, cutTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages } from '../review-mechanical.mjs';
+import { prGateRuns, prGatePatterns, ciReading, shaMatches, goTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages, paperworkReading } from '../review-mechanical.mjs';
 
 test('ciReading names every non-green check and every missing required check', () => {
   const r = ciReading([
@@ -28,39 +29,63 @@ test('shaMatches needs 7+ hex and a prefix of the head', () => {
   assert.equal(shaMatches(undefined, 'abc'), false);
 });
 
-test('cutTiming: 2 h gap, HOTFIX, and unmeasured never passes', () => {
-  const s = '2026-12-16T09:30:00Z';
-  assert.equal(cutTiming({ started: s, plannedCut: '2026-12-16T11:30:00Z' }).ok, true);
-  assert.equal(cutTiming({ started: s, plannedCut: '2026-12-16T11:29:00Z' }).ok, false);
-  assert.equal(cutTiming({ started: s, plannedCut: '2026-12-16T13:00:00Z', branchCreated: '2026-12-16T10:00:00Z' }).ok, false);
-  assert.equal(cutTiming({ started: s, plannedCut: '2026-12-16T09:40:00Z', hotfix: true }).ok, true);
-  assert.equal(cutTiming({ plannedCut: '2026-12-16T11:30:00Z' }).ok, false);
-  assert.equal(cutTiming({ started: s }).ok, false);
+const CANDIDATE = '0123456789abcdef0123456789abcdef01234567';
+const GOOD = {
+  candidate: CANDIDATE, goSha: CANDIDATE.slice(0, 12), goAt: '2026-12-26T15:10:00+05:30',
+  proofDone: '2026-12-26T14:30:00+05:30', auditDone: '2026-12-26T14:45:00+05:30', blockers: 'none',
+};
+const go = (over) => goTiming({ ...GOOD, ...over });
+
+test('goTiming passes a GO on the candidate, after the last proof and audit, with no open blocker', () => {
+  assert.equal(go({}).ok, true, go({}).why);
+  assert.equal(go({ goSha: CANDIDATE }).ok, true);
 });
 
-test('cutTiming rejects times without a zone (B39), same answer on any host zone', () => {
-  // B37 W1 case: 05:30 IST vs a 07:00 cut is 90 min (FAIL); read as UTC it was 420 min (false pass).
-  const noZone = cutTiming({ started: '2026-12-17T05:30:00', plannedCut: '2026-12-17T07:00:00' });
-  assert.equal(noZone.ok, false);
-  assert.match(noZone.why, /zone/);
-  assert.equal(cutTiming({ started: '2026-12-17T05:30:00+05:30', plannedCut: '2026-12-17T07:00:00+05:30' }).ok, false);
-  assert.equal(cutTiming({ started: '2026-12-17T05:30:00+05:30', plannedCut: '2026-12-17T07:00:00Z' }).ok, true);
-  assert.equal(cutTiming({ started: '2026-12-16T09:30:00Z', plannedCut: '2026-12-16T17:00:00' }).ok, false);
-  assert.equal(cutTiming({ started: '2026-12-16T09:30:00Z', plannedCut: '2026-12-16T17:00:00Z', branchCreated: '2026-12-16T12:00' }).ok, false);
-  assert.equal(cutTiming({ started: '2026-12-16', plannedCut: '2026-12-17' }).ok, false);
-  assert.equal(cutTiming({ started: '16 Dec 2026 09:30', plannedCut: '2026-12-16T17:00:00Z' }).ok, false);
-  assert.equal(cutTiming({ started: '2026-12-16T15:00:00+05:30', plannedCut: '2026-12-16T17:00:00+05:30' }).ok, true);
-  assert.equal(cutTiming({ started: '2026-12-16T05:00:00Z', plannedCut: '2026-12-16T07:00:00Z' }).ok, true);
-  assert.equal(cutTiming({ started: '2026-12-16T05:00:01Z', plannedCut: '2026-12-16T07:00:00Z' }).ok, false);
+test('goTiming passes at once: a GO one second after the last audit needs no time gap (D260)', () => {
+  assert.equal(go({ goAt: '2026-12-26T14:45:01+05:30' }).ok, true);
 });
 
-test('cutTiming gives the same answer under TZ=UTC and TZ=Asia/Kolkata', async () => {
-  // Mixed input: old code read the zoneless cut in the host zone (420 min on UTC, 90 min on IST), so it differed by host.
-  const { execFileSync } = await import('node:child_process'); // install-order-ok: builtins-only child, imports no package
-  const code = "import('./scripts/ci/review-mechanical.mjs').then(m=>console.log(JSON.stringify([m.cutTiming({started:'2026-12-17T05:30:00+05:30',plannedCut:'2026-12-17T07:00:00'}).ok,m.cutTiming({started:'2026-12-17T05:30:00+05:30',plannedCut:'2026-12-17T07:00:00+05:30'}).ok])))";
-  const run = (tz) => execFileSync(process.execPath, ['-e', code], { env: { ...process.env, TZ: tz }, encoding: 'utf8' }).trim();
-  assert.equal(run('UTC'), '[false,false]');
-  assert.equal(run('Asia/Kolkata'), '[false,false]');
+test('goTiming refuses a GO that is not on the exact candidate sha', () => {
+  assert.match(go({ goSha: 'fedcba987654' }).why, /not on the candidate/);
+  assert.equal(go({ goSha: CANDIDATE.slice(0, 11) }).ok, false);
+  assert.equal(go({ goSha: undefined }).ok, false);
+  assert.match(go({ candidate: CANDIDATE.slice(0, 12) }).why, /full 40-hex/);
+});
+
+test('goTiming refuses a GO recorded before the last proof or the last audit finished', () => {
+  assert.match(go({ goAt: '2026-12-26T14:20:00+05:30' }).why, /before the last staging proof/);
+  assert.match(go({ goAt: '2026-12-26T14:40:00+05:30' }).why, /before the last audit/);
+  assert.equal(go({ goAt: GOOD.auditDone }).ok, false);
+});
+
+test('goTiming refuses an open or unstated blocker', () => {
+  assert.match(go({ blockers: 'B1,B2' }).why, /open blocker\(s\): B1,B2/);
+  assert.match(go({ blockers: undefined }).why, /unmeasured/);
+});
+
+test('goTiming refuses a time that is missing or has no zone (B39)', () => {
+  for (const key of ['goAt', 'proofDone', 'auditDone']) {
+    assert.match(go({ [key]: undefined }).why, /unmeasured/);
+    assert.match(go({ [key]: '2026-12-26T15:10:00' }).why, /unmeasured/);
+    assert.equal(go({ [key]: '2026-12-26' }).ok, false);
+  }
+});
+
+test('goTiming gives the same answer under TZ=UTC and TZ=Asia/Kolkata', async () => {
+  const code = `import('./scripts/ci/review-mechanical.mjs').then(m=>console.log(JSON.stringify(m.goTiming(${JSON.stringify(GOOD)}).ok)))`;
+  for (const TZ of ['UTC', 'Asia/Kolkata']) {
+    assert.equal(execFileSync(process.execPath, ['-e', code], { // install-order-ok: the child imports review-mechanical.mjs, builtins only
+      encoding: 'utf8', env: { ...process.env, TZ } }).trim(), 'true');
+  }
+});
+
+test('the timing command takes the flags the rule documents and exits 1 on a refusal', async () => {
+  // install-order-ok: review-mechanical.mjs imports builtins and sibling scripts only
+  const run = (blockers) => spawnSync(process.execPath, ['scripts/ci/review-mechanical.mjs', 'timing',
+    `--candidate=${CANDIDATE}`, `--go-sha=${GOOD.goSha}`, `--go-at=${GOOD.goAt}`,
+    `--proof-done=${GOOD.proofDone}`, `--audit-done=${GOOD.auditDone}`, `--blockers=${blockers}`], { encoding: 'utf8' });
+  assert.equal(run('none').status, 0);
+  assert.equal(run('B1').status, 1);
 });
 
 test('parseZoned accepts Z, offsets and a space separator only', () => {
@@ -130,4 +155,108 @@ test('ciReading: Review lines red on a live draft is expected (row B24); on a re
   assert.deepEqual(ciReading(runs, ['lint', 'Review lines']).bad, ['Review lines: failure']);
   const other = [{ ...runs[0], conclusion: 'failure' }, runs[1]];
   assert.deepEqual(ciReading(other, [], { draft: true }).bad, ['lint: failure']);
+});
+
+const head = 'b'.repeat(40);
+const good = 'Review tier: 1\nTracker row: E-x\n\n## Self-check\n- clock: IST\n\nFix kind: LIVE-PATH\nSpec case: none - no new case\nLive values: PASS @ bbbbbbbbbbbb';
+const reading = (over = {}) => paperworkReading({
+  pr: { body: good, title: 'fix(scraper): x', mergeable: true, head: { sha: head }, ...over.pr },
+  filenames: over.filenames ?? ['scraper/src/a.ts'],
+  computed: { tier: '1', rank: 2, scriptOnly: false, ...over.computed },
+  row: over.row === undefined ? { data: { id: 'E-x', author_model: 'claude-sonnet-5-6' } } : over.row,
+  checkRuns: over.checkRuns ?? [{ name: 'unit', status: 'completed', conclusion: 'success' }, { name: 'Review lines', status: 'completed', conclusion: 'failure' }],
+  statuses: [],
+  required: ['unit'],
+});
+
+test('paperwork passes with a red Review lines check, which cannot be green before the review', () => {
+  assert.deepEqual(reading().bad, []);
+});
+
+test('each paperwork fault is named', () => {
+  const bad = (over) => reading(over).bad.join('; ');
+  assert.match(bad({ pr: { body: good.replace('## Self-check\n- clock: IST\n', '## Self-check\n\n## Other\ntext') } }), /Self-check/);
+  assert.match(bad({ pr: { body: good.replace('Fix kind: LIVE-PATH', '') } }), /Fix kind/);
+  assert.match(bad({ pr: { body: good.replace('Tracker row: E-x', '') } }), /Tracker row/);
+  assert.match(bad({ pr: { body: good.replace('tier: 1', 'tier: 2') } }), /less strict/);
+  assert.match(bad({ row: null }), /tracker row not read/);
+  assert.match(bad({ row: { id: 'E-x' } }), /no author_model/);
+  assert.match(bad({ row: { id: 'E-y', author_model: 'm' } }), /row file is E-y/);
+  assert.match(bad({ pr: { mergeable: false } }), /merge conflict/);
+  assert.match(bad({ checkRuns: [{ name: 'unit', status: 'in_progress', conclusion: null }] }), /unit: in_progress/);
+});
+
+test('a live values waiver needs the run line and one line per value on this head', () => {
+  const by = 'coordinator (owner) 10:00 IST';
+  const sha = 'bbbbbbbbbbbb';
+  const waiver = (n, run, ...values) => `${good.replace(`PASS @ ${sha}`, `WAIVED @ ${sha} - ${n} values, read in the RHP ${by}`)}\n${run}\n`
+    + values.map(([v, at = sha]) => `Live value waived @ ${at}: ${v} :: RHP page 12, offer table row ${by}`).join('\n');
+  const bad = (body) => reading({ pr: { body } }).bad.join('; ');
+  const run = `Live values run: @ ${sha} 2 values need a waiver`;
+  assert.equal(bad(waiver(2, run, ['a ipos.x'], ['a ipos.y'])), '');
+  assert.match(bad(waiver(0, '')), /needs the script's line/);
+  assert.match(bad(waiver(0, run)), /needs 2 values waived/);
+  assert.match(bad(waiver(2, run, ['a ipos.x'], ['A  ipos.X'])), /carries 1/);
+  assert.match(bad(waiver(2, run, ['a ipos.x'], ['a ipos.y', 'aaaaaaaaaaaa'])), /carries 1/);
+});
+
+test('a read or save path change needs the live values line on the exact head', () => {
+  const bad = (body, filenames) => reading({ pr: { body }, filenames }).bad.join('; ');
+  const without = good.replace('\nLive values: PASS @ bbbbbbbbbbbb', '');
+  for (const f of ['scraper/src/services/filing-persister.ts', 'scraper/scripts/extract_filing.py', 'scraper/scripts/persist-filing.ts', 'packages/shared/src/repositories/r.ts', 'packages/shared/src/utils/s.ts']) {
+    assert.match(bad(without, [f]), /live-value-check/, f);
+  }
+  assert.doesNotMatch(bad(without, ['web/app/page.tsx', 'scraper/src/a.test.ts', 'scraper/scripts/test_x.py']), /live-value/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'PASS @ aaaaaaaaaaaa'), undefined), /is not the head/);
+  assert.match(bad(good.replace('PASS @', 'PARTIAL-PASS @'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'CANNOT-JUDGE @ bbbbbbbbbbbb'), undefined), /live-value-check/);
+  assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - looks fine'), undefined), /live-value-check/);
+  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - 0 values, exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST\nLive values run: @ bbbbbbbbbbbb 0 values need a waiver'), undefined), '');
+});
+
+test('exempt and script-only PRs are not sent to a reviewer', () => {
+  assert.equal(reading({ computed: { tier: 'exempt', rank: 0 } }).review, false);
+  assert.match(reading({ computed: { tier: '2', rank: 1, scriptOnly: true } }).why, /Review: SCRIPT/);
+});
+
+test('a cancelled unexpanded matrix job is superseded only by a green expanded one', () => {
+  const ghost = { name: 'Read (${{ matrix.shard }}/2)', status: 'completed', conclusion: 'cancelled' };
+  assert.equal(ciReading([ghost, { name: 'Read (1/2)', status: 'completed', conclusion: 'success' }]).ok, true);
+  assert.equal(ciReading([ghost, { name: 'unit', status: 'completed', conclusion: 'success' }]).ok, false);
+});
+
+test('a scraper, write path or reader change records its case in a module spec or says why not', () => {
+  const bare = good.replace('\nSpec case: none - no new case', '');
+  const bad = (body, filenames, pr = {}) => reading({ pr: { body, ...pr }, filenames }).bad.join('; ');
+  for (const f of ['scraper/src/a.ts', 'scraper/scripts/extract_filing.py', 'packages/shared/src/write-path/x.ts']) {
+    assert.match(bad(bare, [f]), /Spec case/, f);
+    assert.equal(bad(good, [f]), '', f);
+    assert.equal(bad(`${bare}\nSpec case: module 3 page - Oswal P/E range`, [f]), '', f);
+    assert.match(bad(bare, [f, 'docs/modules/document-reading-spec.md']), /Spec case/, 'the pointer file records nothing');
+  }
+  assert.match(bad(`${bare}\nSpec case: none`, ['scraper/src/a.ts']), /Spec case/, 'a reason is required');
+  assert.match(bad(`${bare}\nSpec case: module 3 page`, ['scraper/src/a.ts']), /Spec case/, 'the case must be named');
+  for (const empty of ['none', 'module 3 page']) assert.match(bad(`${bare}\nSpec case: ${empty}\nReview tier: 1`, ['scraper/src/a.ts']), /Spec case/, `${empty}: the next line is not the reason`);
+  assert.match(bad(`${bare}\n<!-- Spec case: none - hidden -->`, ['scraper/src/a.ts']), /Spec case/);
+  for (const f of ['scraper/tests/a.test.ts', 'scraper/scripts/test_extract.py', 'web/app/page.tsx']) assert.equal(bad(bare, [f]), '', f);
+  assert.equal(bad(`${bare}\nGroup members: #1, #2`, ['scraper/src/a.ts']), '');
+  const passed = `${bare}\nReview: PASS @ ${head.slice(0, 12)}`;
+  assert.equal(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), '', 'already open with a PASS');
+  assert.match(bad(passed, ['scraper/src/a.ts'], { created_at: '2026-12-27T08:00:00Z' }), /Spec case/);
+  assert.match(bad(bare, ['scraper/src/a.ts'], { created_at: '2026-12-26T08:00:00Z' }), /Spec case/, 'open without a PASS');
+});
+
+// Row E-github-checks-queued: PR Gate skips lint and unit tests on a draft. Skipped must never read as tested.
+test('ciReading reports skipped lint and unit tests as not run, on a draft and on a PR just marked ready', () => {
+  const runs = [
+    { name: REQUIRED_PR_CHECKS[0], status: 'completed', conclusion: 'skipped' },
+    { name: REQUIRED_PR_CHECKS[1], status: 'completed', conclusion: 'success' },
+    { name: 'Web production build (next build)', status: 'completed', conclusion: 'skipped' },
+  ];
+  for (const draft of [true, false]) {
+    const r = ciReading(runs, REQUIRED_PR_CHECKS, { draft });
+    assert.equal(r.ok, false);
+    assert.equal(r.bad.length, 1);
+    assert.match(r.bad[0], /^Lint, Type-check & Unit Tests: not run/);
+  }
 });

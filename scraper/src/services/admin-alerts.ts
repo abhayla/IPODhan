@@ -24,6 +24,7 @@ import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { ADMIN_ONLY_CONFLICT_REASONS, WRITER_BOOKKEEPING_FIELDS } from '@ipodhan/shared/utils/conflict-reasons';
 import { logger } from '../utils/logger.js';
+import { SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
 import { RELAUNCH_CLEARED_AUDIT_ACTION, type RelaunchClearSummary } from '@ipodhan/shared/services/relaunch-admin-clear';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
@@ -35,13 +36,17 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
   'new-disagreement': 'New disagreement',
   'newer-document-disagrees': 'Newer document disagrees with an admin value',
   'relaunch-cleared': 'Relaunch cleared admin values',
+  'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
+  'sme-category-blank': 'Category subscription blank with no reason',
+  'sme-category-not-proven': 'Category blank on purpose, not proven',
+  'sme-nii-market-maker': "NII still counts the market maker's shares",
 };
 
 /**
@@ -53,6 +58,7 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
 export const DIGEST_AUDIT_ACTIONS: Readonly<Record<string, AdminEventType>> = {
   'Exchange Override': 'od106-exchange-replaced',
   [RELAUNCH_CLEARED_AUDIT_ACTION]: 'relaunch-cleared',
+  [SYMBOL_JOIN_REFUSED_ACTION]: 'symbol-join-refused',
 };
 
 /** UPCOMING or OPEN: the only statuses that get an instant alert (OD-112). */
@@ -117,6 +123,8 @@ export interface RecordedAdminEvent {
   field: string;
   detail: string;
   companyName?: string;
+  /** A refused symbol join: the record that was not joined (the event's IPO is the page holding the symbol). */
+  record?: string;
   /** audit_logs.id for an audit-row event (the digest dedupes the overlap by it); absent on store events. */
   auditId?: string;
 }
@@ -282,6 +290,41 @@ export async function sendAdminInstant(
   }
 }
 
+/** Rows named in a wrong-close alert; the job's log line holds the full list. */
+export const WRONG_CLOSE_ALERT_MAX_ROWS = 10;
+
+/**
+ * Requirement 1.16: the closed-IPO job found fields marked as filled that should not be. One alert with
+ * the count per environment and job night, claimed only once accepted (OD-93). Never throws.
+ */
+export async function sendAdminWrongCloses(
+  report: { wrong: number; rows: ReadonlyArray<{ slug: string; field: string; reason: string }> },
+  night: string,
+  deps?: Pick<AdminAlertDeps, 'env' | 'isClaimed' | 'claim' | 'send'>
+): Promise<void> {
+  if (report.wrong <= 0) return;
+  try {
+    const d = deps ?? (await defaultDeps());
+    const env = d.env ?? process.env.DEPLOY_SLOT ?? 'unknown-env';
+    const key = `admin-wrong-close:${env}:${night}`;
+    if (await d.isClaimed(key)) return;
+    const lines = report.rows.slice(0, WRONG_CLOSE_ALERT_MAX_ROWS).map((r) => `${r.slug} ${r.field} ${r.reason} ${editorLink(r.slug)}`);
+    const rest = report.wrong - lines.length;
+    const out = await d.send('P2', `[${env}] Closed IPO fields wrongly marked as filled: ${report.wrong}`, {
+      body: [...lines, ...(rest > 0 ? [`and ${rest} more (closed-IPO job log)`] : [])].join('\n'),
+      type: 'admin-wrong-close',
+      dedupeKey: key,
+    });
+    if (!out.sent) {
+      logger.warn({ key, reason: out.reason ?? 'unknown' }, 'Admin wrong-close alert NOT sent - will retry on the next job run');
+      return;
+    }
+    await d.claim(key);
+  } catch (err) {
+    logger.warn({ reason: err instanceof Error ? err.message : String(err) }, 'Admin wrong-close alert failed (non-fatal)');
+  }
+}
+
 // ---------------------------------------------------------------- digest
 
 /** One IPO's open admin-queue counts. */
@@ -320,6 +363,16 @@ export interface AdminDigestDeps {
   sentAuditIds?(): Promise<Set<string>>;
   /** Records the audit ids this digest listed, after the Notifier accepted it. */
   markSentAuditIds?(ids: string[]): Promise<void>;
+  /**
+   * Events an earlier message had no room for. They are listed first in the next one; whatever still does
+   * not fit is saved again. Without these two a cut event is only left unmarked, and its window moves on.
+   */
+  loadCarried?(): Promise<RecordedAdminEvent[]>;
+  saveCarried?(events: RecordedAdminEvent[]): Promise<void>;
+  /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
+  loadJobFailureLines?(since: Date): Promise<string[]>;
+  /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
+  loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
   lastSentAt?(): Promise<Date | null>;
   markSent?(at: Date): Promise<void>;
@@ -338,6 +391,42 @@ export interface AdminDigestResult {
 /** Max IPO blocks in one message (a Telegram message is capped at 4096 characters). */
 export const DIGEST_MAX_IPOS = 25;
 
+/** A message is one Telegram message; the job lines and the SME part are kept inside it. */
+export const DIGEST_MAX_CHARS = 4096;
+/** Room for the title, the IPO list's first line and its closing "more IPO(s)" line. */
+const DIGEST_FIXED_CHARS = 500;
+/** The title and the line break under it. */
+const DIGEST_TITLE_CHARS = 120;
+
+export interface DigestSmeEntry {
+  line: string;
+  /** Saves the findings on this line as reported. Called only after an accepted message held the line. */
+  accepted(): Promise<void>;
+}
+
+export interface DigestSmePart {
+  /** Set when the check did not finish. */
+  failure: string | null;
+  entries: DigestSmeEntry[];
+}
+
+/** The SME lines that fit in `room` characters; an entry left out is not saved, so it comes again. */
+function fitSmePart(part: DigestSmePart | null, room: number): { lines: string[]; listed: DigestSmeEntry[] } {
+  if (!part || (!part.failure && part.entries.length === 0)) return { lines: [], listed: [] };
+  const lines = ['SME category figures:', ...(part.failure ? [part.failure] : [])];
+  const listed: DigestSmeEntry[] = [];
+  let used = lines.join('\n').length;
+  for (const entry of part.entries) {
+    if (used + entry.line.length + 1 > room) break;
+    used += entry.line.length + 1;
+    lines.push(entry.line);
+    listed.push(entry);
+  }
+  const rest = part.entries.length - listed.length;
+  if (rest > 0) lines.push(`... and ${rest} more SME IPO(s), in the next message`);
+  return { lines, listed };
+}
+
 interface IpoBlock {
   slug: string;
   companyName: string;
@@ -346,6 +435,8 @@ interface IpoBlock {
   disagreements: number;
   missing: number;
   events: Map<string, number>;
+  /** Every event behind those counts, the duplicates too: what is left out if the block is not shown. */
+  raw: RecordedAdminEvent[];
 }
 
 /**
@@ -358,17 +449,100 @@ export function eventDay(at: string): string {
   return Number.isNaN(ms) ? 'unknown-day' : istDayIso(new Date(ms));
 }
 
+/**
+ * One IPO + type + field (+ IST day) is one event even when both the digest store and the audit trail hold
+ * it; the two name a field as `table.field` or bare, so only the field part is compared. Two records refused
+ * on one page are two events.
+ */
+function eventKey(e: RecordedAdminEvent): string {
+  // A refusal is a standing condition that comes back every day: one record and page is one line.
+  if (isRefusal(e)) return `${e.ipoId}|${e.type}|${e.record ?? e.detail}`;
+  return `${e.ipoId}|${e.type}|${e.field.split('.').pop()}|${eventDay(e.at)}|${e.record ?? ''}`;
+}
+
+const isRefusal = (e: RecordedAdminEvent): boolean => e.type === 'symbol-join-refused';
+
+const eventLabel = (e: RecordedAdminEvent): string => `${ADMIN_EVENT_LABELS[e.type]} (${e.record ?? e.field})`;
+
+/** The events an earlier message cut, as many as fit in `room` characters; the rest wait for the next one. */
+function fitCarried(carried: RecordedAdminEvent[], room: number): { lines: string[]; listed: RecordedAdminEvent[]; left: RecordedAdminEvent[] } {
+  const groups = new Map<string, RecordedAdminEvent[]>();
+  for (const e of carried) groups.set(eventKey(e), [...(groups.get(eventKey(e)) ?? []), e]);
+  if (groups.size === 0) return { lines: [], listed: [], left: [] };
+  const lines = ['Left out of an earlier message:'];
+  const listed: RecordedAdminEvent[] = [];
+  const left: RecordedAdminEvent[] = [];
+  let used = lines[0].length;
+  let missing = 0;
+  for (const group of groups.values()) {
+    const e = group[0];
+    const line = `- ${e.companyName ?? e.slug} (${e.status}): ${eventLabel(e)} on ${eventDay(e.at)} - ${editorLink(e.slug)}`;
+    if (missing === 0 && used + line.length + 1 <= room) {
+      used += line.length + 1;
+      lines.push(line);
+      listed.push(...group);
+    } else {
+      missing++;
+      left.push(...group);
+    }
+  }
+  if (missing > 0) lines.push(`... and ${missing} more left-out line(s), in the next message`);
+  return { lines, listed, left };
+}
+
+/** Events kept for a later message. Beyond this the oldest go, refusals first: audit_logs still holds them. */
+export const DIGEST_MAX_CARRIED = 100;
+
+/** One saved event per line, the latest, and never more than the cap. */
+function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
+  const lines = new Map<string, RecordedAdminEvent>();
+  for (const e of cut) {
+    const held = lines.get(eventKey(e));
+    if (!held || held.at <= e.at) lines.set(eventKey(e), e);
+  }
+  const kept = [...lines.values()];
+  const over = kept.length - DIGEST_MAX_CARRIED;
+  if (over <= 0) return kept;
+  const dropped = new Set(
+    [...kept].sort((a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.at.localeCompare(b.at)).slice(0, over)
+  );
+  logger.warn({ dropped: over, cap: DIGEST_MAX_CARRIED }, 'Admin digest: more left-out events than are kept - the oldest are only in the audit log');
+  return kept.filter((e) => !dropped.has(e));
+}
+
+/**
+ * Refused symbol joins come last and take only the room the IPO lines leave; the first line, with the count and
+ * the page that lists them all, is always there.
+ */
+function refusalPart(refusals: RecordedAdminEvent[][], room: number): { lines: string[]; omitted: RecordedAdminEvent[] } {
+  if (refusals.length === 0) return { lines: [], omitted: [] };
+  const lines = [`Not joined by symbol, check for a second page (${refusals.length}): ${publicBaseUrl()}/admin/audit`];
+  const omitted: RecordedAdminEvent[] = [];
+  let used = lines[0].length;
+  for (const group of refusals) {
+    const e = group[group.length - 1];
+    const line = `- ${e.record ?? e.detail} not joined to ${e.companyName ?? e.slug} (${e.status}), ${eventDay(e.at)} - ${editorLink(e.slug)}`;
+    if (omitted.length === 0 && used + line.length + 1 <= room) {
+      used += line.length + 1;
+      lines.push(line);
+    } else {
+      omitted.push(...group);
+    }
+  }
+  return { lines, omitted };
+}
+
 /** Pure: the digest's title and body, grouped by IPO, live first. */
 export function buildAdminDigest(
   counts: QueueCountRow[],
   events: RecordedAdminEvent[],
-  opts: { env: string; day: string; windowLabel?: string }
-): { title: string; body: string; ipos: number } {
+  opts: { env: string; day: string; windowLabel?: string; maxListChars?: number; maxBodyChars?: number }
+): { title: string; body: string; ipos: number; omitted: RecordedAdminEvent[] } {
   const blocks = new Map<string, IpoBlock>();
   const blockFor = (slug: string, companyName: string, status: string, nearest: string | null): IpoBlock => {
     let b = blocks.get(slug);
     if (!b) {
-      b = { slug, companyName, status, nearest, disagreements: 0, missing: 0, events: new Map() };
+      b = { slug, companyName, status, nearest, disagreements: 0, missing: 0, events: new Map(), raw: [] };
       blocks.set(slug, b);
     }
     return b;
@@ -380,14 +554,18 @@ export function buildAdminDigest(
     b.missing += c.missing;
   }
   const seen = new Set<string>();
+  const refusals = new Map<string, RecordedAdminEvent[]>();
   for (const e of events) {
-    // One IPO + type + field (+ IST day) is one event even when both the digest store and the audit
-    // trail hold it; the two name a field as `table.field` or bare, so only the field part is compared.
-    const k = `${e.ipoId}|${e.type}|${e.field.split('.').pop()}|${eventDay(e.at)}`;
+    if (isRefusal(e)) {
+      refusals.set(eventKey(e), [...(refusals.get(eventKey(e)) ?? []), e]);
+      continue;
+    }
+    const b = blockFor(e.slug, e.companyName ?? e.slug, e.status, null);
+    b.raw.push(e);
+    const k = eventKey(e);
     if (seen.has(k)) continue;
     seen.add(k);
-    const b = blockFor(e.slug, e.companyName ?? e.slug, e.status, null);
-    const label = `${ADMIN_EVENT_LABELS[e.type]} (${e.field})`;
+    const label = eventLabel(e);
     b.events.set(label, (b.events.get(label) ?? 0) + 1);
   }
   const ordered = [...blocks.values()].sort((a, b) => {
@@ -414,21 +592,32 @@ export function buildAdminDigest(
   const lines: string[] = [
     `${ordered.length} IPO(s) need attention (${liveCount} live): ${totalDis} disagreement(s), ${totalMiss} missing value(s), ${totalEvents} event(s) ${opts.windowLabel ?? 'in the last 24 h'}.`,
   ];
+  let listChars = 0;
+  let shown = 0;
   for (const b of ordered.slice(0, DIGEST_MAX_IPOS)) {
     const parts: string[] = [];
     if (b.disagreements) parts.push(`${b.disagreements} disagreement(s)`);
     if (b.missing) parts.push(`${b.missing} missing`);
     for (const [label, n] of b.events) parts.push(`${label} x${n}`);
-    lines.push(`- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`);
+    const line = `- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`;
+    listChars += line.length + 1;
+    if (opts.maxListChars !== undefined && listChars > opts.maxListChars) break;
+    lines.push(line);
+    shown++;
   }
-  if (ordered.length > DIGEST_MAX_IPOS) {
-    const rest = ordered.slice(DIGEST_MAX_IPOS);
-    lines.push(`... and ${rest.length} more IPO(s); full list: ${publicBaseUrl()}/admin/conflicts`);
+  const rest = ordered.slice(shown);
+  if (rest.length > 0) {
+    const events = rest.reduce((s, b) => s + [...b.events.values()].reduce((x, y) => x + y, 0), 0);
+    const next = events > 0 ? ` not shown, ${events} event line(s) of theirs come in the next message` : '';
+    lines.push(`... and ${rest.length} more IPO(s)${next}; full list: ${publicBaseUrl()}/admin/conflicts`);
   }
+  const refused = refusalPart([...refusals.values()], (opts.maxBodyChars ?? Infinity) - lines.join('\n').length - 1);
+  lines.push(...refused.lines);
   return {
     title: `[${opts.env}] Admin digest ${opts.day}: ${ordered.length} IPO(s), ${liveCount} live`,
     body: lines.join('\n'),
     ipos: ordered.length,
+    omitted: [...rest.flatMap((b) => b.raw), ...refused.omitted],
   };
 }
 
@@ -468,23 +657,49 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     seen.add(e.auditId);
     return true;
   });
-  const events = [...storeEvents, ...freshAudit];
+  const carried = deps.loadCarried ? await deps.loadCarried() : [];
+  const carriedIds = new Set(carried.flatMap((e) => (e.auditId ? [e.auditId] : [])));
+  // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
+  const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
+  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
+  const room = DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length;
+  const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room);
+  const sme = fitSmePart(deps.loadSmePart ? await deps.loadSmePart(now) : null, room - earlier.lines.join('\n').length);
+  const before = [...jobPart, ...earlier.lines, ...sme.lines].join('\n');
   const digest = buildAdminDigest(counts, events, {
     env,
     day,
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
+    // A line past the channel's limit is cut or refused there, after it was counted as sent.
+    maxListChars: DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - before.length,
+    maxBodyChars: DIGEST_MAX_CHARS - DIGEST_TITLE_CHARS - before.length,
   });
-  const out = await deps.send('P2', digest.title, { body: digest.body, type: 'admin-digest', dedupeKey: key });
+  // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
+  const body = [...jobPart, ...earlier.lines, ...sme.lines, digest.body].join('\n');
+  const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
+  const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
   if (!out.sent) {
     logger.warn({ key, reason: out.reason }, 'Admin digest NOT sent - will retry on the next data wake');
     return { ...base, due: true, ipos: digest.ipos, reason: out.reason ?? 'unknown' };
   }
   try {
     await deps.claim(key);
+    // Saved before the window moves: if this write fails the next digest reads the same window again.
+    const cut = [...earlier.left, ...digest.omitted];
+    if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
     if (deps.markSent) await deps.markSent(now);
-    if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen]);
+    const cutIds = new Set(cut.map((e) => e.auditId));
+    if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen].filter((id) => !cutIds.has(id)));
   } catch (err) {
     logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'Admin digest sent, but its claim / last-sent write FAILED - the Notifier dedupeKey guards a repeat');
+  }
+  for (const entry of sme.listed) {
+    try {
+      await entry.accepted();
+    } catch (err) {
+      logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'SME category finding sent, but not saved as reported - it will be sent again');
+    }
   }
   logger.info({ key, ipos: digest.ipos }, 'Admin digest sent (OD-112)');
   return { ...base, due: true, sent: true, ipos: digest.ipos };
@@ -526,6 +741,33 @@ export function redisSentAuditIds(
     },
     set: async (ids: string[]): Promise<void> => {
       await redis.set(key, JSON.stringify(ids), 'EX', ttlSeconds);
+    },
+  };
+}
+
+export const digestCarriedKey = (env: string): string => `admin-digest-carried:${env}`;
+
+/** Redis-backed list of the events cut from the last accepted digest (replaced on every send). */
+export function redisCarriedEvents(
+  redis: { get(key: string): Promise<string | null>; set(...args: unknown[]): Promise<unknown> },
+  env: string,
+  ttlSeconds = 30 * 86_400
+) {
+  const key = digestCarriedKey(env);
+  return {
+    get: async (): Promise<RecordedAdminEvent[]> => {
+      const v = await redis.get(key);
+      if (!v) return [];
+      try {
+        return JSON.parse(v) as RecordedAdminEvent[];
+      } catch (err) {
+        // Unreadable for good: throwing here would stop every later digest.
+        logger.error({ key, reason: err instanceof Error ? err.message : String(err) }, 'Admin digest: the left-out events are unreadable and are lost');
+        return [];
+      }
+    },
+    set: async (events: RecordedAdminEvent[]): Promise<void> => {
+      await redis.set(key, JSON.stringify(events), 'EX', ttlSeconds);
     },
   };
 }
@@ -590,7 +832,7 @@ export function dbAuditEventsLoader(db: Db) {
     const list = `{${actions.map((x) => `"${x}"`).join(',')}}`;
     const result = await db.execute(sql`
       SELECT a.id::text AS audit_id, a.timestamp::text AS at, a.action_type, a.ipo_id::text AS ipo_id, a.table_name, a.field_name,
-             a.old_value, a.new_value, i.slug, i.company_name, i.status::text AS status
+             a.old_value, a.new_value, a.details->'incoming'->>'companyName' AS record_name, i.slug, i.company_name, i.status::text AS status
         FROM audit_logs a JOIN ipos i ON i.id = a.ipo_id
        WHERE a.action_type = ANY(${list}::text[]) AND a.timestamp >= ${since.toISOString()}::timestamp
     `);
@@ -604,6 +846,7 @@ export function dbAuditEventsLoader(db: Db) {
       detail: `${String(r.old_value ?? '')} -> ${String(r.new_value ?? '')}`,
       companyName: (r.company_name as string | null) ?? undefined,
       auditId: String(r.audit_id),
+      record: r.action_type === SYMBOL_JOIN_REFUSED_ACTION ? ((r.record_name as string | null) ?? undefined) : undefined,
     }));
   };
 }

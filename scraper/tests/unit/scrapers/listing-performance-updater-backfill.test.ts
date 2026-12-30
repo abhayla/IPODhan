@@ -108,7 +108,7 @@ const existingRowIpo = {
   issueSize: '10.00',
 };
 
-vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), listingDayWriter: () => vi.fn() }));
+vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), loadListingPriceBlockedIds: vi.fn(async () => new Set()), listingDayWriter: () => vi.fn() }));
 vi.mock('../../../src/services/daily-close-store.js', () => ({ loadDailyCloseCandidates: vi.fn(async () => []), dailyCloseWriter: () => vi.fn() }));
 vi.mock('../../../src/services/share-action-store.js', () => ({ loadShareActionCandidates: vi.fn(async () => []), shareActionDeps: () => ({}) }));
 vi.mock('../../../src/services/page-link-gate.js', () => ({ makePageJudge: () => vi.fn(async () => true) }));
@@ -126,6 +126,7 @@ let planResult: { records: unknown[]; skipped: Array<{ reason: string }> } = {
 };
 
 vi.mock('../../../src/scrapers/listing-performance-plan.js', () => ({
+  withoutBlockedListingPrices: (plan: unknown) => plan,
   planListingPerformanceUpdates: vi.fn(() => planResult),
 }));
 

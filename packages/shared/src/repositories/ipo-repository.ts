@@ -9,6 +9,8 @@ import { eq, and, gte, lte, sql, desc, asc, inArray, like, getTableColumns, isNo
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
+import { identityRulesFrom, type IdentityRules } from '../write-path/identity/rules';
+import { EARLY_HOLD_MARK, type JoinRow } from '../write-path/identity/early-row';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
@@ -102,6 +104,8 @@ import { foldCompanySpelling } from '../utils/company-identity-fold';
 import { registrarIdForNameChange } from '../utils/registrar-matcher';
 /** audit_logs.action_type of an OD-68 hold; read by the nightly `i_identity_held` check. */
 export const IDENTITY_HELD_ACTION = 'IDENTITY_HELD_FOR_REVIEW';
+/** audit_logs.action_type of a symbol join refused by requirement 1.18; read by the daily admin digest. */
+export const SYMBOL_JOIN_REFUSED_ACTION = 'Symbol Join Refused';
 /** §9.2 item 15 (OD-111): the audit action that marks a row an admin created by hand. */
 export const IPO_CREATED_BY_ADMIN_ACTION = 'IPO_CREATED_BY_ADMIN';
 
@@ -472,6 +476,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
 
 /** A writer's filter for the values it only kept from the row it read, run just before the SET. */
 export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
+
+/** The `ipos` price and the time it was read at: one reading. */
+const CURRENT_PRICE_WITH_TIME: readonly string[] = ['currentPrice', 'currentPriceUpdatedAt'];
 
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
@@ -1078,6 +1085,82 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     );
   }
 
+  /** OD-255: the rows an arriving exchange record is judged against, and the admin-editable limits. */
+  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; isin: string | null; status: string }>; rules: IdentityRules }> {
+    const stored = await this.db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`);
+    const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
+    const found = await this.db.execute(sql`
+      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin, isin,
+             open_date::text AS "openDate", close_date::text AS "closeDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
+             COALESCE(symbol, '') <> '' AS "nseKey",
+             (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
+        FROM ipos
+       WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
+         AND (COALESCE(open_date, close_date, listing_date) IS NULL
+              OR COALESCE(open_date, close_date, listing_date) >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
+    type Stored = JoinRow & { slug: string; cin: string | null; isin: string | null; status: string; nseKey: boolean; bseKey: boolean };
+    const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
+      ...row,
+      // Any status: the second exchange may send its record after the page has closed or listed.
+      early: !(exchange === 'NSE' ? nseKey : bseKey),
+      unkeyed: !nseKey && !bseKey,
+    }));
+    return { rows, rules };
+  }
+
+  /** OD-256: the durable half of an early-page hold; the identity cycle copies it to the admin list. */
+  async recordEarlyJoinHold(
+    incoming: { companyName: string; slug: string; openDate: string | null; priceRangeMin: unknown },
+    candidates: { id: string; slug: string; companyName: string; openDate: unknown; priceRangeMin: unknown; status: unknown }[],
+    reason: string,
+    origin?: 'admin-create'
+  ): Promise<void> {
+    await this.recordIdentityHold(incoming, strictIdentityCompanyName(incoming.companyName) ?? '', candidates, { rule: 'OD-255 / OD-256', reason, origin });
+  }
+
+  /**
+   * Requirement 1.18: a symbol that was not used may end in a second page of one company, and it is no hold, so
+   * only this row reaches the owner (admin digest). One per page, record and day; a failure never stops the save.
+   */
+  async recordSymbolJoinRefused(
+    page: { id: string; slug: string },
+    incoming: { companyName: string; slug: string; symbol: string | null },
+    reason: string
+  ): Promise<void> {
+    try {
+      const existing = await this.db
+        .select({ id: auditLogs.id })
+        .from(auditLogs)
+        .where(sql`${auditLogs.actionType} = ${SYMBOL_JOIN_REFUSED_ACTION} AND ${auditLogs.newValue} = ${incoming.slug} AND ${auditLogs.ipoId} = ${page.id} AND ${auditLogs.timestamp} > now() - interval '1 day'`)
+        .limit(1);
+      if (existing.length > 0) return;
+      await this.db.insert(auditLogs).values({
+        adminUser: 'SYSTEM',
+        actionType: SYMBOL_JOIN_REFUSED_ACTION,
+        ipoId: page.id,
+        tableName: 'ipos',
+        fieldName: 'symbol',
+        oldValue: page.slug,
+        newValue: incoming.slug,
+        details: { rule: 'requirement 1.18', reason, incoming },
+        success: false,
+        errorMessage: reason,
+      });
+    } catch (error) {
+      logger.error(
+        { incoming, pageSlug: page.slug, error: error instanceof Error ? error.message : String(error) },
+        '[1.18] could not record the refused symbol join - the admin digest will not list it'
+      );
+    }
+  }
+
+  /** A record that now joins its page is no longer waiting for a decision. */
+  async closeEarlyJoinHolds(slug: string): Promise<void> {
+    await this.db.execute(sql`
+      UPDATE identity_holds SET state = 'RESOLVED', closed_at = now()
+       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE ${`%${EARLY_HOLD_MARK}%`}`);
+  }
+
   async findByCin(cin: string | null | undefined): Promise<IPO[]> {
     const normalized = normalizeCin(cin);
     if (!normalized) {
@@ -1426,6 +1509,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         priceRangeMin: ipos.priceRangeMin,
         status: ipos.status,
         cin: ipos.cin,
+        isin: ipos.isin,
       })
       .from(ipos)
       .where(sql`${ipos.offeringType} = ${offeringType} AND ${ipos.segment} = ${data.segment} AND ${ipos.status} <> 'WITHDRAWN'`);
@@ -1440,8 +1524,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const incomingPrice = toPrice(data.priceRangeMin);
     const WINDOW_DAYS = 180;
     const incomingCin = normalizeCin(data.cin ?? null);
+    const incomingIsin = data.isin?.trim().toUpperCase() || null;
     const candidates = rows.filter((row) => {
       if (strictIdentityCompanyName(row.companyName) !== fold) return false;
+      // Two known ISINs that differ are two companies: the hold ends by itself, nobody confirms (D254).
+      if (incomingIsin && row.isin && row.isin.trim().toUpperCase() !== incomingIsin) return false;
       // OD-69: a known CIN that differs proves another company - nothing to hold for.
       const rowCin = normalizeCin(row.cin ?? null);
       if (incomingCin && rowCin && incomingCin !== rowCin) return false;
@@ -1830,7 +1917,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async updateReportingHolds(
     id: string,
     data: Partial<IPOInsert>,
-    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues } & RepositoryDoorOption & { claim?: WriteClaim }
+    options?: { honourProtection?: { source: string }; inTx?: IposWriteTxHook; onIdentifierRefused?: OnIdentifierRefused; skipWinnerCompare?: boolean; omitKept?: OmitKeptValues; writeTogether?: readonly string[] } & RepositoryDoorOption & { claim?: WriteClaim }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     return this.updateHonouringProtection(id, data, options?.honourProtection?.source ?? 'update()', options?.inTx, options?.onIdentifierRefused, options?.skipWinnerCompare, options);
   }
@@ -1852,7 +1939,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     inTx?: IposWriteTxHook,
     onIdentifierRefused?: OnIdentifierRefused,
     skipWinnerCompare?: boolean,
-    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues }
+    doorOption?: RepositoryDoorOption & { claim?: WriteClaim; omitKept?: OmitKeptValues; writeTogether?: readonly string[] }
   ): Promise<{ ipo: IPO; dropped: string[]; gateDropped: string[] }> {
     // W7 (D24): log-only shadow check of what the single write gate would refuse; changes nothing.
     // W6c: the winner compare needs the stored row. A write reached through `upsertIPO` is already compared at
@@ -1915,6 +2002,17 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
+        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all,
+        // whichever save path sends them (requirement 1.29).
+        const heldFields = filtered.hold.protectedFields;
+        for (const together of [CURRENT_PRICE_WITH_TIME, doorOption?.writeTogether ?? []]) {
+          if (!together.some((c) => heldFields.has(c))) continue;
+          for (const column of together) {
+            if (!(column in patch)) continue;
+            delete patch[column];
+            dropped.push(column);
+          }
+        }
         // OD-254: a spelling a standing merge proved wrong is not a reading of this IPO's name, whoever sends it.
         // Source order is untouched: any other name still ranks as before.
         if (typeof patch.companyName === 'string' && patch.companyName) {

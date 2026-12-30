@@ -1,0 +1,84 @@
+name: Re-read one IPO (manual)
+
+# D177: the automatic re-read after a reader change covers only open, upcoming and closed-within-7-days IPOs.
+# This names ONE older IPO for a re-read, when a value on it is known to be wrong. It runs
+# scraper/scripts/reread-one-ipo.ts in the release a slot serves; it writes a Redis request, no database row.
+# apply=false (default) only prints the IPO. A prod apply needs a release/prod-* branch.
+on:
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: 'Slot whose served release the tool runs against'
+        type: choice
+        options: [staging, prod]
+        default: staging
+      slug:
+        description: 'IPO slug (from its page address)'
+        type: string
+        required: true
+      apply:
+        description: 'Request the re-read (false = only show the IPO)'
+        type: boolean
+        default: false
+      expect_db:
+        description: 'Database name the tool must see when apply=true (staging: ipodhan_staging)'
+        type: string
+        default: ipodhan_staging
+
+concurrency:
+  group: deploy-linux-${{ inputs.slot }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reread:
+    name: Re-read one IPO (${{ inputs.slot }}, apply=${{ inputs.apply }})
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    steps:
+      - name: Refuse a prod apply off a release branch
+        if: inputs.slot == 'prod' && inputs.apply
+        shell: bash
+        env:
+          RUN_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$RUN_REF" in
+            refs/heads/release/prod-*) echo "prod apply on $RUN_REF: allowed" ;;
+            *) echo "REFUSED: a prod apply must run from a release/prod-* branch, got $RUN_REF"; exit 1 ;;
+          esac
+
+      - name: Name the IPO for a re-read in the served release
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot }}
+          SLUG: ${{ inputs.slug }}
+          APPLY: ${{ inputs.apply }}
+          EXPECT_DB: ${{ inputs.expect_db }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -euo pipefail
+          [[ "$SLUG" =~ ^[a-z0-9-]+$ ]] || { echo "REFUSED: not an IPO slug"; exit 1; }
+          if [ "$SLOT" = "prod" ]; then LINK="$ROOT/current"; else LINK="$ROOT/current-$SLOT"; fi
+          RELEASE="$(readlink -f "$LINK")"
+          [ -f "$RELEASE/scraper/scripts/reread-one-ipo.ts" ] \
+            || { echo "REFUSED: served release has no reread-one-ipo.ts (deploy it to this slot first)"; exit 1; }
+          for f in "$RELEASE/web/.env.local" "$RELEASE/scraper/.env"; do
+            [ -r "$f" ] || { echo "REFUSED: $f missing or unreadable"; exit 1; }
+          done
+          cd "$RELEASE/scraper"
+          (
+            set -a
+            . "$RELEASE/web/.env.local" || exit 1
+            # The scraper's own Redis settings: the request must land where the scraper reads.
+            . "$RELEASE/scraper/.env" || exit 1
+            set +a
+            ARGS=(--ipo "$SLUG")
+            if [ "$APPLY" = "true" ]; then
+              ARGS+=(--apply --expect-db "$EXPECT_DB")
+              [ "$SLOT" = "prod" ] && ARGS+=(--allow-prod)
+            fi
+            npx tsx scripts/reread-one-ipo.ts "${ARGS[@]}"
+          )

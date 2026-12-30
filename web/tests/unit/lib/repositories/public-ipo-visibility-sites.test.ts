@@ -44,6 +44,7 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/services/ipo-scoring-realtime.ts': 'reads one row by id after the caller resolved a visible slug',
   'web/lib/services/conflict-resolution.ts': 'admin conflict tooling',
   'web/lib/services/status-updater-service.ts': 'status job (writes lifecycle status, not a reader surface)',
+  'packages/shared/src/services/field-hold.ts': 'write-path lock reads (reads hidden_at itself to drop writes), not a reader surface',
   'web/lib/services/metrics-service.ts': 'operational metrics counts, not a reader list',
   'web/lib/services/audit-log-service.ts': 'admin audit log',
   'web/lib/scripts/calculate-ratings.ts': 'batch script, not a reader surface',
@@ -51,6 +52,7 @@ const NOT_A_READER_SURFACE: Record<string, string> = {
   'web/lib/scrapers/sources/prospectus-scraper.ts': 'scraper write path',
   'packages/shared/src/services/admin-field-write.ts': 'the admin field writer; admins edit hidden rows too',
   'packages/shared/src/services/admin-list-hold.ts': 'admin list-ownership row lock (item 8) for list writers; never a reader read',
+  'packages/shared/src/services/held-current-price.ts': 'reads admin holds only for the ids of rows a reader query already filtered',
   'packages/shared/src/services/corrigendum-suggestions.ts': 'writes admin conflict-queue suggestions, never a reader read',
 };
 

@@ -37,7 +37,6 @@ dispatched subagents don't receive the `Agent` tool
 [GH #19077](https://github.com/anthropics/claude-code/issues/19077)).
 Legacy `debugging-loop-master-agent` → `debugger-agent` (T2) /
 `test-failure-analyzer-agent` (T2) dispatch would silently inline.
-Canonical pattern: `workflow-master-template.md` v2.0.0.
 
 **Critical:** Full-cycle orchestrator. For diagnosis only, use
 `/systematic-debugging`. Learning capture is MANDATORY — never skip.

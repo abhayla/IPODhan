@@ -303,9 +303,23 @@ describe('a read or a write that only half happens (review PR2129)', () => {
 
   it('the action is not stored when the end-of-day block cannot be worked with it, so the next run tries again', async () => {
     const closes = vi.spyOn(ListingPerformanceRepository.prototype, 'findDailyCloses').mockRejectedValue(new Error('read timeout'));
-    const write = vi.spyOn(ListingPerformanceRepository.prototype, 'writeShareAction').mockResolvedValue();
+    const held = vi.spyOn(ListingPerformanceRepository.prototype, 'isShareActionHeld').mockResolvedValue(false);
+    const write = vi.spyOn(ListingPerformanceRepository.prototype, 'writeShareAction').mockResolvedValue(true);
     await expect(shareActionDeps({} as never).save(orient, { exDate: '2026-01-05', note: 'Bonus issue 1:10' })).rejects.toThrow('read timeout');
     expect(write).not.toHaveBeenCalled();
+    closes.mockRestore();
+    write.mockRestore();
+    held.mockRestore();
+  });
+
+  it('a held share action is neither reworked nor stored, and is not reported as recorded', async () => {
+    const held = vi.spyOn(ListingPerformanceRepository.prototype, 'isShareActionHeld').mockResolvedValue(true);
+    const closes = vi.spyOn(ListingPerformanceRepository.prototype, 'findDailyCloses');
+    const write = vi.spyOn(ListingPerformanceRepository.prototype, 'writeShareAction');
+    expect(await shareActionDeps({} as never).save(orient, { exDate: '2026-01-05', note: 'Bonus issue 1:10' })).toBe(false);
+    expect(closes).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    held.mockRestore();
     closes.mockRestore();
     write.mockRestore();
   });

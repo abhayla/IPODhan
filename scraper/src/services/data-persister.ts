@@ -36,6 +36,8 @@ import { runPreRankChecks, type PreRankCheckDeps } from './data-consolidation-se
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim, type OmitKeptValues } from '@ipodhan/shared/repositories';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
+import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 
@@ -908,6 +910,7 @@ async function guardSourcePrecedence(
       ipoStatus: ctx.existing.status ?? null,
       storedValue: ctx.existing[f],
       incomingValue: payload[f],
+      storedDates: { openDate: ctx.existing.openDate, closeDate: ctx.existing.closeDate },
     });
     if (!decision.allowed) {
       keepStored(f);
@@ -954,7 +957,9 @@ async function guardFirstTouchHardDates(
   let rowHasAnyTrackedProvenance: boolean;
   try {
     rowHasAnyTrackedProvenance = typeof (fieldSourcesRepo as any).findByIPOId === 'function'
-      ? (await fieldSourcesRepo.findByIPOId(ipoId)).length > 0
+      // A row only this source has ever written is no better known for it: its own earlier dateless
+      // record must not stop its later window (the other write door stores it).
+      ? (await fieldSourcesRepo.findByIPOId(ipoId)).some((row: { source?: string }) => row.source !== ctx.source)
       : true; // no way to tell -> assume tracked (the guard stays active)
   } catch (e) {
     failClosed(candidates, e);
@@ -1381,7 +1386,7 @@ export interface PostListingPriceWriteRepo {
 
 /** The price write also needs the dropped-field report (§9.2 item 19, OD-131). */
 export interface PostListingPriceHoldRepo extends PostListingPriceWriteRepo {
-  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim }) => Promise<{ dropped: string[] }>;
+  updateReportingHolds: (ipoId: string, data: Record<string, unknown>, options?: RepositoryDoorOption & { claim?: WriteClaim; writeTogether?: readonly string[] }) => Promise<{ dropped: string[] }>;
 }
 
 /**
@@ -1493,6 +1498,7 @@ export function storedAsOfInstant(value: unknown): Date | null {
  *   confirmed — same price, newer as-of: only `currentPriceUpdatedAt` moves, because §2.1
  *               "Label" shows the price "with the timestamp it was read at"; one provenance row.
  *   updated   — a new price: both columns, one provenance row each.
+ * An admin hold on either column keeps both (`writeTogether`): the time always belongs to the price shown.
  */
 export async function writePostListingPrice(params: {
   ipoRepository: PostListingPriceHoldRepo;
@@ -1521,7 +1527,7 @@ export async function writePostListingPrice(params: {
   const set: Record<string, unknown> = samePrice ? { currentPriceUpdatedAt: asOf } : { currentPrice: rounded, currentPriceUpdatedAt: asOf };
   // OD-131 + §9.2 item 19: an admin-held price column was not written; it gets no NSE/BSE provenance row.
   // D48: the price is the exchange's own answer; the gate wants its page and the exchange's own as-of instant.
-  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim(source, exchangeSiteUrl(source), asOf) });
+  const { dropped } = await ipoRepository.updateReportingHolds(ipoId, set, { door: 'ipo-repository.update:fill', claim: webClaim(source, exchangeSiteUrl(source), asOf), writeTogether: POST_LISTING_PRICE_COLUMNS });
   const writtenFields = Object.keys(set).filter((f) => !dropped.includes(f));
   if (writtenFields.length === 0) return { outcome: 'unchanged', written: [], fieldSources: [] };
   const tracked: string[] = [];
@@ -1767,6 +1773,7 @@ async function upsertIPOInScope(
             isin: scrapedIPO.isin,
             symbol: scrapedIPO.symbol,
             openDate: scrapedIPO.openDate ?? null,
+            closeDate: scrapedIPO.closeDate ?? null,
             priceRangeMin: scrapedIPO.priceRangeMin ?? null,
             priceRangeMax: scrapedIPO.priceRangeMax ?? null,
             segment: scrapedIPO.segment ?? null,
@@ -1778,6 +1785,19 @@ async function upsertIPOInScope(
           }) as IPO | null;
       // Every merge, guard and write below builds on the row as stored now, never on a cached copy.
       existingIPO = await freshIpoRow(ipoRepository, existingIPO);
+      if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
+        reportRefusedWindow(source, scrapedIPO, existingIPO);
+        scrapedIPO = withoutRefusedWindow(scrapedIPO, existingIPO);
+      }
+      // E-persister-blanks-open-date: kept, this close date makes the merged dates incoherent and the
+      // sanitizer below blanks the stored open date too. Same rule as consolidatedUpsertIPO.
+      if (websiteCloseBeforeStoredOpen(source, scrapedIPO.closeDate, existingIPO?.openDate)) {
+        logger.warn(
+          { counter: 'website_close_before_stored_open', ipoId: existingIPO?.id, source, refusedClose: scrapedIPO.closeDate, storedOpen: existingIPO?.openDate },
+          'website close date refused: before the stored open date'
+        );
+        scrapedIPO = { ...scrapedIPO, closeDate: undefined };
+      }
 
       if (existingIPO && normalizeCompanyNameForMatching(existingIPO.companyName) === normalizedName) {
         logger.info({
@@ -2006,7 +2026,7 @@ async function upsertIPOInScope(
       // consolidation's existing field-priority/conflict logic, which already
       // has prior field_sources history to arbitrate against.
       if (!existingIPO) {
-        // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+        // OD-202: a CHITTORGARH row with a whole, plausible date window keeps its open and close date.
         const keep = hardDatesToKeepOnCreate(source, ipoData as any, istDayIso(new Date()));
         if (!keep.openDate) delete (ipoData as any).openDate;
         if (!keep.closeDate) delete (ipoData as any).closeDate;
@@ -2676,6 +2696,11 @@ export async function createSubscriptionSnapshot(
     replacesEarlyReading?: boolean;
     /** The final pass and the repair replace what the page shows, even when the source timed its answer earlier. */
     mustBeShown?: boolean;
+    /**
+     * Set only by the final pass, when two IST days after the close stated this same lower total
+     * (requirement 1.28): the never-reduce guard does not stop it.
+     */
+    lowerRepeatedAfterClose?: boolean;
     /** Where a computed total is recorded; the persister's own provenance repository unless a test passes one. */
     fieldSources?: Pick<FieldSourcesRepository, 'trackFieldUpdate'> & Partial<Pick<FieldSourcesRepository, 'findByField'>>;
   } = {}
@@ -2731,9 +2756,12 @@ export async function createSubscriptionSnapshot(
     }
   );
 
+  const lowerRuledByFinalPass =
+    !!options.lowerRepeatedAfterClose && normalizedPersistedTotal !== null && scrapedSubscription.totalSubscription < normalizedPersistedTotal;
+
   // T-306 F4 follow-up: fire-and-forget, non-fatal streak tracking + owner
   // alert (see non-fatal-side-effects.md) — never delays or blocks the write.
-  void recordSuppressionOutcome(options.redis, ipoId, !allowed, {
+  void recordSuppressionOutcome(options.redis, ipoId, !allowed && !lowerRuledByFinalPass, {
     companyName: scrapedSubscription.ipoCompanyName,
     persistedTotal: normalizedPersistedTotal,
     candidateTotal: scrapedSubscription.totalSubscription,
@@ -2741,7 +2769,7 @@ export async function createSubscriptionSnapshot(
     // recordSuppressionOutcome already catches internally; this is a final backstop.
   });
 
-  if (!allowed && !options.replacesEarlyReading) {
+  if (!allowed && !options.replacesEarlyReading && !lowerRuledByFinalPass) {
     return null;
   }
 

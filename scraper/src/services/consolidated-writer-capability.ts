@@ -63,3 +63,12 @@ export function consolidatedWriterCapability(path: 'ipo' | 'child', tableName: s
     SINGLETON_ROW_CHILD_TABLES.has(tableName) ? 1 : 0
   }`;
 }
+
+/**
+ * The writer's answer when a table has no row yet and one value cannot create it (an insert needs other
+ * columns too). On a one-row-per-IPO table this repeats until another writer creates the row.
+ */
+export const CHILD_ROW_MISSING_REASON = 'CHILD_ROW_NOT_CREATABLE';
+
+/** Cause of an anchor field closed because no anchor row exists and no anchor report is held for the IPO. */
+export const NO_ANCHOR_ROW_CAUSE = `NO_ROW:${CHILD_ROW_MISSING_REASON} no anchor_investors row and no anchor report`;

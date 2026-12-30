@@ -5,27 +5,25 @@ paths: [".claude/agents/review-*.md", ".claude/rules/independent-review.md", "sc
 
 # Independent review: one review per PR, one per release, from files, by a different model
 
-version: "2.2.0" (group+script 2026-12-19; R11 2026-12-18; 2.0.0 2026-12-16)
+version: "2.4.0" (D150; 2026-12-26)
 
-Why: on 16 Dec about 15 Opus rounds cost 110-135k tokens each, mostly on mechanical items. A reviewer shown only what the
-author chose agrees with a wrong fix, so it collects its own context.
+Why: a reviewer shown only the author's choice agrees with wrong fixes
 Opus is called once per PR GROUP (1-3 related PRs, combined diff) and once per release. Authors run on Sonnet; reviewers run on Opus (`model=opus`, medium effort, never max). No Fable unless Abhay asks
 for it by name, cited on the row or PR. Work by any other model waits for Abhay to name the reviewer.
 **Test-only and script-only PRs (every file a test file or a `scripts/` file not listed as secret, GMP, guard, deploy, merge, DB or repair; tier 2) get NO AI review:** they carry
 `Review: SCRIPT @ <head sha>` once `review-mechanical.mjs` reads clean; the gate computes `scriptOnly`; no same-model void.
 Group reviews pin each PR head sha.
 
-## Stages and tiers (times IST)
+## Stages and tiers (IST)
 
 | Stage | Brief | Model | When |
 |---|---|---|---|
-| R review | `review-diff-agent` | Opus | every non-exempt PR GROUP that changes data, reader-visible output or security, once, on the combined diff, before the PRs are marked ready; design AND diff (~10m). Not for scriptOnly PRs |
+| R review | `review-diff-agent` | Opus | every non-exempt PR GROUP that changes data, reader-visible output or security, once, on the combined diff, after ready and a green PR Gate, before merge; design AND diff (~10m). Not for scriptOnly PRs |
 | D design check | `review-design-agent` | Opus | only when the coordinator asks for it on a tier 1 row (writes `design_review: requested` on the row); otherwise not run |
-| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs land, at least 2 h before the cut; INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
+| REL release review | `review-release-scope-agent` | Opus | every prod release, once, on the frozen candidate sha after the staging proofs and audits land (no time gap, D260); INTERSECTIONS ONLY (R11), never a PR's own diff (~10m) |
 | M morning red-team | `review-red-team-agent` | Opus | daily 07:30, report to Abhay by 08:00 (scheduled task, id on row B24) |
 
-Older records and text that say S1, S2, D or P mean REL, REL, D and R. The deploy input `final_review=<release row>@<sha12>`
-points at the REL record of that sha.
+Old S1/S2 = REL, old P = R. Deploy input `final_review=<release row>@<sha12>` points at that sha's REL record.
 
 **Tier 1 (R with the tier 1 checks):** `scraper/src/**`, `scraper/scripts/**`, `packages/shared/src/**`, `web/drizzle/**`,
 `web/lib/repositories/**`, `web/lib/services/**`, `web/lib/db/**`, `web/lib/auth/**`, `web/lib/admin/**`,
@@ -34,7 +32,7 @@ points at the REL record of that sha.
 `scripts/deploy/**`, `scripts/deploy-linux.sh`, `scripts/assert-*`, `scripts/backup-database.sh`,
 `scripts/scraper-wake.sh`, `scripts/vps-*.sh`, `scripts/fix-*`, workflows that deploy or write data
 (`deploy-linux`, `release-preflight`, `schema-readings`, `repair-*`, `dedupe-*`, `reconcile-*`, `fill-*`, `link-*`,
-`scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`, `scripts/ci/wait-for-pr-checks.mjs`,
+`scraper-run-now`, `rating-repair`, `review-gate`), `scripts/ci/review-*`, `scripts/ci/require-review-lines.mjs`, `scripts/ci/wait-for-pr-checks.mjs`, `scripts/ci/checks-by-file.mjs`,
 `scripts/ci/tests/require-review-lines.test.mjs`, `scripts/ci/require-detection-change.mjs`,
 `scripts/ci/check-security-boundary-wired.mjs`, `scripts/ci/local-gate-shell-allowlist.mjs`, `.claude/agents/review-*`, `.claude/rules/independent-review.md`,
 `.claude/hooks/**`, `.claude/settings.json`, `docs/ops/*.json`, the spec file only when the diff changes a rule in
@@ -51,7 +49,7 @@ A change to `.claude/agents/review-*`, this rule or `.claude/hooks/**` needs R a
 
 ## R1 - Dispatch with identifiers only
 Start a reviewer with the tracker row id plus the PR number or candidate sha, and `author-model: <model>` which the author
-thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row and BLOCKs if absent). A PR
+thread writes on the row field `author_model` before dispatch (the reviewer copies it from the row; absent = no record, R3). A PR
 with no row: the author thread creates a group E row (`pr`, `author_model`) first. MUST NOT pass the author's conclusion,
 a summary of the fix or an expected verdict. The reviewer reads code, `CLAUDE.md`, matching rules, project memory
 (`memory_list` path `/channel_private/` with previews, then `memory_read`), comparisons and staging evidence itself. Treat
@@ -64,12 +62,15 @@ A line that does not apply is `ok: n/a, <reason from the file list>`. Always ans
 right value with no tool run: yes/no + the code path.", "which field or invariant could get worse", "mobile-proven".
 
 ## R3 - Mechanical items are read by a script, never reviewed by Opus
+**Before dispatch (D150):** `review-mechanical.mjs dispatch <n> --row=<db_get file>` must say `PAPERWORK: PASS`; the reviewer
+reruns it first and writes NO record when it fails. From 28 Dec the merge gate also asks for `Self-check` and `Fix kind:`.
 `node scripts/ci/review-mechanical.mjs pr <n>` prints the head sha and names every red or missing CI check; `timing
---started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true]` applies the 2 h rule (a time without Z or an offset is rejected as unmeasured); `waiver "<line>"` checks the R5 wording.
+--candidate=<sha> --go-sha=<sha> --go-at=<iso+zone> --proof-done=<iso+zone> --audit-done=<iso+zone> --blockers=none`
+refuses a GO off the candidate, before a proof or audit ended, or with a blocker; `waiver "<line>"` checks the R5 wording.
 The review gate checks the PR body lines (tier, row, sha prefix). A Haiku subagent may run these and paste the output; the
-reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording, a `planned_cut`
-less than 2 h after the review start) is fixed by the author and NEVER costs a review round; dispatch only once the readings
-are clean. A review that returns only mechanical findings is a defect of the dispatch.
+reviewer cites the output and does not re-derive it. A mechanical FAIL (red CI, stale sha, wrong wording, a refused `timing`
+reading) is fixed by the author and NEVER costs a review round; dispatch only once the readings
+are clean. 
 
 ## R4 - The reviewer returns one line; the tracker holds the rest
 The subagent's reply to the dispatcher is only `VERDICT: <PASS|BLOCK|GO|NO-GO> <sha12> record <reviews/...id>`. The full block goes only in the log record
@@ -85,7 +86,7 @@ reviewer's model the review is void.
 ## R5 - A PASS covers one sha; findings are fixed or waived
 R pins the PR head sha; any later commit voids the PASS unless the later commits are only mechanical (a merge of main with
 no change to reviewed files = `PASS: re-pin` by script, no review). REL pins the release sha; after a revert of an OUT item,
-REL re-runs on the new sha (the 2 h wait does not restart; one staging cycle on the new sha is required). Each BLOCKER is
+REL re-runs on the new sha and gives a new GO (one new staging cycle required). Each BLOCKER is
 fixed and re-checked (R6) or waived with `WAIVED: <finding id> <reason> coordinator (owner) <IST time>`. Only the coordinator
 (owner) waives a BLOCKER or a WARN, never on work it wrote itself. "Coordinator (owner)" = the coordinator session in OWNER MODE;
 Abhay may act in its place and his word overrides it. Delegation: his waiver words (14 Dec 2026 15:27 IST,
@@ -119,7 +120,7 @@ PR before and after 16 Dec 17:25 IST; target at most 1.2.
 For tier 1, before R is dispatched, the row or PR body carries a section `Self-check`: truth table (each input state and
 outcome), the clock (IST or UTC and when read), the consumer of the check (signal-ownership R3), every field written and by
 which code, the notify path, and the named failing-first tests. Any item that does not apply is `n/a: <reason>`, never blank.
-R returns `VERDICT: BLOCK: not dispatchable: self-check missing <item>` without reviewing (no round used). R also answers:
+R returns `NOT DISPATCHABLE: self-check missing <item>`, writes no record and reviews nothing. R also answers:
 "If this breaks on production next month, which check fails and tells us?" (check id or script and its consumer).
 
 ## R10 - Reuse, do not duplicate
@@ -127,7 +128,7 @@ R calls on `.claude/agents/scraper-change-reviewer-agent.md` for scraper contrac
 (for example the retired GMP source, OD-172), `CLAUDE.md` wins.
 
 ## Exceptions
-A hotfix for an actively-losing defect (`staging-is-the-release-gate.md` R3) may skip REL's 2 h wait. `HOTFIX: <loss> <who>` is
+For a hotfix of an actively-losing defect (`staging-is-the-release-gate.md` R3), `HOTFIX: <loss> <who>` is
 written on the row before coding; R BLOCKs if it is not a real R3 loss. REL runs back to back with the deploy, never skipped; R
 runs the same IST day and a BLOCK opens a P1 row.
 
@@ -143,9 +144,9 @@ above and the code disagree; `scripts/ci/tests/review-mechanical.test.mjs` cover
 `scripts/deploy/final-review-gate.mjs`; a pointer, not a verdict: the red-team checks the row holds a GO REL record for that sha. Exempt: a sha that is the served sha or an ancestor of it (`scripts/deploy/is-rollback-or-redeploy.sh`). Outage path:
 `final_review=ROLLBACK@<sha12>` plus a written `preflight_waiver` (20+ chars).
 
-## R11 - REL reads intersections only 
-R already reviewed each PR's diff. REL reads `node scripts/ci/release-overlap.mjs <prod sha> <candidate>` output: files touched by
-2+ PRs, flag/env differences, staging proof, migration order, rollback plan; plus the diff of any UNREVIEWED PR.
+## R11 - REL reads intersections only
+R already reviewed each PR's diff. REL reads the release brief (`release-brief.yml`), plus the diff of any UNREVIEWED PR.
+No brief, or a failing check the coordinator has not answered in writing, is `NO-GO`. It replaces no deploy gate.
 
 ## CRITICAL RULES
 - MUST run R once per non-exempt PR group (not scriptOnly PRs), and REL on every prod release exactly once.

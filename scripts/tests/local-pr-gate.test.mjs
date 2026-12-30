@@ -227,10 +227,10 @@ test('allow-list: a nested ${{ format(...) }} expression is one unknown expressi
 });
 
 test('conditions: a job-level if is refused (a push-only job would run every step here)', () => {
-  withMutatedWorkflow((y) => y.replace('\n  python-tests:\n', "\n  python-tests:\n    if: github.event_name == 'push'\n"), (p) => {
+  withMutatedWorkflow((y) => y.replace('\n  detection-change-gate:\n', "\n  detection-change-gate:\n    if: github.event_name == 'push'\n"), (p) => {
     const errs = errorsOf(p);
     assert.equal(errs.length, 1, JSON.stringify(errs));
-    assert.match(errs[0].key, /python-tests :: \(job\)/);
+    assert.match(errs[0].key, /detection-change-gate :: \(job\)/);
     assert.match(errs[0].problem, /job-level if/);
   });
 });
@@ -275,7 +275,7 @@ test('conditions: a step-level continue-on-error is refused (it would pass in CI
 });
 
 test('conditions: a job-level if on a CI-only job is listed, not an error (it never runs here)', () => {
-  withMutatedWorkflow((y) => y.replace('\n  scraper-document-integration:\n', "\n  scraper-document-integration:\n    if: github.event_name == 'push'\n"), (p) => {
+  withMutatedWorkflow((y) => y.replace('    if: ${{ !github.event.pull_request.draft }}\n', "    if: github.event_name == 'push'\n"), (p) => {
     assert.deepEqual(errorsOf(p), []);
   });
 });
@@ -416,7 +416,6 @@ const ON_MAIN = {
   'the deploy script': { run: 'bash scripts/deploy-linux.sh' },
   'the DB tunnel script': { run: 'bash scripts/ops/db-tunnel.sh start' },
   'the deploy-and-watch script': { run: 'bash scripts/ops/deploy-and-watch.sh staging' },
-  'the staging window deploy script': { run: 'sh scripts/ops/staging-window-deploy.sh' },
   'a vps-*.sh script': { run: 'bash scripts/vps-disk-hygiene.sh' },
 };
 const stepYamlOf = ({ run, env, wd }) => [

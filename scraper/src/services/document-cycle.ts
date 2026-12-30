@@ -26,6 +26,7 @@ import { drainCurrentRereads, redisReadLedger, type CurrentRereadDrainSummary } 
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { inRereadWindow, loadRequestedRereads } from './reread-window.js';
 import { RECENT_LISTING_DAYS } from '@ipodhan/shared/utils/final-figures';
 import { THIRD_PARTY_URL_PATTERN } from '@ipodhan/shared/utils/third-party-hosts';
 import { eq, sql } from 'drizzle-orm';
@@ -1678,6 +1679,12 @@ export interface RereadCandidate extends ExtractionOnlyCandidate {
   oldestReadVersion?: string;
   /** The same over its pending final documents only, which is what a finals visit reads. */
   oldestFinalReadVersion?: string;
+  /** D177: closed more than 7 days ago and not named: kept pending, never read again on its own. */
+  outsideRereadWindow?: boolean;
+  /** D177: named for a re-read, read as if current. */
+  requested?: boolean;
+  /** Filing documents waiting for this re-read, for the leftover counts. */
+  pendingDocuments?: number;
 }
 
 /** Sorts after every version string: nothing pending, or a read that could never move the IPO back. */
@@ -1745,6 +1752,8 @@ export function selectRereadCandidates(
     maxRetentionDays?: number;
     now?: Date;
     fileState?: (ipoId: string, docType: string, storeDir: string, sha256?: string | null) => StoredFileState;
+    /** D177: IPO ids named for a re-read (`reread-window.ts`). */
+    requested?: ReadonlySet<string>;
   } = {}
 ): RereadSelection {
   const storeDir = options.storeDir ?? getStoreDir();
@@ -1774,12 +1783,15 @@ export function selectRereadCandidates(
     const listingDay = day(ipo.listingDate);
     const awaitingListing =
       justClosed && AWAITING_LISTING_STATUSES.has(status) && (!listingDay || istDayIso(listingDay) >= istDayIso(now));
+    const requested = options.requested?.has(ipo.id) === true;
+    const inWindow = requested || inRereadWindow({ status, closeDate: close }, now);
+    let pendingDocuments = 0;
     let anchorPending = false;
     for (const d of documentsByIpoId.get(ipo.id) ?? []) {
       const type = d.type.toUpperCase();
       // A report with no fetch-state row could not record its new version and would be read every cycle.
       if (
-        type === ANCHOR_REREAD_TYPE && (upcomingOrOpen || justClosed) && d.extractionStatus === 'COMPLETED' &&
+        type === ANCHOR_REREAD_TYPE && (upcomingOrOpen || justClosed || requested) && d.extractionStatus === 'COMPLETED' &&
         !d.purgedUnread && d.sha256 && d.stampable !== false && d.isActive !== false &&
         needsReread(type, d.recordedVersion, d.recordedSwitches) &&
         fileState(ipo.id, storeType(d), storeDir, d.sha256).kind === 'present'
@@ -1794,7 +1806,7 @@ export function selectRereadCandidates(
       if (state.kind === 'absent') {
         out.skippedNoFile++;
         out.skippedNoFileIds.push(label);
-        if ((upcomingOrOpen || justClosed) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
+        if ((requested || ((upcomingOrOpen || justClosed) && inWindow)) && FINAL_FILING_TYPES.has(type) && d.documentId && d.isActive !== false) {
           out.purgedCurrent!.push({ ipoId: ipo.id, documentId: d.documentId, type: storeType(d), sha256: d.sha256, url: d.url ?? null, lastError: d.extractionError ?? null });
         }
         continue;
@@ -1805,6 +1817,7 @@ export function selectRereadCandidates(
         continue;
       }
       pending = true;
+      pendingDocuments++;
       const age = rereadAgeKey(d);
       if (age < oldestReadVersion) oldestReadVersion = age;
       if (FINAL_FILING_TYPES.has(type) && age < oldestFinalReadVersion) oldestFinalReadVersion = age;
@@ -1816,7 +1829,7 @@ export function selectRereadCandidates(
       : null;
     const purgeImminent = purgeDueAt !== null && purgeDueAt.getTime() - now.getTime() <= REREAD_PURGE_IMMINENT_MS;
     const { closeDate: _c, openDate: _o, listingDate: _l, status: _s, purgeInputs: _p, ...identity } = ipo;
-    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
+    const candidate = { ...identity, purgeDueAt, closeDate: close, openDate: day(ipo.openDate), upcomingOrOpen, upcoming: upcomingOrOpen && status === 'UPCOMING', justClosed, awaitingListing, purgeImminent, oldestReadVersion, oldestFinalReadVersion, requested, outsideRereadWindow: !inWindow, pendingDocuments }; // app-clock-ok: in-memory ranking keys for the re-read order, never written or compared in SQL
     if (pending) out.candidates.push(candidate);
     if (anchorPending) out.anchors!.push(candidate);
   }
@@ -1882,7 +1895,7 @@ export function planRereadPasses(
   const outOfWindow = outside
     .slice(0, limit)
     .map(
-      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, ...c }) =>
+      ({ purgeDueAt: _p, closeDate: _c, openDate: _o, upcomingOrOpen: _u, upcoming: _n, justClosed: _j, awaitingListing: _a, purgeImminent: _i, oldestReadVersion: _v, oldestFinalReadVersion: _f, requested: _r, outsideRereadWindow: _w, pendingDocuments: _d, ...c }) =>
         c as ExtractionOnlyCandidate
     );
   return {
@@ -2026,7 +2039,17 @@ export async function loadRereadCandidates(): Promise<RereadSelection> {
     if (list) list.push(doc);
     else docsByIpoId.set(id, [doc]);
   }
-  return selectRereadCandidates([...ipoById.values()], docsByIpoId);
+  let requested: ReadonlySet<string> = new Set();
+  try {
+    requested = await loadRequestedRereads(getRedisClient());
+  } catch (error) {
+    // The purge reads these candidates too: an unavailable Redis client must not stop it.
+    logger.warn(
+      { cause: error instanceof Error ? error.message : String(error) },
+      'No Redis client for named re-read requests (non-fatal): only the re-read window applies'
+    );
+  }
+  return selectRereadCandidates([...ipoById.values()], docsByIpoId, { requested });
 }
 
 /**
@@ -2890,19 +2913,27 @@ export async function runDocumentCycle(
         let anchorRereads: ExtractionOnlyCandidate[] = [];
         try {
           const selection = await loadRereadCandidatesRestoring();
-          const { candidates: rereadCandidates, skippedNoFile, unknownFile } = selection;
+          const { skippedNoFile, unknownFile } = selection;
+          // D177: only IPOs in the window (or named) are re-read; the rest are counted apart and stay pending.
+          const rereadCandidates = selection.candidates.filter((c) => !c.outsideRereadWindow);
+          const older = selection.candidates.filter((c) => c.outsideRereadWindow);
           rereadById = new Map(rereadCandidates.map((c) => [c.id, c]));
           const plan = planRereadPasses(extractionCandidates, rereadCandidates);
           outOfWindowRereads = plan.outOfWindow;
           rereadOrder = plan.order;
-          const anchors = selection.anchors ?? [];
+          const anchors = (selection.anchors ?? []).filter((c) => !c.outsideRereadWindow);
           anchorRereads = orderForRereads(anchors, new Map(anchors.map((c) => [c.id, c])));
           // A re-read reaches only these IPOs; their anchors are not this pass's business.
           for (const c of outOfWindowRereads) anchorsHandledIpoIds.add(c.id);
-          if (rereadCandidates.length > 0 || skippedNoFile > 0 || unknownFile > 0) {
+          if (selection.candidates.length > 0 || skippedNoFile > 0 || unknownFile > 0) {
             logger.info(
               {
                 rereadIpos: rereadCandidates.length,
+                rereadDocuments: rereadCandidates.reduce((n, c) => n + (c.pendingDocuments ?? 0), 0),
+                // D177: left on their old reader version on purpose, so a flat number here is not a stuck queue.
+                olderNotRereadIpos: older.length,
+                olderNotRereadDocuments: older.reduce((n, c) => n + (c.pendingDocuments ?? 0), 0),
+                olderNotRereadIds: older.slice(0, REREAD_LOG_IDS_CAP).map((c) => c.slug ?? c.id),
                 outOfWindowSelected: outOfWindowRereads.length,
                 outOfWindowDeferred: plan.outOfWindowDeferred,
                 skippedNoFile,

@@ -196,24 +196,6 @@ This directory contains specialized skills that enhance Claude Code's effectiven
 - Handling typos and variants
 - Debugging slug conflicts
 
-### 12. **windows-deployment-expert.md**
-**Domain:** Windows Server 2022 VPS Deployment
-
-**Expertise:**
-- PM2 process management (ecosystem.config.js)
-- Windows Server configuration
-- Environment variable setup
-- Log management and rotation
-- Health checks and monitoring
-- Deployment and rollback procedures
-
-**When to use:**
-- Deploying to production
-- Setting up PM2 processes
-- Configuring production environment
-- Troubleshooting deployment issues
-- Managing production logs
-
 ### 13. **data-validation-expert.md**
 **Domain:** Zod Validation & Data Quality
 

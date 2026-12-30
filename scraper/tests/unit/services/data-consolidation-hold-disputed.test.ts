@@ -70,16 +70,16 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     vi.restoreAllMocks();
   });
 
-  it('holds openDate on an UPCOMING IPO when NSE and a non-1-day-delta source disagree (no tie-break)', async () => {
+  it('holds the price band on an UPCOMING IPO when two sources disagree', async () => {
     // A 3-day delta (not the 1-day TZ signature) forces the HOLD path rather
     // than the tie-break path, isolating this test from T-328's tie-break logic.
     const existingFieldSources = [
       {
         ipoId: 'lumino-ipo',
         tableName: 'ipos',
-        fieldName: 'openDate',
-        source: 'CHITTORGARH',
-        value: '2026-08-26',
+        fieldName: 'priceRangeMax',
+        source: 'DRHP',
+        value: '95',
         confidence: 90,
         dataLineage: null,
         previousValue: null,
@@ -93,17 +93,17 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'lumino-ipo',
       tableName: 'ipos',
-      incomingData: { openDate: '2026-08-29' },
+      incomingData: { priceRangeMax: 120 },
       source: 'NSE',
       confidence: 95,
-      existingData: { status: 'UPCOMING', openDate: '2026-08-26' },
+      existingData: { status: 'UPCOMING', priceRangeMax: 95 },
       scrapedAt: new Date('2026-08-26T00:01:00Z'),
     });
 
-    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'openDate');
+    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
     expect(fieldResult).toBeDefined();
     // The previously-published value MUST stay — NSE's wrong value never wins one-sided.
-    expect(fieldResult!.finalValue).toBe('2026-08-26');
+    expect(fieldResult!.finalValue).toBe(95);
     expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
     expect(fieldResult!.hadConflict).toBe(true);
 
@@ -111,19 +111,19 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     // with the HOLD reason so downstream (UI + alert body) can read it.
     expect(mockConflictsRepo.upsertConflict).toHaveBeenCalledWith(
       expect.objectContaining({
-        fieldName: 'openDate',
+        fieldName: 'priceRangeMax',
         resolutionReason: 'HELD_DISPUTED_HIGH_VALUE_LIVE',
       })
     );
   });
 
-  it('holds closeDate the same way on an OPEN IPO', async () => {
+  it('holds the price band the same way on an OPEN IPO', async () => {
     const existingFieldSources = [
       {
         ipoId: 'lumino-ipo-2',
         tableName: 'ipos',
-        fieldName: 'closeDate',
-        source: 'CHITTORGARH',
+        fieldName: 'priceRangeMax',
+        source: 'DRHP',
         value: '2026-09-02',
         confidence: 90,
         dataLineage: null,
@@ -138,15 +138,15 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'lumino-ipo-2',
       tableName: 'ipos',
-      incomingData: { closeDate: '2026-09-06' },
+      incomingData: { priceRangeMax: 120 },
       source: 'NSE',
       confidence: 95,
-      existingData: { status: 'OPEN', closeDate: '2026-09-02' },
+      existingData: { status: 'OPEN', priceRangeMax: 95 },
       scrapedAt: new Date('2026-08-26T00:01:00Z'),
     });
 
-    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'closeDate');
-    expect(fieldResult!.finalValue).toBe('2026-09-02');
+    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
+    expect(fieldResult!.finalValue).toBe(95);
     expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
   });
 
@@ -182,13 +182,13 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     expect(fieldResult!.conflictReason).not.toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
   });
 
-  it('TZ tie-break: a 1-day NSE-vs-non-NSE delta prefers the non-NSE value instead of HOLD', async () => {
+  it('an exchange date one day from the offer document replaces it (the one-day tie-break is gone)', async () => {
     const existingFieldSources = [
       {
         ipoId: 'annu-ipo',
         tableName: 'ipos',
         fieldName: 'openDate',
-        source: 'CHITTORGARH',
+        source: 'DRHP',
         value: '2026-08-27',
         confidence: 90,
         dataLineage: null,
@@ -203,7 +203,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'annu-ipo',
       tableName: 'ipos',
-      incomingData: { openDate: '2026-08-26' }, // NSE, exactly 1 day earlier
+      incomingData: { openDate: '2026-08-26' }, // NSE, one day earlier
       source: 'NSE',
       confidence: 95,
       existingData: { status: 'UPCOMING', openDate: '2026-08-27' },
@@ -211,20 +211,18 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     });
 
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'openDate');
-    // Prefer the non-NSE (CHITTORGARH) value, not NSE's, and not a HOLD.
-    expect(fieldResult!.finalValue).toBe('2026-08-27');
-    expect(fieldResult!.chosenSource).toBe('CHITTORGARH');
-    expect(fieldResult!.conflictReason).toBe('TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE');
+    // Requirement 1.5: the exchange is higher in the order than the document, by one day as by any.
+    expect([fieldResult!.finalValue, fieldResult!.chosenSource]).toEqual(['2026-08-26', 'NSE']);
   });
 
-  it('TZ tie-break does not apply when the delta is more than 1 day (falls through to HOLD)', async () => {
+  it('holds a price band disputed by a wide margin', async () => {
     const existingFieldSources = [
       {
         ipoId: 'multi-day-ipo',
         tableName: 'ipos',
-        fieldName: 'openDate',
-        source: 'CHITTORGARH',
-        value: '2026-08-20',
+        fieldName: 'priceRangeMax',
+        source: 'DRHP',
+        value: '95',
         confidence: 90,
         dataLineage: null,
         previousValue: null,
@@ -238,14 +236,14 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'multi-day-ipo',
       tableName: 'ipos',
-      incomingData: { openDate: '2026-08-25' }, // NSE, 5 days later — not the TZ signature
+      incomingData: { priceRangeMax: 120 }, // NSE, 5 days later — not the TZ signature
       source: 'NSE',
       confidence: 95,
-      existingData: { status: 'UPCOMING', openDate: '2026-08-20' },
+      existingData: { status: 'UPCOMING', priceRangeMax: 95 },
       scrapedAt: new Date('2026-08-26T00:01:00Z'),
     });
 
-    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'openDate');
+    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
     expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
   });
 
@@ -301,9 +299,9 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
       {
         ipoId: 'kanohar-ipo',
         tableName: 'ipos',
-        fieldName: 'openDate',
-        source: 'CHITTORGARH',
-        value: '2026-12-09',
+        fieldName: 'priceRangeMax',
+        source: 'DRHP',
+        value: '95',
         confidence: 90,
         dataLineage: null,
         previousValue: null,
@@ -317,22 +315,54 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'kanohar-ipo',
       tableName: 'ipos',
-      incomingData: { openDate: '2026-09-08' },
+      incomingData: { priceRangeMax: 120 },
       source: 'NSE',
       confidence: 95,
-      existingData: { status: 'OPEN', openDate: '2026-12-09' },
+      existingData: { status: 'OPEN', priceRangeMax: 95 },
       scrapedAt: new Date('2026-09-05T06:30:00Z'),
     });
 
-    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'openDate');
+    const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
     expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
     expect(warnSpy).toHaveBeenCalledWith(
       expect.objectContaining({
         ipoId: 'kanohar-ipo',
-        fieldName: 'openDate',
+        fieldName: 'priceRangeMax',
         skipReason: 'same_source',
       }),
       expect.stringContaining('SKIPPED the HOLD audit-trail write')
     );
+  });
+
+  const storedOpenDate = (source: string, value: string) =>
+    vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
+      { ipoId: 'd202-ipo', tableName: 'ipos', fieldName: 'openDate', source, value, confidence: 90, updatedAt: new Date('2026-08-25T00:00:00Z'), createdAt: new Date('2026-08-25T00:00:00Z') },
+    ] as any);
+  const readOpenDate = async (source: 'NSE' | 'BSE' | 'CHITTORGARH', openDate: string, stored: string, listingExchanges?: string[]) => {
+    const result = await service.consolidateIPOData({
+      ipoId: 'd202-ipo', tableName: 'ipos', incomingData: { openDate }, source, confidence: 95,
+      existingData: { status: 'UPCOMING', openDate: stored, listingExchanges } as any,
+      scrapedAt: new Date('2026-08-26T00:01:00Z'),
+    });
+    return result.fieldResults.find((f) => f.fieldName === 'openDate')!;
+  };
+
+  it.each(['2026-08-27', '2026-08-31'])('D202: its own exchange replaces a Chittorgarh date on an upcoming IPO (%s)', async (date) => {
+    storedOpenDate('CHITTORGARH', '2026-08-26');
+    const field = await readOpenDate('NSE', date, '2026-08-26', ['NSE']);
+    expect([field.finalValue, field.chosenSource]).toEqual([date, 'NSE']);
+  });
+
+  it('D202: an exchange the IPO is not listed on does not replace a Chittorgarh date', async () => {
+    storedOpenDate('CHITTORGARH', '2026-08-26');
+    const field = await readOpenDate('BSE', '2026-08-31', '2026-08-26', ['NSE']);
+    expect(field.finalValue).toBe('2026-08-26');
+  });
+
+  it('D202: a one-day Chittorgarh difference keeps the NSE date and records no hold', async () => {
+    storedOpenDate('NSE', '2026-08-27');
+    const field = await readOpenDate('CHITTORGARH', '2026-08-26', '2026-08-27', ['NSE']);
+    expect([field.finalValue, field.chosenSource]).toEqual(['2026-08-27', 'NSE']);
+    expect(mockConflictsRepo.upsertConflict).not.toHaveBeenCalledWith(expect.objectContaining({ resolutionReason: 'HELD_DISPUTED_HIGH_VALUE_LIVE' }));
   });
 });

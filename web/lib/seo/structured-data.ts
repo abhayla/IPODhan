@@ -137,7 +137,8 @@ export function generateFinancialProductSchema(ipo: IPO): FinancialProductSchema
   };
 
   // Add offer details if price range is available
-  if (ipo.priceRangeMin && ipo.priceRangeMax) {
+  // OD-388: a withdrawn offer advertises no offer.
+  if (ipo.priceRangeMin && ipo.priceRangeMax && ipo.status !== 'WITHDRAWN') {
     const priceRange = `₹${ipo.priceRangeMin}-₹${ipo.priceRangeMax}`;
 
     // Determine availability status based on IPO status

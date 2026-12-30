@@ -1,0 +1,60 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/token_guard.py\" start",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/token_guard.py\" pre",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/token_guard.py\" sent",
+            "timeout": 20
+          }
+        ],
+        "matcher": "mcp__hearthbot__message_coordinator"
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/token_guard.py\" batch",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "exec python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/token_guard.py\" stop",
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

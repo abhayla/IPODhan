@@ -28,6 +28,7 @@ import { SellingShareholders } from '@/components/ipo-detail/SellingShareholders
 import { sellersShown } from '@/lib/ipo-detail/sellers-shown';
 import { SellingShareholderRepository, type SellingShareholderList } from '@/lib/repositories/selling-shareholder-repository';
 import { computedUpiCutoff, netOfferShares, shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
+import { isPulledStatus, listingDateForReader } from '@/lib/ipo-detail/pulled-status';
 import { anchorBlockShown } from '@/lib/ipo-detail/anchor-shown';
 import { IpoDetailsTiles } from '@/components/ipo-detail/IpoDetailsTiles';
 import { IssueFactsCards } from '@/components/ipo-detail/IssueFactsCards';
@@ -88,11 +89,12 @@ import { FieldExtractionFailuresRepository } from '@/lib/repositories/field-extr
 import { countsBlankInFiling } from '@/lib/ipo-detail/counts-blank';
 import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { shareActionInForce } from '@ipodhan/shared/utils/share-action';
 import { logger } from '@/lib/logger';
 import { computeListingNotConfirmed } from '@/lib/services/listing-not-confirmed';
 import { LotDetailsSection } from '@/components/ipo-detail/LotDetailsSection';
 import { ListingDetailsSection } from '@/components/ipo-detail/ListingDetailsSection';
-import { PriceSinceListingSection } from '@/components/ipo-detail/PriceSinceListingSection';
+import { PriceSinceListingSection, ShareActionNotice } from '@/components/ipo-detail/PriceSinceListingSection';
 import { ListingPerformanceRepository } from '@ipodhan/shared/repositories/listing-performance-repository';
 import { priceSinceListing, type PriceSinceListing } from '@ipodhan/shared/utils/price-since-listing';
 import { IpoFaq } from '@/components/ipo-detail/IpoFaq';
@@ -360,18 +362,18 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     }
   }
   // OD-234: shown in place of the Listed chip and the listing facts.
-  const listingDateShown = listingNotConfirmed ? null : ipo.listingDate;
+  const listingDateShown = listingNotConfirmed ? null : listingDateForReader(ipo.status, ipo.listingDate);
 
   const issuePriceForHistory = listingPerformance?.issuePrice ??
     (ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax ?? null : null);
   let priceAfterListing: PriceSinceListing | null = null;
+  const shareAction = listingPerformance?.shareActionExDate && shareActionInForce(listingPerformance.shareActionExDate, istDayIso())
+    ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
+    : null;
   // The bonus/split record lives on the listing row: without one, nothing says the prices are comparable.
   if (ipo.status === 'LISTED' && !listingNotConfirmed && listingPerformance) {
     try {
       const closes = await new ListingPerformanceRepository(db, getRedisClient()).findDailyCloses(ipo.id);
-      const shareAction = listingPerformance.shareActionExDate
-        ? { exDate: listingPerformance.shareActionExDate, note: listingPerformance.shareActionNote ?? 'Bonus or share split' }
-        : null;
       priceAfterListing = priceSinceListing(closes, { listingDate: ipo.listingDate, issuePrice: issuePriceForHistory, today: istDayIso(), shareAction });
     } catch (error) {
       logger.warn({ slug: ipo.slug, err: error instanceof Error ? error.message : String(error) }, '[ipo-page] price-after-listing read failed');
@@ -534,7 +536,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     summariseFieldGroup(fieldProvenance, PROVENANCE_FIELD_GROUPS[block]);
 
   // The prospectus supersedes the price-band ad when both were extracted.
-  const valuation = printedValuation(valuationRows);
+  const valuation = printedValuation(valuationRows, { priceFloor: ipo.priceRangeMin, priceCap: ipo.priceRangeMax });
 
   // OD-364: the offer document's own row.
   const printedNetOffer = shownPrintedNetOffer({
@@ -621,6 +623,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : null;
   const isMainboard = ipo.segment !== 'SME';
   const isFrozen = ipo.status === 'WITHDRAWN' || ipo.status === 'DELISTED';
+  const hasNoTimetable = isPulledStatus(ipo.status);
   const showSubscription = ipo.status === 'OPEN' || ipo.status === 'CLOSED' || ipo.status === 'LISTED';
   const fixedPrice = isFixedPriceIssue(ipoDetails?.issueType ?? null, ipo.priceRangeMin, ipo.priceRangeMax);
   const ribbonCells = [
@@ -645,9 +648,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       : []),
     {
       label: 'Open–Close',
-      value: `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
+      value: hasNoTimetable ? 'No dates' : `${fmtShortDate(ipo.openDate)} – ${fmtShortDate(ipo.closeDate)}`,
     },
-    { label: 'Listing', value: fmtShortDate(listingDateShown) },
+    { label: 'Listing', value: hasNoTimetable ? 'No dates' : fmtShortDate(listingDateShown) },
   ];
 
   const faqInput = {
@@ -667,7 +670,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     upiCutoffTime: ipoDetails?.upiCutoffTime ?? null,
   };
   const statusLabelFor = (st: string) =>
-    ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed' } as Record<string, string>)[st] ?? st;
+    ({ UPCOMING: 'Upcoming', OPEN: 'Open now', CLOSED: 'Closed', LISTED: 'Listed', WITHDRAWN: 'Withdrawn', POSTPONED: 'Postponed', DELISTED: 'Delisted' } as Record<string, string>)[st] ?? st;
   const hasFaq = buildIpoFaq(faqInput).length > 0;
 
   // A section and its tab share one condition, so a tab never opens onto nothing.
@@ -684,7 +687,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const sectionNavItems = [
     { id: 'summary', label: 'Summary' },
     !isFrozen && { id: 'details', label: 'IPO details' },
-    !isFrozen && { id: 'timetable', label: 'Timetable' },
+    !hasNoTimetable && { id: 'timetable', label: 'Timetable' },
     ipo.companyDescription && { id: 'overview', label: 'Company' },
     !isFrozen && hasReservationData && { id: 'reservation', label: 'Reservation' },
     !isFrozen && { id: 'lot', label: 'Lot size' },
@@ -740,7 +743,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         </div>
 
         {/* Tier 1: Above Fold Content (SSR) */}
-        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null }} listingNotConfirmed={listingNotConfirmed} />
+        <IPOHeader ipo={{ ...ipo, ipoDetails: ipoDetails ? { upiCutoffTime: ipoDetails.upiCutoffTime } : null, listingDate: listingDateShown }} listingNotConfirmed={listingNotConfirmed} />
 
         {/* Main Content */}
         <div className="container mx-auto px-4 py-8">
@@ -825,6 +828,9 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 3b. Share price after listing (listed only) */}
             {priceAfterListing && <PriceSinceListingSection price={priceAfterListing} />}
+            {!priceAfterListing && shareAction && ipo.status === 'LISTED' && !listingNotConfirmed && (
+              <ShareActionNotice action={shareAction} />
+            )}
 
             {ipo.status === 'LISTED' &&
              listingPerformance &&
@@ -909,8 +915,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <FieldProvenanceLine provenance={provenanceFor('ipoDetailsTable')} />
             </div>
 
-            {/* 5. IPO timetable (a withdrawn offer has no schedule) */}
-            {!isFrozen && (
+            {/* 5. IPO timetable (a pulled offer has no schedule) */}
+            {!hasNoTimetable && (
               <>
                 <div id="timetable" className="scroll-mt-28">
                 <IPOTimelineWidget
@@ -1279,7 +1285,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               ) : null}
               reference={(
                 <>
-                  <InfoSection ipo={ipo} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
+                  <InfoSection ipo={{ ...ipo, listingDate: listingDateShown }} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
                   {hasDocuments && (
                     <section id="documents" className="scroll-mt-28">
                       <div className="ds-card">

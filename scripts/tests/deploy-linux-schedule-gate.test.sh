@@ -10,9 +10,8 @@
 # because `schedule` never actually fired (measured: 29 push events, 1
 # dispatch, ZERO schedule runs). 2026-09-16 removes BOTH `push` and
 # `schedule` outright: there is no automatic trigger left, only
-# `workflow_dispatch`, and the reliable timer moved to the VPS's own root
-# crontab (scripts/ops/staging-window-deploy.sh), which dispatches with
-# `-f mode=window`. The gate that used to ask "is this a scheduled poll?"
+# `workflow_dispatch`, and since 29 Dec 2026 .github/workflows/staging-auto.yml
+# dispatches with `-f mode=window`. The gate that used to ask "is this a scheduled poll?"
 # now asks "is this a window dispatch?" via the `mode` input, and a
 # separate step refuses a window dispatch against slot=prod outright (a
 # window must only ever touch staging).
