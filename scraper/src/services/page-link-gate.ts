@@ -9,7 +9,8 @@ import { pageIdOfLink, windowAgreement, windowsContradict, type StoredRow } from
 import { foldListIdentity } from './list-name-fold.js';
 import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
 import { judgedRowKey, judgeFetchedPage, scorePageOf, sharesADate } from './page-link-judge.js';
-import { loadPageVerdicts, type IdentityDb } from './identity-db.js';
+import { loadPageVerdicts, sqlRows, type IdentityDb } from './identity-db.js';
+import { sql } from 'drizzle-orm';
 import logger from '../utils/logger.js';
 
 const LIST_TTL_MS = 30 * 60 * 1000;
@@ -121,4 +122,29 @@ export function makePageJudge(db: IdentityDb, listPages: ListPages = readListPag
       const [rows, pages] = await Promise.all([loadRows(db as never), listPages()]);
       return checkAsLinked(rows, pages, ipoId, url);
     });
+}
+
+export class ChittorgarhPageNotOwn extends Error {
+  constructor(url: string) {
+    super(`Chittorgarh page is not this IPO's page, not used (OD-252): ${url}`);
+    this.name = 'ChittorgarhPageNotOwn';
+  }
+}
+
+/**
+ * For a reader that is handed only a fetch: the page comes back only when the judge passes it for the one row that
+ * holds the link. A link no row holds, or two rows hold, is not read.
+ */
+export function makeJudgedPageFetch(
+  db: IdentityDb,
+  fetchHtml: (url: string) => Promise<string> = fetchChittorgarhDetailHtml,
+  judge: PageJudge = makePageJudge(db)
+): (url: string) => Promise<string> {
+  return async (url) => {
+    const holders = sqlRows<{ id: string }>(await db.execute(sql`SELECT id::text AS id FROM ipos WHERE verifier_url = ${url} AND hidden_at IS NULL LIMIT 2`));
+    if (holders.length !== 1) throw new ChittorgarhPageNotOwn(url);
+    const html = await fetchHtml(url);
+    if (!(await judge(holders[0].id, url, html))) throw new ChittorgarhPageNotOwn(url);
+    return html;
+  };
 }

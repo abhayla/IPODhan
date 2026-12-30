@@ -22,6 +22,8 @@ import { runPriceBandPass, type PriceBandPassDeps, type PriceBandPassResult } fr
 import { daysBetween } from '../services/timetable-dates-report82-catch-up.js';
 import { runRegistrarFillPass, type RegistrarFillResult } from '../services/detail-registrar-fill.js';
 import { LISTED_RECORRECT_DAYS } from '../services/issue-size-report82-pass.js';
+import { reportPagesOf } from '../services/chittorgarh-page-link.js';
+import { makePageJudge, type PageJudge } from '../services/page-link-gate.js';
 import { countLinkVerdicts, UNSAFE_LINK_VERDICTS, unsafeLinkSlugs, unsafeVerdictCount } from '../services/unsafe-link-slugs.js';
 import { runBseKeyPass, type BseKeyPassResult } from '../services/bse-ipo-no-link.js';
 import type { BSEDetailRow } from '../scrapers/bse-api-scraper.js';
@@ -77,6 +79,8 @@ export interface ClosedRowReconcileDeps {
   bseGapMs?: number;
   /** Reads one Chittorgarh detail page (url -> html), for the price band step. */
   fetchDetailHtml: (url: string) => Promise<string>;
+  /** The page judge; absent = the live one, checked against this run's list. */
+  pageIsOwn?: PageJudge;
   /** Pause between detail page reads (tests pass 0). */
   pageGapMs?: number;
   /** OD-218: the owning exchange's own current band statement; absent = an exchange-owned end the page disputes is kept. */
@@ -296,6 +300,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
 
   // Step 4 (OD-184, OD-187): price band of CLOSED rows (and listed under 30 days when the flag is on), read from
   // the detail page of rows whose band looks unfinished. After the page link, which it keys on.
+  const pageIsOwn = deps.pageIsOwn ?? makePageJudge(deps.db as never, async () => reportPagesOf(records as never));
   const banded = await runPriceBandPass({
     db: deps.db,
     redis: deps.redis,
@@ -306,6 +311,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     includeListed: deps.recorrectListed === true,
     skipSlugs: unsafeSlugSet,
     fetchDetailHtml: deps.fetchDetailHtml,
+    pageIsOwn,
     readExchange: deps.readExchange,
     pageGapMs: deps.pageGapMs,
     onDecision: (row, d) => {
@@ -345,6 +351,7 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     apply: true,
     caller: CLOSED_ROW_RECONCILE_JOB,
     fetchDetailHtml: deps.fetchDetailHtml,
+    pageIsOwn,
     pageGapMs: deps.pageGapMs,
     fillLotSize: deps.fillLotSize === true,
     skipSlugs: unsafeSlugSet,
