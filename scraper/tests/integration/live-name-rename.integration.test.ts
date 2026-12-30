@@ -15,6 +15,10 @@ const page = async (ipo: H.Ipo) => (await env.db.select().from(env.schema.ipos).
 const holds = async () =>
   (await env.db.select().from(env.schema.auditLogs)).filter((a) => a.actionType === 'IDENTITY_HELD_FOR_REVIEW').length;
 const feed = (s: 'NSE' | 'BSE', ipo: H.Ipo, v: Partial<H.Vals> = {}) => (s === 'NSE' ? H.nseSource(env, ipo, v) : H.bseSource(env, ipo, v));
+const nameRows = async (ipo: H.Ipo) =>
+  (await env.db.select().from(env.schema.dataConflicts).where(eq(env.schema.dataConflicts.ipoId, ipo.id)))
+    .filter((c) => c.fieldName === 'companyName').map((c) => c.resolutionReason);
+const shortName = (ipo: H.Ipo) => ({ ...ipo, name: ipo.name.replace(/ Industries Limited$/, ' Limited') });
 const other = (ipo: H.Ipo) => ({ ...ipo, name: H.inventName().name });
 const STORED = { priceRangeMin: '100', priceRangeMax: '105', lotSize: 140 };
 
@@ -42,6 +46,29 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       const after = await page(ipo);
       expect([after.companyName, after.priceRangeMin, after.priceRangeMax])
         .toEqual([ipo.name, before.priceRangeMin, before.priceRangeMax]);
+    });
+
+    it(`${s}: the same exchange changing the name it gave leaves a record for the admin`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      await feed(s, shortName(ipo));
+      expect((await page(ipo)).companyName).toBe(ipo.name);
+      expect(await nameRows(ipo)).toEqual(['SOURCE_CHANGED_OWN_VALUE']);
+    });
+
+    it(`${s}: another company's record under the saved exchange number leaves a record for the admin`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      await feed(s, other(ipo));
+      expect((await page(ipo)).companyName).toBe(ipo.name);
+      expect(await nameRows(ipo)).toEqual(['SOURCE_CHANGED_OWN_VALUE']);
+    });
+
+    it(`${s}: a different spelling of a name with no tracked source leaves a record for the admin`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, shortName(ipo));
+      expect((await page(ipo)).companyName).toBe(ipo.name);
+      expect(await nameRows(ipo)).toEqual(['UNTRACKED_STORED_VALUE_DIFFERS']);
     });
 
     it(`${s}: a shortened name keeps the page's name`, async () => {

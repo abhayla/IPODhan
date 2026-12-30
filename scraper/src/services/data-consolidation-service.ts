@@ -1813,6 +1813,7 @@ export class DataConsolidationService {
             ipoId: input.ipoId, fieldName, incomingSource: input.source, incomingValue,
             existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
             existingValue: input.existingData?.[fieldName],
+            tracked: existingSourceMap.has(fieldName),
           }));
           result.conflictsDetected++;
           result.conflictsBySeverity.CRITICAL++;
@@ -4011,9 +4012,16 @@ export class DataConsolidationService {
     existingValue: unknown;
     incomingSource: ScraperSource;
     incomingValue: unknown;
+    /** False when the stored value has no provenance, so `existingSource` is only the incoming one. */
+    tracked: boolean;
   }): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
     const reason = OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    // W-79: the table refuses a row naming one source twice unless it carries one of these two reasons (OD-75).
+    const holder = existingSource === incomingSource ? undefined : existingSource;
+    const recordedAs = holder
+      ? reason
+      : params.tracked ? SOURCE_CHANGED_OWN_VALUE : UNTRACKED_STORED_VALUE_DIFFERS;
     if (!this.currentShadowMode) {
       try {
         await this.dataConflictsRepository.upsertConflict({
@@ -4023,7 +4031,7 @@ export class DataConsolidationService {
           source2: incomingSource,
           value2: serializeFieldValue(incomingValue),
           resolvedSource: existingSource,
-          resolutionReason: reason,
+          resolutionReason: recordedAs,
           severity: 'CRITICAL',
         });
       } catch (error) {
