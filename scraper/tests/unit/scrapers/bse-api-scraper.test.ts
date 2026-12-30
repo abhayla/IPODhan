@@ -521,7 +521,7 @@ describe('bse-api-scraper today derivation uses the IST day (#687 slice 2)', () 
     expect(ipo.openDate).toBe('2026-09-16');
   });
 
-  it('falls back to the IST today, not the UTC today, when no open date can be parsed', () => {
+  it('invents no date when none can be parsed (2A.3, D25)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-15T20:30:00Z'));
 
@@ -535,8 +535,8 @@ describe('bse-api-scraper today derivation uses the IST day (#687 slice 2)', () 
       End_Dt: 'not-a-date',
     };
     const ipo = mapBSEToScrapedIPO(listRow, detailRow);
-    expect(ipo.openDate).toBe('2026-09-16');
-    expect(ipo.closeDate).toBe('2026-09-16');
+    expect(ipo.openDate).toBeUndefined();
+    expect(ipo.closeDate).toBeUndefined();
   });
 });
 

@@ -8,7 +8,6 @@
  * company_description + sector make consolidation manage them.
  */
 import type { ScrapedIPO } from '../utils/validators.js';
-import { istDateIso } from '../scheduler/due-step-cycle.js';
 
 export interface DescBackfillIpo {
   id: string;
@@ -47,12 +46,11 @@ export function buildDescriptionScrapedIPO(ipo: DescBackfillIpo, description: st
         ? parseFloat(ipo.issueSize) || 0
         : ipo.issueSize;
 
-  const today = istDateIso(new Date());
   return {
     companyName: ipo.companyName,
     issueSize: issueSizeNum,
-    openDate: ipo.openDate ?? today,
-    closeDate: ipo.closeDate ?? ipo.openDate ?? today,
+    openDate: ipo.openDate ?? undefined,
+    closeDate: ipo.closeDate ?? undefined,
     // W-145: a description backfill knows nothing about the listing board —
     // asserting 'BOTH' here re-widened single-board rows on every run.
     listingExchange: undefined,
