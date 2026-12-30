@@ -299,6 +299,19 @@ describe.each([
     await db.execute(sql`DELETE FROM regulatory_limits`);
   });
 
+  it('a refused share count does not refuse the values checked against it', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const reservation = [{ category: 'QIB', shares: 5000000 }, { category: 'RETAIL', shares: 5000000 }];
+    // 500 shares x the price does not give the issue size, so the share count is the wrong value.
+    const fields = await answer(await seedIpo({ segment }), {
+      price_range_min: 95, price_range_max: 100, lot_size: 1000, issue_size: 1000000000,
+      issue_size_shares: 500, reservation, market_maker_shares: 500000,
+    });
+    expect(fields.issue_size_shares).toMatchObject({ status: 'FAILED', refused: true });
+    expect(fields.reservation).toMatchObject({ status: 'STATED' });
+    expect(fields.market_maker_shares).toMatchObject({ status: 'STATED', value: 500000 });
+  });
+
   it('a verified limit refuses here as in Workflow 4; an unverified one keeps the value', async () => {
     flags.ENABLE_SOURCE_ROWS = true;
     const limit = (verified: boolean) => db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)

@@ -129,6 +129,21 @@ function ruleRefusals(values: Record<string, unknown>, ctx: FieldRuleContext): M
   }
 }
 
+/**
+ * The contract checks of each cell (checkSourceCells), one refusal at a time like the rules above: a refused
+ * value leaves the context before the rest is judged. The share count goes first, the others are checked against it.
+ */
+function checkCells(row: SourceRowInput, given: Record<string, unknown>): SourceRowInput['fields'] {
+  let fields = row.fields;
+  for (;;) {
+    const { fields: checked, issues } = checkSourceCells({ ...row, fields });
+    const issue = issues.find((i) => i.field === 'issue_size_shares') ?? issues.find((i) => i.field);
+    // A cell already FAILED holds no value, so a second finding on it ends the loop.
+    if (!issue?.field || fields[issue.field].status === 'FAILED') return checked;
+    fields = { ...fields, [issue.field]: refusal(issue.code, issue.message, given[issue.field]) };
+  }
+}
+
 /** The board decides which of the dated limits apply (requirement 4.3). A failed limits read saves nothing. */
 async function ruleContext(db: AdminClaimDb, ipoId: string): Promise<FieldRuleContext> {
   const found = (await db.execute(sql`SELECT segment FROM ipos WHERE id = ${ipoId}`)) as { rows: Array<{ segment: string | null }> };
@@ -192,11 +207,7 @@ export async function recordWebAnswers(
       fields,
     };
     // Cell by cell (requirement 5.3): checkSourceRow would refuse the whole answer for one bad value.
-    const checked = checkSourceCells(row);
-    for (const issue of checked.issues) {
-      if (issue.field) checked.fields[issue.field] = refusal(issue.code, issue.message, input.values[issue.field]);
-    }
-    const saved = { ...checked.fields, ...input.refused };
+    const saved = { ...checkCells(row, input.values), ...input.refused };
     const failed = Object.entries(saved).filter(([, cell]) => cell.status === 'FAILED');
     if (failed.length) {
       logger.warn({ ipoId, sourceType: source, refused: failed.map(([name, cell]) => `${name}:${cell.errorCode}`) }, '[source-rows] values refused');
