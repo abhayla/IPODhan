@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
@@ -349,4 +350,88 @@ test('api sends a JSON body with a JSON content type, and a read without one', a
   await api('actions/runs/1', {}, send);
   assert.equal(new Headers(sent[0].headers).get('content-type'), 'application/json');
   assert.equal(new Headers(sent[1].headers).get('content-type'), null);
+});
+
+// W14-02 (requirement 14.3): checks that need no test site run before the release takes it.
+const C = 'c'.repeat(40);
+const P = 'a'.repeat(40);
+const NOW = Date.parse('2026-12-30T14:00:00Z');
+const record = (over = {}) => ({ candidate: C, prodSha: P, passed: true, finishedAt: '2026-12-30T12:00:00Z', failed: [], checks: [], ...over });
+const sameProd = () => true;
+
+test('stage 2 refuses without a passed stage 1 of the same version', () => {
+  const why = (r, extra = {}) => stageRefusal({ record: r, candidate: C, prodSha: P, now: NOW, contains: sameProd, ...extra });
+  assert.equal(why(record()), null);
+  assert.match(why(null), /stage 1 has not run/);
+  assert.match(why(record({ candidate: 'd'.repeat(40) })), /other version/);
+  assert.match(why(record({ passed: false, failed: ['Rollback'] })), /did not pass.*Rollback/);
+  assert.match(why(record({ finishedAt: '2026-12-29T13:00:00Z' })), /older than 24 h/);
+});
+
+test('stage 1 still counts after the holding release goes live, only when live moved toward the candidate', () => {
+  const B = 'b'.repeat(40);
+  const chain = [P, B, C];
+  const contains = (older, newer) => chain.indexOf(older) <= chain.indexOf(newer);
+  const why = (prodSha) => stageRefusal({ record: record(), candidate: C, prodSha, now: NOW, contains });
+  assert.equal(why(B), null);
+  assert.match(why('e'.repeat(40)), /production moved/);
+});
+
+test('CI on the version: only the browser step, judged by the two test lists, may be red', () => {
+  const run = { id: 1, head_sha: C, status: 'completed', conclusion: 'failure', html_url: 'u' };
+  const jobs = (...failed) => [{ name: 'ci', steps: ['Run lint', 'Run unit tests', 'Run E2E tests'].map((name) => ({ name, conclusion: failed.includes(name) ? 'failure' : 'success' })) }];
+  assert.equal(judgeCi({ run, jobs: jobs('Run E2E tests'), candidate: C }).status, 'PASS');
+  assert.equal(judgeCi({ run, jobs: jobs('Run unit tests', 'Run E2E tests'), candidate: C }).status, 'FAIL');
+  assert.equal(judgeCi({ run: null, jobs: [], candidate: C }).status, 'NOT RUN');
+  assert.equal(judgeCi({ run: { ...run, head_sha: P }, jobs: jobs(), candidate: C }).status, 'FAIL');
+  assert.equal(judgeCi({ run: { ...run, conclusion: 'cancelled' }, jobs: [], candidate: C }).status, 'FAIL');
+});
+
+test('live values: the report must be of this version against live, and its values are listed for the review', () => {
+  const report = { head: C, base: P, verdict: 'PASS', takenAt: '2026-12-30T10:00:00Z', findings: [], unexercised: [] };
+  const got = (over) => judgeLiveValues({ report: over === null ? null : { ...report, ...over }, candidate: C, prodSha: P, now: NOW });
+  assert.equal(got({}).status, 'PASS');
+  assert.equal(got(null).status, 'INPUT MISSING');
+  assert.equal(got({ head: P }).status, 'FAIL');
+  assert.equal(got({ base: C }).status, 'FAIL');
+  assert.equal(got({ takenAt: '2026-12-29T10:00:00Z' }).status, 'FAIL');
+  const judged = got({ verdict: 'CANNOT-JUDGE', findings: [{ verdict: 'CANNOT', at: 'x lot size', why: 'not read' }], unexercised: ['scraper/src/jobs/a.ts'] });
+  assert.equal(judged.status, 'LISTED');
+  assert.match(judged.lines.join('\n'), /x lot size/);
+  assert.match(judged.lines.join('\n'), /scraper\/src\/jobs\/a\.ts/);
+});
+
+test('a dispatch in stage 1 waits when a run that GitHub would drop is queued', () => {
+  assert.equal(queueBusy([{ status: 'completed' }, { status: 'in_progress' }]), false);
+  assert.equal(queueBusy([{ status: 'pending' }]), true);
+  assert.equal(queueBusy([{ status: 'queued' }]), true);
+});
+
+function runBrief(args) {
+  const { dir, prod } = groupRepo();
+  const log = join(dir, 'fetch.log');
+  writeFileSync(log, '');
+  const env = { ...process.env, GH_TOKEN: 'x', FETCH_LOG: log, FAKE_LIVE_SHA: prod };
+  const preload = new URL('./fixtures-release-stage-fetch.mjs', import.meta.url).href;
+  const script = fileURLToPath(new URL('../release-brief.mjs', import.meta.url));
+  const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...args], { cwd: dir, env, encoding: 'utf8' });
+  return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+}
+
+test('stage 1 runs while another release holds the test site and starts nothing on it', () => {
+  const got = runBrief(['--stage', '1', '--out', 'out']);
+  assert.notEqual(got.status, 2, got.stderr);
+  assert.ok(got.requests.length > 0);
+  assert.deepEqual(got.requests.filter((r) => r.includes('staging.ipodhan.com')), []);
+  assert.deepEqual(got.requests.filter((r) => /deploy-linux|audit-readings|reference-diff|provenance|scraper-run/.test(r) && r.startsWith('POST')), []);
+  const saved = JSON.parse(readFileSync(join(got.dir, 'out', 'stage1.json'), 'utf8'));
+  assert.equal(saved.passed, false);
+  assert.doesNotMatch(got.stdout, /GO-READY/);
+});
+
+test('stage 2 exits without starting anything when stage 1 is missing', () => {
+  const got = runBrief(['--stage', '2', '--stage1', 'none.json']);
+  assert.equal(got.status, 2);
+  assert.match(got.stderr, /stage 1 has not run/);
+  assert.deepEqual(got.requests.filter((r) => r.startsWith('POST') || r.includes('staging.ipodhan.com')), []);
 });
