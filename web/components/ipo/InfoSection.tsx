@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatIPODate, getAccessibleDate, getISODate } from '@/lib/utils/date-formatter';
 import { BLANK_TEXT } from '@/lib/ipo-detail/blank-reason';
 import { dateCanStillArrive } from '@/lib/utils/date-awaited';
+import { hasCalendarEvents } from '@/lib/ipo-detail/pulled-status';
 import { ISINDisplay } from './ISINDisplay';
 import { RegistrarLogo } from '@/components/registrars/RegistrarLogo';
 import { blankLabels, type BlankLabels } from '@/lib/ipo-detail/blank-label';
@@ -75,6 +76,8 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
   };
 
   const canArrive = dateCanStillArrive(ipo.status);
+  // Requirement 9.6: the old timetable of a postponed or withdrawn offer did not happen.
+  const datesHold = hasCalendarEvents(ipo.status);
 
   const categoryText = formatCategoryDetails(ipoDetails?.categoryDetails);
 
@@ -137,7 +140,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
                 has genuinely happened and the "TBD" placeholder is false. */}
             {(() => {
               const allotmentDisplayDate = ipoDetails?.basisOfAllotmentDate ?? ipo.allotmentDate ?? null;
-              if (!allotmentDisplayDate && ipo.status !== 'CLOSED') return null;
+              if (!datesHold || (!allotmentDisplayDate && ipo.status !== 'CLOSED')) return null;
               return (
                 <InfoRow
                   label="Basis of Allotment"
@@ -149,7 +152,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
               );
             })()}
             {/* Story 4.12: Initiation of Refunds Date */}
-            {ipoDetails?.initiationOfRefundsDate || ipo.status === 'CLOSED' ? (
+            {datesHold && (ipoDetails?.initiationOfRefundsDate || ipo.status === 'CLOSED') ? (
               <InfoRow
                 label="Refunds Initiated"
                 value={ipoDetails?.initiationOfRefundsDate ? formatIPODate(ipoDetails.initiationOfRefundsDate) : empty.dates}
@@ -159,7 +162,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
               />
             ) : null}
             {/* Story 4.12: Credit of Shares Date */}
-            {ipoDetails?.creditOfSharesDate || ipo.status === 'CLOSED' ? (
+            {datesHold && (ipoDetails?.creditOfSharesDate || ipo.status === 'CLOSED') ? (
               <InfoRow
                 label="Shares Credited"
                 value={ipoDetails?.creditOfSharesDate ? formatIPODate(ipoDetails.creditOfSharesDate) : empty.dates}
@@ -168,7 +171,7 @@ export function InfoSection({ ipo, ipoDetails, blank, category = 'retail' }: Inf
                 timeDistance={getTimeDistance(ipoDetails?.creditOfSharesDate ?? null)}
               />
             ) : null}
-            {ipo.listingDate || canArrive ? (
+            {datesHold && (ipo.listingDate || canArrive) ? (
               <InfoRow
                 label="Listing Date"
                 value={ipo.listingDate ? formatIPODate(ipo.listingDate) : empty.dates}
