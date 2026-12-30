@@ -172,10 +172,13 @@ function parseValue(key, v) {
 // computed: {tier, rank}; pr: {body, headSha, createdAt, title, filenames, previousFilenames}. Returns {ok, errors, warnings, notes}.
 export function checkBody(pr, computed) {
   const errors = []; const warnings = []; const notes = [];
-  if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
-    return { ok: true, errors, warnings, notes: ['PR was created before the review rule merged (R6): not checked'] };
-  }
   const { lines, error, errors: perr = [] } = parseBody(pr.body);
+  const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
+  const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
+  if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
+    // The age exemption covers the review lines only: an old PR still writes to today's live values.
+    return { ok: liveErrors.length === 0, errors: liveErrors, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
+  }
   if (error) errors.push(error);
   errors.push(...perr);
   const tierLine = lines['review tier'];
@@ -218,9 +221,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
-  // No start date: the live values result is asked of every PR the gate checks (the newest head decides).
-  const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
-  errors.push(...liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body }));
+  errors.push(...liveErrors);
   if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }

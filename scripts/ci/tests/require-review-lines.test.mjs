@@ -299,3 +299,11 @@ test('body: backlog ids W<workflow>-<number> are read; unknown or badly written 
   }
   assert.equal(check('Review tier: 1\nTracker row: W13-01', C1).ok, false, 'a review record is still required');
 });
+
+test('live values: a PR opened before the review rule is exempt from the review lines, not from the live values result', () => {
+  const old = { ...READ, createdAt: '2026-12-13T00:00:00Z' };
+  const without = check('', C1, old);
+  assert.equal(without.ok, false);
+  assert.match(without.errors.join(' '), /live-value-check/);
+  assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
+});
