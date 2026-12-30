@@ -19,7 +19,7 @@ import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import { parseBseParties } from '../services/bse-party-parser.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
-import { parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
+import { parseDdMmmYyyy, parseIsoDatePrefix, parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
 import { reportUnreadBseNotice } from '../services/unread-pull-notice.js';
 
 const BSE_API_BASE = 'https://api.bseindia.com/BseIndiaAPI/api/';
@@ -103,11 +103,9 @@ export function parsePriceBand(
   return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
 }
 
-/** "2026-06-11T00:00:00" → "2026-06-11"; ""/invalid → null. */
+/** "2026-06-11T00:00:00" → "2026-06-11"; blank, unreadable or impossible → null, never another day. */
 export function parseBSEDate(s: string): string | null {
-  if (!s) return null;
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : null;
+  return s ? parseIsoDatePrefix(s) : null;
 }
 
 /**
@@ -302,16 +300,9 @@ export function deriveBSEStatus(
  * path, where there is no list row to supply Start_Dt/End_Dt.
  */
 export function parseIssuePeriod(period: string): { open: string | null; close: string | null } {
-  const MONTHS: Record<string, string> = {
-    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
-  };
   const toIso = (d: string): string | null => {
     const m = d.trim().match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/);
-    if (!m) return null;
-    const mon = MONTHS[m[2].toLowerCase()];
-    if (!mon) return null;
-    return `${m[3]}-${mon}-${m[1].padStart(2, '0')}`;
+    return m ? parseDdMmmYyyy(`${m[1]} ${m[2]} ${m[3]}`) : null;
   };
   if (!period) return { open: null, close: null };
   const cleaned = period.split('|')[0];
@@ -336,8 +327,13 @@ function buildScrapedIPO(
   const registrar = parseBSERegistrar(detail.Registrar);
   const leads = parseLeadManagers(detail.Book_Running_Lead_Manager, detail.Co_Book_Running_Lead_Manager);
   const today = istDateIso(new Date());
+  const notes = [detail.Notes, detail.Remarks, detail.Public_Notices];
+  const companyNames = [companyName, detail.ScripName];
+  const derived = deriveBSEStatus(openDate, closeDate, today, { statusCode: listStatusCode ?? null, notes, companyNames });
+  // Without both dates the record says nothing about status unless BSE states a pull: send none.
+  const status = (openDate && closeDate) || classifyRecordNotes(notes, companyNames) ? derived : undefined;
 
-  return {
+  const ipo = {
     companyName,
     // Item 14 (#728): the sentinel 0 stops HERE. `computeBSEIssueSize` returns
     // 0 when its inputs are missing or unparseable, which is "BSE did not say",
@@ -350,14 +346,10 @@ function buildScrapedIPO(
     issueSize: computeBSEIssueSize(shares, band.min) || undefined,
     priceRangeMin: band.min,
     priceRangeMax: band.max,
-    openDate: openDate || today,
-    closeDate: closeDate || today,
+    openDate: openDate ?? undefined,
+    closeDate: closeDate ?? undefined,
     listingExchange: 'BSE',
-    status: deriveBSEStatus(openDate, closeDate, today, {
-      statusCode: listStatusCode ?? null,
-      notes: [detail.Notes, detail.Remarks, detail.Public_Notices],
-      companyNames: [companyName, detail.ScripName],
-    }),
+    ...(status ? { status } : {}),
     // BSE's JSON API exposes no segment field (the old HTML scraper read a
     // `platform` column that no longer exists). The IR_flag=IPO board carries
     // both SME and mainboard IPOs, so asserting a segment here mislabels them
@@ -372,6 +364,8 @@ function buildScrapedIPO(
     symbol: detail.Symbol?.trim() || null,
     sourceKeys: bseSourceKeys(detail, shares, band, openDate, closeDate, today, listStatusCode, companyName),
   };
+  // Only BSE's validator accepts the missing status (validateBSEIPOData).
+  return ipo as ScrapedIPO;
 }
 
 /**
