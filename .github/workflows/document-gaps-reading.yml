@@ -19,7 +19,7 @@ on:
         default: gaps
 
 concurrency:
-  group: ${{ inputs.report == 'store-size' && 'document-store-size' || format('deploy-linux-{0}', inputs.slot || 'prod') }}
+  group: deploy-linux-${{ inputs.slot || 'prod' }}
   cancel-in-progress: false
 
 permissions:
