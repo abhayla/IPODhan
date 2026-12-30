@@ -122,6 +122,25 @@ export function waivedValues(body, headSha) {
   };
 }
 
+// Rows E-live-values-before-review and W13-01 (D179, requirement 13.7): a change that reads or saves values shows
+// scripts/ci/live-value-check.py passed on this exact head. PR 2290 wrote 200.00 cr over Travelstack's right 198.71 cr and only the release proof saw it.
+const READ_SAVE_PATH = /^(scraper\/src\/|scraper\/scripts\/persist-filing\.ts$|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/)/;
+
+export function liveValueErrors({ lines, filenames, headSha, body }) {
+  if (!filenames.some((f) => READ_SAVE_PATH.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f))) return [];
+  const l = lines['live values'];
+  if (!l || l.bad !== undefined) {
+    return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <N> values, <reason> coordinator (owner) <IST time>')"];
+  }
+  if (!headSha.toLowerCase().startsWith(l.sha)) return [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
+  if (!l.waived) return [];
+  const { needed, given } = waivedValues(body, headSha);
+  if (needed === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver' for this head"];
+  return needed === l.values && given === needed
+    ? []
+    : [`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`];
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
@@ -129,7 +148,8 @@ function parseValue(key, v) {
   }
   if (key === 'tracker row') {
     // Tracker ids start with a group letter A-E, then a digit (B27, E1667) or a dash and a name (E-A36c), either with dash-separated suffixes (A46-W6).
-    const m = /^([A-E](?:\d[A-Za-z0-9]*|-[A-Za-z0-9]+)(?:-[A-Za-z0-9]+)*)\b/i.exec(v);
+    // Backlog ids are W<workflow>-<number>: workflows 1 to 14, with 2 split into 2A and 2B (W5-01, W2A-07, W13-01).
+    const m = /^([A-E](?:\d[A-Za-z0-9]*|-[A-Za-z0-9]+)(?:-[A-Za-z0-9]+)*|W(?:1[0-4]|2[AB]|[13-9])-\d{2,3}(?:-[A-Za-z0-9]+)*)\b/i.exec(v);
     return m ? { row: m[1].toUpperCase() } : { bad: v };
   }
   if (key === 'design review') {
@@ -149,13 +169,16 @@ function parseValue(key, v) {
   return v.length >= 20 ? { text: v } : { bad: v };
 }
 
-// computed: {tier, rank}; pr: {body, headSha, createdAt, title, filenames}. Returns {ok, errors, warnings, notes}.
+// computed: {tier, rank}; pr: {body, headSha, createdAt, title, filenames, previousFilenames}. Returns {ok, errors, warnings, notes}.
 export function checkBody(pr, computed) {
   const errors = []; const warnings = []; const notes = [];
-  if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
-    return { ok: true, errors, warnings, notes: ['PR was created before the review rule merged (R6): not checked'] };
-  }
   const { lines, error, errors: perr = [] } = parseBody(pr.body);
+  const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
+  const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
+  if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
+    // The age exemption covers the review lines only: an old PR still writes to today's live values.
+    return { ok: liveErrors.length === 0, errors: liveErrors, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
+  }
   if (error) errors.push(error);
   errors.push(...perr);
   const tierLine = lines['review tier'];
@@ -198,6 +221,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
+  errors.push(...liveErrors);
   if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }
@@ -238,7 +262,7 @@ async function main() {
     files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
     io, { changedFiles: pr.changed_files },
   );
-  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename) }, computed);
+  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
   console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
   const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
   for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);

@@ -7,8 +7,10 @@ import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
-import { paperworkErrors, parseBody, waivedValues } from './require-review-lines.mjs';
+import { liveValueErrors, paperworkErrors, parseBody } from './require-review-lines.mjs';
 import { RANK, classifyFiles } from './review-tiers.mjs';
+
+export { liveValueErrors };
 
 // CI reading: names every check that is not green; a bare count is never printed (signal-ownership R1).
 export function latestPerName(checkRuns) {
@@ -90,30 +92,11 @@ export function statusReading(statuses = []) {
   return { ok: bad.length === 0, bad };
 }
 
-// Row E-live-values-before-review (D179): a change that reads or saves values shows scripts/ci/live-value-check.py
-// passed on this exact head. PR 2290 wrote 200.00 cr over Travelstack's right 198.71 cr and only the release proof saw it.
-const READ_SAVE_PATH = /^(scraper\/src\/|scraper\/scripts\/persist-filing\.ts$|scraper\/scripts\/(?:.*\/)?(?!test_)[^/]+\.py$|packages\/shared\/src\/)/;
-
-export function liveValueErrors({ lines, filenames, headSha, body }) {
-  if (!filenames.some((f) => READ_SAVE_PATH.test(f) && !/\.(test|spec)\.[cm]?[jt]sx?$/.test(f))) return [];
-  const l = lines['live values'];
-  if (!l || l.bad !== undefined) {
-    return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <N> values, <reason> coordinator (owner) <IST time>')"];
-  }
-  if (!headSha.toLowerCase().startsWith(l.sha)) return [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
-  if (!l.waived) return [];
-  const { needed, given } = waivedValues(body, headSha);
-  if (needed === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver' for this head"];
-  return needed === l.values && given === needed
-    ? []
-    : [`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`];
-}
-
 // The review line itself cannot exist before the review, so the gate that asks for it is never read here.
 export const GATE_CHECK = DRAFT_EXPECTED_RED;
 
 // row is the tracker row document (db_get), either flat or under `data`; GitHub cannot read the tracker.
-export function paperworkReading({ pr, filenames, computed, row, checkRuns, statuses, required }) {
+export function paperworkReading({ pr, filenames, previousFilenames = [], computed, row, checkRuns, statuses, required }) {
   if (computed.rank === 0) return { review: false, why: 'exempt: docs only, no review to dispatch', bad: [] };
   if (computed.scriptOnly) return { review: false, why: `script-only: no AI review; carry 'Review: SCRIPT @ ${pr.head.sha.slice(0, 12)}' once CI is green`, bad: [] };
   const bad = [];
@@ -132,7 +115,7 @@ export function paperworkReading({ pr, filenames, computed, row, checkRuns, stat
     if (!String(fields.author_model ?? '').trim()) bad.push('tracker row has no author_model');
   }
   bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames, createdAt: pr.created_at }, computed));
-  bad.push(...liveValueErrors({ lines, filenames, headSha: pr.head.sha, body: pr.body }));
+  bad.push(...liveValueErrors({ lines, filenames: [...filenames, ...previousFilenames], headSha: pr.head.sha, body: pr.body }));
   if (pr.mergeable === false) bad.push('merge conflict: merge main into the branch');
   else if (pr.mergeable !== true) bad.push('GitHub has not worked out whether the PR conflicts: run again');
   const own = (checks) => checks.filter((c) => c !== GATE_CHECK);
@@ -225,7 +208,8 @@ async function main(argv) {
       files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
       { readBase: (p) => raw(p, pr.base.sha), readHead: (p) => raw(p, pr.head.sha) }, { changedFiles: pr.changed_files },
     );
-    const r = paperworkReading({ pr, filenames, computed, row, checkRuns: runs, statuses, required });
+    const previousFilenames = files.map((f) => f.previous_filename).filter(Boolean);
+    const r = paperworkReading({ pr, filenames, previousFilenames, computed, row, checkRuns: runs, statuses, required });
     if (!r.review) { console.log(`PAPERWORK: NO REVIEW: ${r.why}`); process.exit(3); }
     console.log(r.bad.length === 0 ? `PAPERWORK: PASS @ ${pr.head.sha.slice(0, 12)} tier ${computed.tier}` : `PAPERWORK: FAIL (NOT DISPATCHABLE, not a review BLOCK): ${r.bad.join('; ')}`);
     process.exit(r.bad.length === 0 ? 0 : 1);
