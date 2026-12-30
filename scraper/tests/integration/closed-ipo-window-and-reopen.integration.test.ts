@@ -62,6 +62,28 @@ describe.skipIf(!DATABASE_URL)('W1-16: the 7-day window and the reopen of fields
     expect(await picked()).toEqual([]);
   }, 60000);
 
+  // Release 2 (D177, D218): the two new holding-after-issue manifest rows are planted and stamped due on
+  // every resourced closed IPO by the nightly reconcile; that must not bring an older IPO back.
+  it('does not pick a resourced IPO past the window for a newly planted, due manifest row', async () => {
+    const plantDue = async () => {
+      for (const i of IPOS) {
+        await db.execute(sql`
+          INSERT INTO closed_ipo_resourcing (ipo_id, first_attempt_at, last_attempt_at, attempts, outcome, fields_written, fields_left_empty, resourced_at_version, status_at_attempt)
+          VALUES (${id(i.n)}::uuid, '2026-12-27T16:40:00Z', '2026-12-27T16:40:00Z', 1, 'DONE'::closed_ipo_resourcing_outcome, 1, 0, 'v-w116', 'CLOSED')`);
+        await db.execute(sql`
+          INSERT INTO ipo_field_plan (ipo_id, table_name, row_key, field_name, rank1_source, state, manifest_version, next_due_at)
+          VALUES (${id(i.n)}::uuid, 'ipo_valuation', '', 'holding_post_pct_at_floor', 'DOC', 'PENDING'::field_plan_state, 2, '2026-12-28 16:30:00')`);
+      }
+    };
+    await seed('2026-12-22');
+    await plantDue();
+    expect(await picked()).toEqual(IPOS.map((i) => id(i.n)));
+    await clean();
+    await seed('2026-12-20');
+    await plantDue();
+    expect(await picked()).toEqual([]);
+  }, 60000);
+
   it('reopens a closed field only once its row has arrived, and the reopened IPO is picked again', async () => {
     await seed('2026-12-22');
     for (const i of IPOS) {
