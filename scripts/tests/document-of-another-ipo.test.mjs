@@ -41,5 +41,7 @@ test('(d_document_of_another_ipo) both legs apply the guard conditions: active d
   }
   assert.match(CIN_LEG_SQL, /\^\[A-Z0-9\]\{21\}\$/);
   assert.match(CIN_LEG_SQL, /IS DISTINCT FROM/);
+  // two spellings of one company's CIN are one company: both legs compare state, year and registration number
+  for (const sql of [CIN_LEG_SQL, SHA_LEG_SQL]) assert.match(sql, /substr\(upper\(regexp_replace\(i\.cin[^)]*\)\), 7, 6\)/);
   assert.match(SHA_LEG_SQL, /e3b0c44298fc1c149afbf4c8996fb924/);
 });
