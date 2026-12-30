@@ -1,4 +1,5 @@
 import { logger } from '../logger';
+import { dbLimitsLoader, type LimitsLoader } from './field-rule-shadow';
 import type { FieldCell } from './field-cell';
 import type { AdminClaimDb } from './admin-claim';
 import { chooseRuleSet, fieldGroupOf } from './rank-rules';
@@ -32,6 +33,8 @@ export interface WinnerCompareInput {
    * RANK_RULES_UNAVAILABLE; there is no seed fallback (signal-ownership R6).
    */
   rankRules?: RankRulesLoader;
+  /** Where the field checks read the dated regulatory limits (field-rule-shadow.ts). */
+  limits?: LimitsLoader;
 }
 
 const SNAPSHOT_TTL_MS = 60_000;
@@ -267,11 +270,12 @@ export function flushWinnerCompareCounters(): void {
  */
 export function winnerCompareFromRow(row: Record<string, unknown> | null | undefined, skipReason?: StoredSkipReason, rankRulesDb?: AdminClaimDb): WinnerCompareInput {
   const rankRules = rankRulesDb ? cachedRankRulesLoader(rankRulesDb) : undefined;
-  if (!row) return { stored: null, ...(skipReason ? { skipReason } : {}), ...(rankRules ? { rankRules } : {}) };
+  const limits = rankRulesDb ? dbLimitsLoader(rankRulesDb) : undefined;
+  if (!row) return { stored: null, ...(skipReason ? { skipReason } : {}), ...(rankRules ? { rankRules } : {}), ...(limits ? { limits } : {}) };
   const segment = row.segment === 'MAINBOARD' || row.segment === 'SME' ? row.segment : null;
   const exchanges = Array.isArray(row.listingExchanges) ? row.listingExchanges.filter((x) => x === 'NSE' || x === 'BSE') : [];
   const venue = exchanges.length === 1 ? (exchanges[0] as 'NSE' | 'BSE') : null;
-  return { stored: row, segment, venue, bookBuilt: row.issueType === 'BOOK_BUILDING', ...(rankRules ? { rankRules } : {}) };
+  return { stored: row, segment, venue, bookBuilt: row.issueType === 'BOOK_BUILDING', ...(rankRules ? { rankRules } : {}), ...(limits ? { limits } : {}) };
 }
 
 /** Total compares skipped because the rank table could not be loaded, across every door and source. */
