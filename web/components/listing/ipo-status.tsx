@@ -97,6 +97,13 @@ export function getDisplayStatus(ipo: StatusInput, nowMs?: number | null): Statu
   if (stored === 'DELISTED') return { status: 'delisted', label: 'Delisted' };
   if (ipo.listingNotConfirmed) return { status: 'unconfirmed', label: 'Listing not confirmed' };
 
+  // Requirement 9.3: a stored OPEN past its close (the status job has not run yet), and, until the browser clock is
+  // read, a row the server already served as CLOSED on its close day, never read as open from the dates.
+  const closeOn = ipo.closeDate ? String(ipo.closeDate).slice(0, 10) : null;
+  if (closeOn && ((stored === 'OPEN' && today > closeOn) || (nowMs == null && stored === 'CLOSED' && today === closeOn))) {
+    return { status: 'closed', label: 'Closed' };
+  }
+
   if (ipo.openDate && ipo.closeDate) {
     const openDay = String(ipo.openDate).slice(0, 10);
     const closeDay = String(ipo.closeDate).slice(0, 10);

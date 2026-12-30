@@ -9,7 +9,7 @@ import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { toPublicIpo, toPublicIpoDetails } from '@/lib/db/public-ipo-view';
-import { eq, and, or, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
+import { eq, and, or, not, isNotNull, gte, lte, sql, desc, asc, inArray, like, notInArray } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '@ipodhan/shared/utils/subscription-book';
 import type Redis from 'ioredis';
@@ -21,6 +21,7 @@ import { servedCurrentQuotes } from '@ipodhan/shared/utils/current-quote';
 import { attachHeldCurrentPrices } from '@ipodhan/shared/services/held-current-price';
 import { isSecondSiteAnchor } from '@ipodhan/shared/utils/chittorgarh-fill';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { lastEndedCloseDay, readerStatus } from '@/lib/utils/reader-status';
 import { servedGainSql, servedListingGainSql } from './served-gain-sql';
 import {
   ipos,
@@ -100,6 +101,22 @@ function normalizeCompanyIdentifier(value: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+/** Requirement 9.3: the row as a reader is told it. The stored status is not changed. */
+function asReaderRow<T extends { status: string; closeDate: string | null }>(row: T, upiCutoffTime?: string | null): T {
+  const status = readerStatus(row.status, row.closeDate, Date.now(), upiCutoffTime);
+  return status === row.status ? row : { ...row, status };
+}
+
+/** The SQL form of the same rule with the 17:00 default, which every list uses (OD-220). */
+function readerStatusFilter(wanted: string[], endedDay: string) {
+  const ended = and(eq(ipos.status, 'OPEN'), isNotNull(ipos.closeDate), lte(ipos.closeDate, endedDay))!;
+  const stored = and(
+    inArray(ipos.status, wanted as (typeof ipoStatusEnum.enumValues)[number][]),
+    not(ended),
+  )!;
+  return wanted.includes('CLOSED') ? or(stored, ended)! : stored;
 }
 
 export class IPORepository extends BaseRepository implements IIPORepository {
@@ -213,9 +230,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // OD-234: the Listed filter holds no row whose listing is not confirmed, in its rows or its counts.
     const listedFilter = Array.isArray(status) ? status.includes('LISTED') : status === 'LISTED';
     const unconfirmed = listedFilter ? [...(await loadListingNotConfirmedIds(this.db))].sort() : [];
-    const cacheKey = getIPOListKey(filters) + notConfirmedKey(unconfirmed);
+    // Requirement 9.3: a status filter matches the status a reader is told, so the key changes with the cut-off.
+    const endedDay = status ? lastEndedCloseDay(Date.now()) : null;
+    const cacheKey = getIPOListKey(filters) + notConfirmedKey(unconfirmed) + (endedDay ? `:ended=${endedDay}` : '');
 
-    return this.getFromCache(
+    const result = await this.getFromCache<PaginatedResponse<IPO>>(
       cacheKey,
       async () => {
         try {
@@ -226,12 +245,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
 
           if (unconfirmed.length > 0) conditions.push(notInArray(ipos.id, unconfirmed));
 
-          if (status) {
-            if (Array.isArray(status)) {
-              conditions.push(inArray(ipos.status, status as (typeof ipoStatusEnum.enumValues)[number][]));
-            } else {
-              conditions.push(eq(ipos.status, status as (typeof ipoStatusEnum.enumValues)[number]));
-            }
+          if (status && endedDay) {
+            conditions.push(readerStatusFilter(Array.isArray(status) ? status : [status], endedDay));
           }
 
           if (segment) {
@@ -379,6 +394,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_LIST
     );
+    // Mapped after the cache, so a list cached before the cut-off never says open after it.
+    return { ...result, data: result.data.map((row) => asReaderRow(row)) };
   }
 
   /**
@@ -389,7 +406,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // out, so a reader call never returns a hidden row and an admin call (includeHidden) does.
     const row = await this.findBySlugIncludingHidden(slug);
     if (!row || (!options.includeHidden && isIpoHidden(row))) return null;
-    return toPublicIpo(row);
+    const served = toPublicIpo(row);
+    // An admin read (includeHidden) keeps the stored status.
+    return options.includeHidden ? served : asReaderRow(served, row.ipoDetails?.upiCutoffTime);
   }
 
   private async findBySlugIncludingHidden(slug: string): Promise<IPOWithRelations | null> {
@@ -546,7 +565,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async findById(id: string, options: { includeHidden?: boolean } = {}): Promise<IPO | null> {
     // §9.2 item 23: same post-cache rule as findBySlug.
     const row = await this.findByIdIncludingHidden(id);
-    return row && !options.includeHidden && isIpoHidden(row) ? null : row;
+    if (!row || options.includeHidden) return row;
+    return isIpoHidden(row) ? null : asReaderRow(row);
   }
 
   private async findByIdIncludingHidden(id: string): Promise<IPO | null> {
@@ -582,7 +602,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async search(query: string, limit = 10): Promise<IPO[]> {
     const cacheKey = getIPOSearchKey(query);
 
-    return this.getFromCache(
+    const rows = await this.getFromCache<IPO[]>(
       cacheKey,
       async () => {
         try {
@@ -623,6 +643,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_LIST
     );
+    return rows.map((row) => asReaderRow(row));
   }
 
   /**
@@ -872,10 +893,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .orderBy(asc(ipos.openDate));
 
       // Transform results to include ipoDetails as property
-      return results.map(row => ({
+      return results.map(row => asReaderRow({
         ...row.ipo,
         ipoDetails: row.ipoDetails ? toPublicIpoDetails(row.ipo.segment, row.ipoDetails) : null,
-      }));
+      }, row.ipoDetails?.upiCutoffTime));
     } catch (error) {
       throw new DatabaseError(
         'Failed to fetch IPOs with details for calendar',
@@ -1402,7 +1423,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // neighbouring IPO for it.
     const exactMatch = await this.findBySlug(slug, { includeHidden: true });
     if (exactMatch) {
-      return isIpoHidden(exactMatch) ? null : exactMatch;
+      return isIpoHidden(exactMatch) ? null : asReaderRow(exactMatch, exactMatch.ipoDetails?.upiCutoffTime);
     }
 
     // If exact match fails and fuzzy is disabled, return null

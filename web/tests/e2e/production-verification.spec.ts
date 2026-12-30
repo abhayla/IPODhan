@@ -277,6 +277,17 @@ test.describe('Status label follows the bidding cut-off (OD-220)', () => {
     await expect(after).toContainText(/Closed/);
     await expect(after).not.toContainText('Closing soon');
   });
+
+  // Requirement 9.3 (E-check-closeday-open-after-cutoff): the pinned-clock test above only reads a browser chip, so it
+  // passed while the server HTML, the dashboard and the API still said open after the cut-off. This reads what is served.
+  test('the API lists no IPO as OPEN after its bidding cut-off', async ({ request }) => {
+    const res = await request.get(`${BASE}/api/ipos?status=OPEN&limit=100`);
+    expect(res.ok(), 'ipos API').toBeTruthy();
+    const rows = (await res.json()).data as Array<{ slug: string; closeDate: string | null }>;
+    // 17:00 IST = 11:30Z. The list is cached for up to 15 minutes, so a row is late only after that.
+    const late = rows.filter((r) => r.closeDate && Date.now() > Date.parse(`${r.closeDate.slice(0, 10)}T11:30:00Z`) + 15 * 60_000);
+    expect(late.map((r) => r.slug)).toEqual([]);
+  });
 });
 
 // E-status-closeday-2 (OD-220 clarification) // detection-check: c_timeline_after_cutoff

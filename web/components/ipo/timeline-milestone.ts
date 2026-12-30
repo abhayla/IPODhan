@@ -46,8 +46,11 @@ export function getCurrentMilestone(input: TimelineMilestoneInput, nowMs: number
 
   const closeDay = dayOf(input.closeDate);
   if (closeDay) {
+    // A row served as CLOSED on its close day is past bidding before the browser clock is read (requirement 9.3).
     const closed =
-      nowMs === null ? today > closeDay : biddingEnded(closeDay, nowMs, input.upiCutoffTime);
+      nowMs === null
+        ? today > closeDay || (input.status === 'CLOSED' && today === closeDay)
+        : biddingEnded(closeDay, nowMs, input.upiCutoffTime);
     if (closed) return 3;
   }
   if (reached(input.openDate)) return 2;
