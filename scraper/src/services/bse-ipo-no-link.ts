@@ -87,7 +87,7 @@ export function detailOf(ipoNo: number, raw: BSEDetailRow): BseDetail | null {
     fixedPrice: true,
   });
   const lot = Number(String(raw.Market_Lot ?? '').replace(/[,\s]/g, '')) || 0;
-  if (band.max === undefined && !isUnpricedEquityIssue(raw, lot)) return null;
+  if (band.max === undefined && !band.refused && !isUnpricedEquityIssue(raw, lot)) return null;
   return {
     ipoNo,
     name,

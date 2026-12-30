@@ -37,6 +37,7 @@ import {
   fetchBSEDetail,
   mapBSEToScrapedIPO,
   parseBSEDate,
+  parsePriceBand,
   type BSEDetailRow,
   type BSEListRow,
 } from '../scrapers/bse-api-scraper.js';
@@ -287,6 +288,11 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
 
     if (camelFieldName === 'sponsorBanks' || camelFieldName === 'tickSize' || camelFieldName === 'ipoMarketTimings') {
       return answerBidFact(camelFieldName, detail);
+    }
+
+    if (camelFieldName === 'priceRangeMin' || camelFieldName === 'priceRangeMax') {
+      const { refused } = parsePriceBand(String(detail.Price_Band ?? ''));
+      if (refused) return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE price band ${detail.Price_Band} ${refused}` };
     }
 
     let value: unknown;

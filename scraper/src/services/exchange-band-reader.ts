@@ -62,6 +62,7 @@ export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: Exchan
       return unavailable(`BSE detail is for "${String(detail.ScripName ?? '')}", not this company`);
     }
     const band = parsePriceBand(String(detail.Price_Band ?? ''), { fixedPrice: row.issueType === 'FIXED_PRICE' });
+    if (band.refused) return unavailable(`BSE price band ${detail.Price_Band} ${band.refused}`);
     return { status: 'read', exchange, min: whole(band.min), max: whole(band.max) };
   } catch (e) {
     return unavailable(`${exchange} read failed: ${e instanceof Error ? e.message : String(e)}`);
