@@ -64,12 +64,22 @@ export function answerCell(key: string, value: unknown, extra: Partial<FieldCell
     : { status: 'FAILED', value, errorCode: 'WRITE_CHECK', reason: `not a valid ${field?.check} value`, ...extra };
 }
 
-/** The IPO's own Chittorgarh page; else the row already filed, so one page never becomes two rows. */
-async function chittorgarhLink(db: AdminClaimDb, ipoId: string): Promise<string | null> {
+/**
+ * The row an answer lands on: the given page, else the IPO's own page, else the row already filed. An answer
+ * filed before the page was known moves to it, so one page never becomes two rows.
+ */
+async function chittorgarhLink(db: AdminClaimDb, ipoId: string, given: string | null | undefined): Promise<string> {
   const own = (await db.execute(sql`
-    SELECT COALESCE((SELECT verifier_url FROM ipos WHERE id = ${ipoId}),
-      (SELECT link FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = 'CHITTORGARH' LIMIT 1)) AS link`)) as { rows: Array<{ link: string | null }> };
-  return own.rows[0]?.link ?? null;
+    SELECT COALESCE(${given || null}::text, (SELECT verifier_url FROM ipos WHERE id = ${ipoId}),
+      (SELECT link FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = 'CHITTORGARH'
+        ORDER BY read_at DESC LIMIT 1)) AS link`)) as { rows: Array<{ link: string | null }> };
+  const link = own.rows[0]?.link || WEB_LINKS.CHITTORGARH;
+  if (link !== WEB_LINKS.CHITTORGARH) {
+    await db.execute(sql`UPDATE ipo_source_rows SET link = ${link}, updated_at = now()
+      WHERE ipo_id = ${ipoId} AND source_type = 'CHITTORGARH' AND link = ${WEB_LINKS.CHITTORGARH}
+        AND NOT EXISTS (SELECT 1 FROM ipo_source_rows WHERE ipo_id = ${ipoId} AND source_type = 'CHITTORGARH' AND link = ${link})`);
+  }
+  return link;
 }
 
 /**
@@ -91,7 +101,7 @@ export async function recordWebAnswers(
     }
     if (Object.keys(fields).length === 0) return;
     const store = db as AdminClaimDb;
-    const link = input.link || (source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId) : null) || WEB_LINKS[source];
+    const link = source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId, input.link) : input.link || WEB_LINKS[source];
     await saveSourceRow(store, {
       ipoId,
       sourceType: source,

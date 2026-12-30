@@ -34,7 +34,11 @@ export async function saveSourceRow(
           SELECT COALESCE(jsonb_object_agg(n.key, n.value), '{}'::jsonb) FROM jsonb_each(EXCLUDED.fields) n
           WHERE ${HOLDS_ANSWER(sql`n.value`)} OR NOT ${HOLDS_ANSWER(sql`ipo_source_rows.fields->n.key`)}
         ) END,
-      fingerprint = EXCLUDED.fingerprint, read_at = EXCLUDED.read_at, published_date = EXCLUDED.published_date,
+      fingerprint = EXCLUDED.fingerprint,
+      -- The cover CIN belongs to the file: a new file never inherits the old one's.
+      cover_cin = CASE WHEN ipo_source_rows.fingerprint IS DISTINCT FROM EXCLUDED.fingerprint THEN EXCLUDED.cover_cin
+        ELSE COALESCE(EXCLUDED.cover_cin, ipo_source_rows.cover_cin) END,
+      read_at = EXCLUDED.read_at, published_date = EXCLUDED.published_date,
       date_unknown = EXCLUDED.date_unknown, read_status = EXCLUDED.read_status, updated_at = now()`;
   await db.execute(sql`
     INSERT INTO ipo_source_rows (ipo_id, source_type, link, published_date, date_unknown, fingerprint, cover_cin, read_at, read_status, fields)

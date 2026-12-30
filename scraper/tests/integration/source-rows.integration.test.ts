@@ -32,8 +32,9 @@ async function seedIpo(extra: Record<string, unknown> = {}): Promise<string> {
 const rows = async (ipoId: string): Promise<Array<{ link: string; fields: Record<string, any> }>> =>
   (await db.execute(sql`SELECT link, fields FROM ipo_source_rows WHERE ipo_id = ${ipoId} ORDER BY link`)).rows;
 const stated = (value: unknown): FieldCell => ({ status: 'STATED', value });
-const save = (ipoId: string, readAt: string, fields: Record<string, FieldCell>, fingerprint: string | null = null) =>
-  saveSourceRow(db, { ipoId, sourceType: 'NSE', link: LINK, dateUnknown: true, readAt, fingerprint, fields });
+const save = (ipoId: string, readAt: string, fields: Record<string, FieldCell>, fingerprint: string | null = null, coverCin: string | null = null) =>
+  saveSourceRow(db, { ipoId, sourceType: 'NSE', link: LINK, dateUnknown: true, readAt, fingerprint, coverCin, fields });
+const cin = async (ipoId: string) => (await db.execute(sql`SELECT cover_cin FROM ipo_source_rows WHERE ipo_id = ${ipoId}`)).rows[0].cover_cin;
 
 describe('saveSourceRow: a repeat read of one source', () => {
   it('keeps one row, and a value the later read lacks keeps its own first read time', async () => {
@@ -80,8 +81,11 @@ describe('saveSourceRow: a repeat read of one source', () => {
 
   it('a new file at the same link replaces the whole row', async () => {
     const ipo = await seedIpo();
-    await save(ipo, FIRST, { lot_size: stated(130), open_date: stated('2027-01-02') }, 'a'.repeat(64));
+    await save(ipo, FIRST, { lot_size: stated(130), open_date: stated('2027-01-02') }, 'a'.repeat(64), 'U11111MH2001PLC111111');
+    await save(ipo, FIRST, { lot_size: stated(130) }, 'a'.repeat(64));
+    expect(await cin(ipo)).toBe('U11111MH2001PLC111111');
     await save(ipo, SECOND, { lot_size: stated(150) }, 'b'.repeat(64));
+    expect(await cin(ipo)).toBeNull();
     const after = await rows(ipo);
     expect(after).toHaveLength(1);
     expect(after[0].fields).toEqual({ lot_size: { status: 'STATED', value: 150, readAt: SECOND } });
@@ -105,5 +109,16 @@ describe('recordWebAnswers', () => {
     expect(after[0].fields.lot_size).toMatchObject({ status: 'STATED', value: 140 });
     expect(after[0].fields.issue_size).toMatchObject({ value: 340000000, unit: 'RUPEE' });
     expect(after[0].fields.issue_size.readAt < after[0].fields.lot_size.readAt).toBe(true);
+  });
+
+  it('keeps one Chittorgarh row when the page link becomes known after the first answer', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const ipo = await seedIpo();
+    await recordWebAnswers(db, { ipoId: ipo, source: 'CHITTORGARH', values: { lot_size: 130 } });
+    await db.execute(sql`UPDATE ipos SET verifier_url = ${CG_PAGE} WHERE id = ${ipo}`);
+    await recordWebAnswers(db, { ipoId: ipo, source: 'CHITTORGARH', values: { issue_size: 340000000 } });
+    const after = await rows(ipo);
+    expect(after.map((r) => r.link)).toEqual([CG_PAGE]);
+    expect(Object.keys(after[0].fields).sort()).toEqual(['issue_size', 'lot_size']);
   });
 });
