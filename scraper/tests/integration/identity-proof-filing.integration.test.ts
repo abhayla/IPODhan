@@ -20,7 +20,14 @@ const CIN = 'U12345MH2015PLC123456';
 const DOC = { documentType: 'RHP' as const, sourceUrl: 'https://www.sebi.gov.in/sebi_data/attachdocs/midp.pdf' };
 const scrip = (scripCode: string, name: string, isin: string): BseScripRow => ({ scripCode, name, isin, group: 'M', status: 'Active' });
 const master = (...scrips: BseScripRow[]) => ({ rows: scrips, byIsin: new Map(scrips.map((s) => [s.isin, s])), byName: new Map(), ambiguousNames: new Map() });
-const readers = (over: Partial<LookupReaders> = {}): LookupReaders => ({ master: master(), readCover: async (_id, name) => ({ name, cin: CIN, ...DOC }), ...over });
+// Only this file's rows have a cover, so nothing is ever filed into a row another test file left behind.
+const own = (name: string) => name.startsWith('Midp ');
+const readers = (over: Partial<LookupReaders> = {}): LookupReaders => ({ master: master(), readCover: async (_id, name) => (own(name) ? { name, cin: CIN, ...DOC } : null), ...over });
+// The suite shares one database: the per-run cap is lifted so rows left by other files never push these out of the run.
+const RULES = { ...DEFAULT_IDENTITY_RULES, 'lookup.claims_per_run': 100_000 };
+const verdictOf = async (id: string) => rows<{ v: string }>(await db.execute(sql`
+  SELECT CASE WHEN payload->'proof'->>'verdict' = 'BIND' THEN 'BIND' || COALESCE('_ODD_' || upper(payload->'proof'->>'odd'), '') ELSE payload->'proof'->>'reason' END AS v
+    FROM identity_observations WHERE kind = 'KEY_PROOF' AND ipo_id = ${id}`))[0]?.v;
 
 const clean = async () => {
   await db.execute(sql`DELETE FROM identity_holds`);
@@ -37,7 +44,7 @@ const sources = async (id: string) => Object.fromEntries(rows<{ f: string; s: st
   SELECT field_name AS f, source::text AS s FROM field_sources WHERE ipo_id = ${id} AND table_name = 'ipos'`)).map((r) => [r.f, r.s]));
 const holds = async (id: string) => rows<{ state: string; reason: string }>(await db.execute(sql`SELECT state, reason FROM identity_holds WHERE ipo_id = ${id}`));
 const run = (r: LookupReaders, act = true, pages: Parameters<typeof runKeyLookup>[4] = []) =>
-  runKeyLookup(db, DEFAULT_IDENTITY_RULES, day(0), r, pages, act ? { redis: null } : undefined);
+  runKeyLookup(db, RULES, day(0), r, pages, act ? { redis: null } : undefined);
 /** The row's own list page carrying this ISIN: the third reading. */
 const listPage = (slug: string, name: string, isin: string, open = 0) => reportPagesOf([{
   Company: `<a href="/ipo/${slug}-ipo/${slug.length}${slug.charCodeAt(5)}/">${name} IPO</a>`, '~Issue_Open_Date': `${day(open)}T00:00:00`, '~IssueCloseDate': `${day(open + 2)}T00:00:00`, '~isin': isin,
@@ -51,7 +58,8 @@ describe('requirement 3.4: a proven claim is filed by itself', () => {
   it('only records while the switch is off', async () => {
     const id = await add('midp-off', 'Midp Offco Widgets Limited');
     const result = await run(readers({ master: master(scrip('938001', 'Midp Offco Widgets Ltd', 'INE938A01019')) }), false);
-    expect(result.verdicts).toEqual({ BIND: 1 });
+    expect(result.filed).toEqual([]);
+    expect(await verdictOf(id)).toBe('BIND');
     expect(await stored(id)).toEqual({ isin: null, code: null, cin: null });
     expect(await holds(id)).toEqual([]);
   });
@@ -91,9 +99,10 @@ describe('requirement 3.4: a proven claim is filed by itself', () => {
   it('when the two disagree a third reading decides two against one', async () => {
     const id = await add('midp-three', 'Midp Threeco Widgets Limited');
     const result = await run(
-      readers({ master: master(scrip('938005', 'Midp Threeco Widgets Ltd', 'INE938X01019')), readCover: async (_i, name) => ({ name, isin: 'INE938T01019', cin: CIN, ...DOC }) }),
+      readers({ master: master(scrip('938005', 'Midp Threeco Widgets Ltd', 'INE938X01019')), readCover: async (_i, name) => (own(name) ? { name, isin: 'INE938T01019', cin: CIN, ...DOC } : null) }),
       true, listPage('midp-three', 'Midp Threeco Widgets', 'INE938T01019'));
-    expect(result.verdicts).toEqual({ BIND_ODD_EXCHANGE: 1 });
+    expect(await verdictOf(id)).toBe('BIND_ODD_EXCHANGE');
+    expect(result.failed).toEqual([]);
     // The exchange reading was the odd one out: neither its ISIN nor its BSE code is filed.
     expect(await stored(id)).toEqual({ isin: 'INE938T01019', code: null, cin: CIN });
     expect(await sources(id)).toEqual({ cin: 'DRHP', isin: 'DRHP' });
@@ -120,9 +129,11 @@ describe('requirement 3.4: a proven claim is filed by itself', () => {
     expect(await stored(open)).toEqual({ isin: 'INE938H01019', code: null, cin: null });
     expect(await holds(open)).toEqual([{ state: 'OPEN', reason: expect.stringContaining('NO_MAJORITY') }]);
     const notices: string[] = [];
-    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(), async (title) => { notices.push(title); return true; });
+    // Holds other files left in the shared database are not this test's business.
+    const note = async (title: string) => { if (title.includes('midp-')) notices.push(title); return true; };
+    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(), note);
     expect(notices).toEqual(['Held claim needs a decision: midp-hopen']);
-    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(Date.now() + 3.5 * 86_400_000), async (title) => { notices.push(title); return true; });
+    await recheckHolds(db, DEFAULT_IDENTITY_RULES, new Date(Date.now() + 3.5 * 86_400_000), note);
     expect(notices).toEqual(['Held claim needs a decision: midp-hopen', 'Held claim needs a decision: midp-hlisted']);
 
     await db.execute(sql`DELETE FROM identity_observations`);
