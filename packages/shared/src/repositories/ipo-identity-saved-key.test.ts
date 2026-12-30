@@ -14,9 +14,12 @@ import type { IPORepository } from './ipo-repository';
 
 const ROW = { id: 'ipo-1', slug: 'oswal-cables-limited', companyName: 'Oswal Cables Limited', offeringType: 'IPO', symbol: 'KWAL' };
 
+/** The one query made through it: how the matched key was bound. */
+const keyDb = { select: () => ({ from: () => ({ where: async () => [{ boundVia: 'KEY' }] }) }) };
+
 const run = (companyName: string) => {
   const flag = vi.fn(async () => {});
-  const repo = { findByIdUncached: async () => ROW, sourceKeyDb: () => ({}), recordAliasIdentityHold: flag };
+  const repo = { findByIdUncached: async () => ROW, sourceKeyDb: () => keyDb, recordAliasIdentityHold: flag };
   const identity = {
     companyName,
     normalizedName: companyName.toLowerCase(),

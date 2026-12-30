@@ -42,8 +42,8 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { and, eq } from 'drizzle-orm';
-import { fieldSources } from '../db/schema';
+import { and, eq, inArray } from 'drizzle-orm';
+import { fieldSources, ipoSourceKeys } from '../db/schema';
 import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
 import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
 import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
@@ -923,8 +923,10 @@ async function resolveIpoRowVisibleOrHidden(
     case 'bound': {
       const row = await ipoRepository.findByIdUncached(byKey.ipoId);
       if (row) {
-        const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
-        await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
+        if (!(await keysSetByAdmin(db, byKey.keyIds))) {
+          const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
+          await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
+        }
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
         if (byKey.revisionProven) noteExchangeRevisionProof(row.id);
@@ -1023,8 +1025,16 @@ interface OrderResolution {
   joinedSlug?: string;
 }
 
+// An admin's create form carries the exchange's codes, but it is the admin speaking, not the exchange.
 const fromExchange = (identity: IpoIdentity): boolean =>
-  (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
+  identity.holdOrigin !== 'admin-create' && (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
+
+/** True when an admin typed every code this record bound by: the admin has said the code is this IPO's. */
+async function keysSetByAdmin(db: Parameters<typeof resolveBySourceKeys>[0], keyIds: string[]): Promise<boolean> {
+  if (keyIds.length === 0) return false;
+  const rows = await db.select({ boundVia: ipoSourceKeys.boundVia }).from(ipoSourceKeys).where(inArray(ipoSourceKeys.id, keyIds));
+  return rows.length > 0 && rows.every((r) => r.boundVia === 'ADMIN_EDIT');
+}
 
 /** True when an admin wrote the page's name, so the exchange may rightly go on using a different one. */
 async function nameWrittenByAdmin(ipoRepository: IPORepository, ipoId: string): Promise<boolean> {
@@ -1049,7 +1059,8 @@ async function holdRecordOfAnotherCompany(
   row: IPO,
   boundBy: string
 ): Promise<void> {
-  if (!fromExchange(rawIdentity)) return;
+  // A hidden page takes no write anyway.
+  if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
   if (!identity.companyName || !stored || companyNameRelation(stored, identity.companyName) !== 'DIFFERENT') return;
