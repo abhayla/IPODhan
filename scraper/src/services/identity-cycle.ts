@@ -26,8 +26,8 @@ const FORMER_NAME = /FORMERLY|ERSTWHILE|ORIGINALLY|PREVIOUSLY|EARLIER|KNOWN\s+AS
 /** Page numbers and footnote marks stick to the last word of a name ("LIMITED2"). */
 const coverTextOf = (text: string) => text.replace(/\b(limited|ltd)\d+/gi, '$1');
 
-/** The last company named before a number, former names aside, is this one; no company named there also passes. */
-function standsUnderOwnName(before: string, companyName: string): boolean {
+/** The last company named before a number, former names aside, is this one. */
+function standsUnderOwnName(before: string, after: string, companyName: string): boolean {
   const ends = [...before.matchAll(/\b(?:LIMITED|LTD)\b/g)].map((m) => ({ start: m.index!, end: m.index! + m[0].length }));
   for (let i = ends.length - 1; i >= 0; i--) {
     const { start, end } = ends[i];
@@ -37,7 +37,10 @@ function standsUnderOwnName(before: string, companyName: string): boolean {
     if (namesIssuerWhole(own, companyName)) return true;
     if (!FORMER_NAME.test(own)) return false;
   }
-  return true;
+  if (ends.length > 0) return true; // only former names above: the title is a logo
+  // No company above the number (a cover header): the first one named under it must be this one.
+  const named = /\b(?:LIMITED|LTD)\b/.exec(after);
+  return !named || namesIssuerWhole(after.slice(0, named.index + named[0].length), companyName);
 }
 
 /**
@@ -53,7 +56,7 @@ export function issuerCinOnCover(coverText: string, companyName: string): string
   const own = new Set<string>();
   for (const m of upper.matchAll(PRINTED_CIN)) {
     const before = upper.slice(0, m.index);
-    if (m.index! < limit && CIN_LABEL.test(before) && standsUnderOwnName(before, companyName)) own.add(m[0].replace(/\s+/g, ''));
+    if (m.index! < limit && CIN_LABEL.test(before) && standsUnderOwnName(before, upper.slice(m.index! + m[0].length), companyName)) own.add(m[0].replace(/\s+/g, ''));
   }
   return own.size === 1 ? [...own][0] : null;
 }

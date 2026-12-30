@@ -41,6 +41,11 @@ describe.each(SEGMENTS)('$segment cover', ({ name, label }) => {
     expect(issuerCinOnCover(cover('Big Merchant Capital Private Limited', `CIN: ${MANAGER}`), name)).toBeNull();
   });
 
+  it('files nothing for a number above another company\'s title, even where this one is named as its promoter', () => {
+    const text = [`CIN: ${MANAGER}`, HEAD, 'OTHER VENTURES LIMITED', TAIL, `${upper}`].join('\n');
+    expect(issuerCinOnCover(text, name)).toBeNull();
+  });
+
   it('files nothing for an unlabelled number, or when two different CINs both qualify', () => {
     expect(issuerCinOnCover(cover(OWN, TAIL), name)).toBeNull();
     expect(issuerCinOnCover(cover(`${label} ${OWN}`, `CIN: ${MANAGER}`, TAIL), name)).toBeNull();
