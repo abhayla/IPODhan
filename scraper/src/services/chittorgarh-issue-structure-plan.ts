@@ -292,10 +292,12 @@ function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): nu
 
 /** The prospectus gives no total, its fresh count is the page's, and nothing is offered for sale. */
 function prospectusFreshAgrees(page: CgIssueStructure, stored: StoredStructure): boolean {
-  if ((page.ofsShares ?? 0) > 0) return false;
+  // An unread split is not "nothing for sale": the parser gives null when the page's own figures do not add up.
+  if (page.freshShares === null || page.ofsShares !== 0) return false;
+  if ((stored.receipts ?? []).some((r) => r.table === 'ipo_valuation' && r.field === 'ofsShares' && r.docType !== 'DRHP' && Number(r.value) > 0)) return false;
   const read = (stored.receipts ?? []).filter((r) => r.table === 'ipo_valuation' && r.docType === 'PROSPECTUS' && Number(r.value) > 0);
-  if (read.some((r) => r.field === 'totalSharesAtCap' || r.field === 'ofsShares')) return false;
-  const pageFresh = page.freshShares ?? page.totalShares!;
+  if (read.some((r) => r.field === 'totalSharesAtCap')) return false;
+  const pageFresh = page.freshShares;
   const fresh = read.filter((r) => r.field === 'sharesAtCap' || r.field === 'freshSharesAtCap');
   return fresh.length > 0 && fresh.every((r) => Math.abs(Number(r.value) - pageFresh) <= OFFER_SLACK);
 }

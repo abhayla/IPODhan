@@ -501,6 +501,15 @@ describe('the fresh share count is not the offer total', () => {
     const withSale = { ...stored, receipts: [older, receipt('sharesAtCap', 4641600)] };
     expect(planIssueStructureFill(page, withSale, nothingMine).disagreements[0]).toMatch(/offer of 5600000/);
   });
+
+  it.each([
+    ['the page split is unread', { freshShares: null, ofsShares: null }, []],
+    ['an older filing read an offer for sale', { freshShares: 5641600, ofsShares: 0 }, [{ ...receipt('ofsShares', 1080000), docType: 'RHP' }]],
+  ])('keeps the older total when %s', (_why, split, extra) => {
+    const receipts = [{ ...receipt('totalSharesAtCap', 6721600), docType: 'RHP' }, receipt('sharesAtCap', 5641600), ...extra];
+    const p = planIssueStructureFill({ ...page, ...split }, { ...empty(), receipts }, nothingMine);
+    expect(p.disagreements[0]).toMatch(/offer of 6721600/);
+  });
 });
 
 describe.each([
@@ -511,6 +520,10 @@ describe.each([
     const pages = [`${label}\n${other} 15,00,000 Equity Shares`];
     expect(shareCountProven(pages, field, 1500000)).toBe(false);
     expect(shareCountProven(pages, neighbour, 1500000)).toBe(true);
+  });
+
+  it.each([`of which: Anchor Investor Portion`, `\u2022 ${other}`, `Fresh Issue`, `Equity Shares outstanding after the Issue`])('does not read past a row opened by "%s"', (opener) => {
+    expect(shareCountProven([`${label}\n${opener} 15,00,000 Equity Shares`], field, 1500000)).toBe(false);
   });
 
   it('still takes a number that wraps to the next line', () => {
