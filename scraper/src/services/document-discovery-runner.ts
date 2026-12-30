@@ -560,7 +560,7 @@ export interface DocumentSinkInput {
 export interface DocumentSink {
   upsertDocument(doc: DocumentSinkInput): Promise<{ id: string }>;
   /** OD-375: what this IPO already holds, so a third-party copy is not downloaded again. */
-  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null; type?: string; createdAt?: Date | string | null }[]>;
+  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null; type?: string; createdAt?: Date | null }[]>;
   /**
    * Item 22 (OD-33): the document of THIS IPO already holding these bytes, in
    * any earlier run. `DocumentRepository` implements it; a zip member whose

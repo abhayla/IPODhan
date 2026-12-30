@@ -16,8 +16,9 @@ export function isEarlierOfferDocument(storedType: string, askedType: string): b
  */
 export function isUnchangedSinceStored(
   head: { status: number; lastModified?: string | null },
-  storedAt: Date | string | null | undefined
+  storedAt: Date | null | undefined
 ): boolean {
   if (head.status !== 200 || !head.lastModified || !storedAt) return false;
-  return new Date(head.lastModified).getTime() <= new Date(storedAt).getTime();
+  // An HTTP date names its zone (GMT); Date.parse of it does not depend on the server's zone.
+  return Date.parse(head.lastModified) <= storedAt.getTime();
 }
