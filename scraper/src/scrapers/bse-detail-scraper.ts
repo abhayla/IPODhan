@@ -22,6 +22,7 @@ import { parseDdMmmYyyy } from '../utils/date-string-parsing.js';
 import { scrapeBSEDocuments, type DocumentLink } from './bse-document-scraper.js';
 import { detectDocumentType } from '../utils/document-type-mapper.js';
 import type { DocumentInsert } from '@ipodhan/shared';
+import { bseFetch } from './nse-host-guard.js';
 
 /**
  * BSE Detail Page Types
@@ -388,6 +389,13 @@ export function parseDisplayIPOPage($: cheerio.CheerioAPI): BSEDetailPageData {
   };
 }
 
+/** A home or block page answers 200 too; reading it would report every field as not printed. */
+function assertIpoDetailPage($: cheerio.CheerioAPI, url: string): void {
+  if ($('td.TTRow_left').length === 0) {
+    throw new Error(`BSE answered ${url} with a page that is not an IPO detail page`);
+  }
+}
+
 /**
  * Scrape BSE IPO detail page
  * @param url - Full BSE detail page URL
@@ -400,7 +408,7 @@ export async function scrapeBSEIPODetail(url: string): Promise<BSEDetailPageData
     // Fetch HTML with retry logic
     const response = await retryWithExponentialBackoff(
       async () => {
-        const res = await fetch(url, {
+        const res = await bseFetch(url, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Accept': 'text/html',
@@ -420,6 +428,7 @@ export async function scrapeBSEIPODetail(url: string): Promise<BSEDetailPageData
 
     const html = await response.text();
     const $ = cheerio.load(html);
+    assertIpoDetailPage($ as cheerio.CheerioAPI, url);
 
     // Detect page type and route to appropriate parser
     const pageType = detectBSEDetailPageType(url);
@@ -473,7 +482,8 @@ export async function scrapeBSEIPODetails(
 
     try {
       const details = await scrapeBSEIPODetail(url);
-      result.details.push(details);
+      // By position: the caller pairs details[i] with urls[i], so a failed page leaves a gap.
+      result.details[i] = details;
 
       logger.info(
         {
@@ -577,7 +587,7 @@ export async function scrapeBSEIPODetailWithDocuments(
     // Fetch HTML once (reuse for both detail and documents)
     const response = await retryWithExponentialBackoff(
       async () => {
-        const res = await fetch(url, {
+        const res = await bseFetch(url, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
             'Accept': 'text/html',
@@ -597,6 +607,7 @@ export async function scrapeBSEIPODetailWithDocuments(
 
     const html = await response.text();
     const $ = cheerio.load(html);
+    assertIpoDetailPage($ as cheerio.CheerioAPI, url);
 
     // Extract detail data (existing logic)
     const pageType = detectBSEDetailPageType(url);
