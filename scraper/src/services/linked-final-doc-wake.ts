@@ -10,6 +10,8 @@ import { markCatchUpCadenceRan, readCatchUpCadenceLastRun } from '../scheduler/c
 import { isClosedIpoJobDue } from '../scheduler/closed-ipo-job.js';
 import { DocumentDiscoveryRunner, defaultFetcher } from './document-discovery-runner.js';
 import { getStoreDir, hasStoredFile } from './document-store.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { TRADED_DAY_SQL } from './closed-ipo-removal.js';
 import { LIVE_WINDOW_DAYS_AFTER_LISTING } from './document-state-machine.js';
 import { FILING_EXTRACTION_LOCK_KEY, registerHeldLock, unregisterHeldLock, releaseHeldLocks } from './document-cycle.js';
 import {
@@ -39,6 +41,8 @@ const READS_PER_IPO = 2;
 export const LINKED_FINAL_DOCS_SQL = `
     SELECT i.id AS "ipoId", i.company_name AS "companyName", i.slug, i.symbol, i.segment, i.cin,
            i.open_date AS "openDate", i.close_date AS "closeDate", i.listing_date AS "listingDate",
+           (i.postponed_at + interval '330 minutes')::date::text AS "postponedDay",
+           ${TRADED_DAY_SQL} AS "tradedDay",
            d.id AS "documentId", d.type::text AS type, d.url, d.exchange::text AS exchange, d.sha256,
            d.extraction_status::text AS "extractionStatus", d.extraction_error AS "extractionError",
            d.retry_count AS "retryCount"
@@ -70,6 +74,7 @@ export function linkedFinalDocStallDeps(now: Date) {
     countQueued: async () =>
       selectLinkedFinalDocs(await loadLinkedFinalDocRows(), {
         version: EXTRACTOR_VERSION,
+        todayIst: istDayIso(now),
         hasFile: (row) => hasStoredFile(row.ipoId, row.type, storeDir, row.sha256),
       }).length,
   };
