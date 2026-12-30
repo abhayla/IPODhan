@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Opening-day check (D183): the live page of each IPO opening within two days, against its price band advert.
 
-    python3 opening-day-check.py [--date YYYY-MM-DD] [--slug S ...] [--work DIR]
+    python3 opening-day-check.py [--date YYYY-MM-DD] [--slug S ...] [--work DIR] [--out FILE] [--base URL]
         [--page FILE --advert FILE]        replay one IPO from saved page text and advert text
 
 The advert is read independently of the site's own reader: pdftotext, and scripts from scraper/scripts/ocr_pages.py
@@ -11,6 +11,9 @@ pypdfium2 in the Python that runs this.
 An amount or a P/E is compared only with the figure the advert prints for it: the fresh issue, offer for sale or total
 row of the offer table (or the '(the "Fresh Issue")' definition), and the P/E at the lower or upper end of the price
 band; a date only with the first date after its own label.
+
+--out writes the run record: every field of every IPO with its status, and why an advert was not read.
+The nightly page check runs this (page-completeness.yml) and turns DIFFERS, BLANK and unread adverts into tracker rows.
 
 A line says one of: OK; DIFFERS (the advert prints another figure for that label, another name or date, or something
 the page lacks: read the advert before correcting anything, OCR can drop digits); BLANK (the page shows nothing though
@@ -31,6 +34,8 @@ AMOUNT_LABELS = {"fresh issue": r"FRESH ?ISSUE", "offer for sale": r"OFFER ?FOR 
 DEFINED_AS = {"fresh issue": r"FRESH ?ISSUE", "offer for sale": r"OFFER ?FOR ?SALE", "issue size": r"(?:OFFER|ISSUE)"}
 UNITS = {"CRORE": 1, "LAKH": 100, "LAC": 100, "MILLION": 10}  # printed units in one crore
 UNIT = r"(CRORE|LAKH|LAC|MILLION)S?"
+# Indian or western digit grouping; OCR that moved a comma has usually lost a digit too
+GROUPED = re.compile(r"\d+|\d{1,3}(,\d{3})+|\d{1,2}(,\d\d)*,\d{3}")
 ENDS = {"FLOORPRICE": "floor", "LOWEREND": "floor", "CAPPRICE": "cap", "UPPEREND": "cap"}
 END = "|".join(ENDS)
 # a price is also quoted as "N times the face value" or "N times the weighted average cost": neither is a P/E
@@ -152,6 +157,15 @@ class Advert:
                 out[ENDS[m[1]]].add(float(m[3]))
         return out
 
+    def share_counts(self, pattern):
+        """Whole numbers of equity shares printed in this wording (the pattern's one group)."""
+        return {int(n.replace(",", "")) for n in re.findall(pattern, self.tight) if GROUPED.fullmatch(n)}
+
+    def issue_prices(self):
+        """The single price a fixed price advert prints."""
+        label = r"(?:(?:ISSUE|OFFER)PRICE(?:OF|IS)?|PRICEOF)[^0-9\[\]]{0,4}(\d+(?:\.\d+)?)(?![\d,])"
+        return {float(n) for n in re.findall(label + r"(?!TIMES)", self.tight)}
+
     def printed(self):
         return [n for n, _ in self.numbers]
 
@@ -224,7 +238,15 @@ def check(page, advert_source):
             return shown
         return None
 
-    band = value("price band", "Price band")
+    fixed = after(lines, "Price band") is None and after(lines, "Issue price") is not None
+    single = value("issue price", "Issue price") if fixed else None
+    if single:
+        n = re.search(r"₹\s*([\d,]+(?:\.\d+)?)", single)
+        if n:
+            labelled("issue price", float(n[1].replace(",", "")), sorted(a.issue_prices()), single)
+        else:
+            unchecked("issue price", single, "not a rupee price")
+    band = None if fixed else value("price band", "Price band")
     if band:
         n = [x.replace(",", "") for x in re.findall(r"₹\s*([\d,]+)", band)]
         add("price band", len(n) == 2 and re.search(rf"(?<!\d){n[0]}(\.00)?TO[^0-9]{{0,4}}{n[1]}(?!\d)", a.tight), band)
@@ -275,6 +297,28 @@ def check(page, advert_source):
             else:
                 printed = [f + o for f in a.amounts("fresh issue") for o in a.amounts("offer for sale")]
         labelled(field, v, printed, shown)
+
+    def counted(field, count, printed, shown):
+        if not printed:
+            unchecked(field, shown, "no share count found beside its label in the advert")
+        else:
+            add(field, count in printed, shown, "advert prints " + ", ".join(str(n) for n in sorted(printed)[:3]))
+
+    in_shares = r"INITIALPUBLIC(?:OFFER|ISSUE|OFFERING)O?F(?:UPTO)?([\d,]*\d)EQUITYSHARES"
+    issue_shares = a.share_counts(in_shares)
+    line = after(lines, "Issue size in shares")
+    m = line and re.match(r"([\d,]+) shares", line)
+    if m:
+        counted("issue size in shares", int(m[1].replace(",", "")), issue_shares, line)
+    elif issue_shares:
+        out.append(("issue size in shares", "BLANK", line or "-", "the advert prints it"))
+    selling = re.search(r"(?:^|\n)Who is selling shares\n(.*?)\n(?:From |Objects of the Issue)", joined, re.S)
+    for name, count in re.findall(r"^(.+?)(?: (?:Promoter group|Promoter|Investor|Corporate|Individual|Other))? ([\d,]+) shares$",
+                                  selling[1] if selling else "", re.M):
+        who = re.escape(re.sub(r"\s+", "", name.upper()))
+        printed = a.share_counts(who + r"[A-Z()\"'“”]{0,60}?(?:UPTO)?([\d,]*\d)EQUITYSHARES")
+        printed |= a.share_counts(r"OFFERFORSALEOF(?:UPTO)?([\d,]*\d)EQUITYSHARES(?:(?!OFFERFORSALE).){0,160}?BY" + who)
+        counted("selling shareholder", int(count.replace(",", "")), printed, f"{name} {count}")
 
     reservation = re.search(r"\nIssue reservation\n(.*?)\nIPO lot size(?:\n|$)", joined, re.S)
     reservation = reservation[1] if reservation else ""
@@ -333,10 +377,19 @@ def check(page, advert_source):
     return out
 
 
-def opening(today):
-    body = json.loads(fetch(f"{SITE}/api/ipos?limit=100"))
-    rows = body.get("data", body) if isinstance(body, dict) else body
-    rows = rows if isinstance(rows, list) else rows.get("ipos") or rows.get("items") or []
+def opening(today, site):
+    rows, page = [], 1
+    while True:
+        # the list is in the order rows were created, so an IPO opening soon can be on any page of it
+        body = json.loads(fetch(f"{site}/api/ipos?limit=100&page={page}"))
+        data = body["data"]
+        rows += data if isinstance(data, list) else data.get("ipos") or data.get("items") or []
+        meta = body.get("meta") or body.get("pagination") or (data.get("pagination") if isinstance(data, dict) else None) or {}
+        if not meta.get("hasMore"):
+            break
+        page += 1
+    if not rows:
+        raise SystemExit(f"the IPO list of {site} is empty: nothing was checked")
     days = {(today + datetime.timedelta(days=n)).isoformat() for n in range(3)}
     return [r["slug"] for r in rows if str(r.get("openDate") or "")[:10] in days and not r.get("postponedAt")]
 
@@ -348,17 +401,22 @@ def main():
     ap.add_argument("--page")
     ap.add_argument("--advert")
     ap.add_argument("--work")
+    ap.add_argument("--out")
+    ap.add_argument("--base", default=SITE)
     ap.add_argument("--ocr", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "ocr_pages.py"))
     args = ap.parse_args()
     today = datetime.date.fromisoformat(args.date) if args.date else datetime.datetime.now(IST).date()
     if not os.path.exists(args.ocr):
         args.ocr = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scraper", "scripts", "ocr_pages.py")
     work_root = args.work or tempfile.mkdtemp(prefix="opening-day-")
-    slugs = args.slug or (["replay"] if args.page else opening(today))
+    slugs = args.slug or (["replay"] if args.page else opening(today, args.base))
+    record = []
     totals = {"DIFFERS": 0, "BLANK": 0, "NOT CHECKED": 0, "OK": 0}
     print(f"Opening-day check {datetime.datetime.now(IST):%d %b %Y %H:%M IST}; bidding opens {today} to two days on: {len(slugs)} IPOs")
     for slug in slugs:
         print(f"\n== {slug}")
+        entry = {"slug": slug, "advert": None, "unread": None, "fields": []}
+        record.append(entry)
         try:
             if args.page:
                 with open(args.page, encoding="utf-8") as f:
@@ -368,8 +426,8 @@ def main():
             else:
                 work = os.path.join(work_root, slug)
                 os.makedirs(work, exist_ok=True)
-                api = json.loads(fetch(f"{SITE}/api/ipos/{slug}"))
-                page = page_text(fetch(f"{SITE}/ipos/{slug}").decode("utf-8", "replace"))
+                api = json.loads(fetch(f"{args.base}/api/ipos/{slug}"))
+                page = page_text(fetch(f"{args.base}/ipos/{slug}").decode("utf-8", "replace"))
                 text, how = advert_text((api.get("data", api)).get("documents") or [], work, args.ocr)
                 with open(os.path.join(work, "page.txt"), "w", encoding="utf-8") as f:
                     f.write(page)
@@ -379,13 +437,18 @@ def main():
             if not text:
                 totals["NOT CHECKED"] += 1
                 print(f"NOT CHECKED  the whole page: {how}")
+                entry["unread"] = how
                 continue
             print(f"advert read from {how}")
+            entry["advert"] = how
             results = check(page, text)
         except Exception as e:  # one IPO's failure is reported, never skipped silently
             totals["NOT CHECKED"] += 1
-            print(f"NOT CHECKED  the whole page: {type(e).__name__}: {e}")
+            entry["unread"] = f"{type(e).__name__}: {e}"
+            print(f"NOT CHECKED  the whole page: {entry['unread']}")
             continue
+        entry["fields"] = [{"field": f, "status": s, "shown": shown, "note": note if s != "OK" else ""}
+                           for f, s, shown, note in results]
         for field, status, shown, note in results:
             totals[status] += 1
             if status != "OK":
@@ -394,6 +457,10 @@ def main():
     print(f"\nOPENING_DAY ipos={len(slugs)} differs={totals['DIFFERS']} blank={totals['BLANK']} "
           f"not_checked={totals['NOT CHECKED']}")
     print(f"page and advert text kept in {work_root}")
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as f:
+            json.dump({"date": today.isoformat(), "ipos": record,
+                       "counts": {"differs": totals["DIFFERS"], "blank": totals["BLANK"], "notChecked": totals["NOT CHECKED"]}}, f, indent=1)
 
 
 if __name__ == "__main__":

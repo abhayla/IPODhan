@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -121,4 +122,106 @@ test('the anchor day is never read as the opening or closing date', () => {
     assert.match(out, /DIFFERS\s+open date: page shows 24 Dec \(advert prints 28 Dec\)/, anchor);
     assert.match(out, /DIFFERS\s+close date: page shows 24 Dec \(advert prints 30 Dec\)/, anchor);
   }
+});
+
+// W12-01, requirement 12.7: share counts, fixed price issues, the run record and which IPOs are picked
+const SHARES = `PRICE BAND: 77 TO 81. INITIAL PUBLIC OFFER OF UP TO 26,01 ,600 EQUITY SHARES OF FACE VALUE 10 EACH
+AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES OF FACE VALUE OF 5 EACH BY MANAK CHAND TALERA
+Surendra Talera Promoter Group Selling Shareholder Up to 1,434,234 Equity Shares`;
+const sellers = (first, second) => ['Who is selling shares', 'Seller Type Offered (up to)',
+  `Manak Chand Talera Promoter group ${first} shares`, `Surendra Talera Promoter group ${second} shares`, 'From the offer document.'];
+
+test('share counts are compared with the advert: issue size in shares and each selling shareholder', () => {
+  const right = run(['Issue size in shares', '26,01,600 shares At the upper price', ...sellers('49,33,766', '14,34,234')].join('\n'), SHARES);
+  assert.match(right, /OK: .*issue size in shares, selling shareholder/);
+  assert.match(right, /differs=0/);
+  const wrong = run(['Issue size in shares', '26,10,600 shares At the upper price', ...sellers('49,33,766', '14,34,000')].join('\n'), SHARES);
+  assert.match(wrong, /DIFFERS\s+issue size in shares: page shows 26,10,600 shares .*advert prints 2601600/);
+  assert.match(wrong, /DIFFERS\s+selling shareholder: page shows Surendra Talera 14,34,000 .*advert prints 1434234/);
+  assert.match(wrong, /differs=2/);
+  assert.match(run('Price band\n₹77 to ₹81', SHARES), /BLANK\s+issue size in shares/);
+  assert.match(run(sellers('49,33,766', '14,34,234').join('\n'), 'PRICE BAND: 77 TO 81'), /NOT CHECKED\s+selling shareholder/);
+});
+
+test('a fixed price issue is compared on its issue price', () => {
+  const advert = 'PUBLIC ISSUE AT A PRICE OF Rs 84 PER EQUITY SHARE. ISSUE PRICE: 84';
+  assert.match(run('Issue price\n₹84', advert), /OK: issue price/);
+  const wrong = run('Issue price\n₹85', advert);
+  assert.match(wrong, /DIFFERS\s+issue price: page shows ₹85 \(advert prints 84\)/);
+  assert.doesNotMatch(wrong, /NOT CHECKED\s+price band/);
+});
+
+test('the run record lists every field with its status; one changed figure gives one difference', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opening-'));
+  writeFileSync(join(dir, 'page.txt'), page(['Fresh issue', '₹120.84 Cr', 'Issue reservation', 'Employee Reservation Up to 1,00,000 shares', 'IPO lot size']));
+  writeFileSync(join(dir, 'advert.txt'), SHRIRAM);
+  const out = join(dir, 'record.json');
+  const r = spawnSync('python3', [script, '--page', join(dir, 'page.txt'), '--advert', join(dir, 'advert.txt'), '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const record = JSON.parse(readFileSync(out, 'utf8'));
+  const fields = record.ipos[0].fields;
+  assert.deepEqual(fields.filter((f) => f.status === 'DIFFERS').map((f) => f.field), ['fresh issue']);
+  assert.equal(record.ipos[0].unread, null);
+  for (const f of fields) assert.match(f.status, /^(OK|DIFFERS|BLANK|NOT CHECKED)$/);
+  assert.equal(record.counts.differs, 1);
+});
+
+/** A stand-in for the site: a two-page IPO list, one IPO page, its API and a scanned advert. */
+async function site(list, run) {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const base = `http://127.0.0.1:${server.address().port}`;
+    if (url.pathname === '/api/ipos') {
+      const n = Number(url.searchParams.get('page') || 1);
+      return res.end(JSON.stringify({ data: list[n - 1] ?? [], meta: { page: n, hasMore: n < list.length } }));
+    }
+    if (url.pathname.startsWith('/api/ipos/')) return res.end(JSON.stringify({ data: { documents: [{ type: 'PRICE_BAND_AD', url: `${base}/ad.pdf` }] } }));
+    if (url.pathname === '/ad.pdf') return res.end('%PDF-1.4 a scanned page with no text layer');
+    return res.end('<div>Price band</div><div>₹100 to ₹106</div>');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try { return await run(`http://127.0.0.1:${server.address().port}`); } finally { server.close(); }
+}
+
+function check(args) {
+  return new Promise((done) => {
+    const child = spawn('python3', [script, ...args], { env: { ...process.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (status) => done({ status, out }));
+  });
+}
+
+test('an IPO on a later page of the list is picked up, and its scanned advert is NOT CHECKED, never OK', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opening-'));
+  writeFileSync(join(dir, 'ocr.py'), 'print(\'{"pages": []}\')');
+  await site([[{ slug: 'old', openDate: '2026-01-05' }], [{ slug: 'soon', openDate: '2026-12-31' }]], async (base) => {
+    const out = join(dir, 'record.json');
+    const r = await check(['--base', base, '--date', '2026-12-30', '--ocr', join(dir, 'ocr.py'), '--work', dir, '--out', out]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /NOT CHECKED\s+the whole page/);
+    assert.doesNotMatch(r.out, /^OK:/m);
+    const record = JSON.parse(readFileSync(out, 'utf8'));
+    assert.deepEqual(record.ipos.map((i) => i.slug), ['soon']);
+    assert.ok(record.ipos[0].unread);
+  });
+});
+
+test('no IPO opening is 0 IPOs and a pass; an empty IPO list is a failure, not a pass', async () => {
+  await site([[{ slug: 'old', openDate: '2026-01-05' }]], async (base) => {
+    const r = await check(['--base', base, '--date', '2026-12-30']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /OPENING_DAY ipos=0 differs=0/);
+  });
+  await site([[]], async (base) => {
+    assert.notEqual((await check(['--base', base, '--date', '2026-12-30'])).status, 0);
+  });
+});
+
+test('a share count OCR broke (commas out of place) is not read, so it proves no difference', () => {
+  // as OCR read the Shriram advert: 2,64,00,000 came out as "264,0000"
+  const out = run('Issue size in shares\n2,64,00,000 shares At the upper price', 'PRICE BAND: 52 TO 57. INITIAL PUBLIC OFFERINGOF UP TO264,0000 EQUITY SHARES');
+  assert.match(out, /NOT CHECKED\s+issue size in shares/);
+  assert.doesNotMatch(out, /DIFFERS/);
 });

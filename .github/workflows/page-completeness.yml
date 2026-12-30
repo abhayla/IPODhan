@@ -117,9 +117,37 @@ jobs:
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/doc-copies"
 
+  # Requirement 12.7: every IPO opening today or in the next two days, its live page against its price band advert,
+  # read by script (text, or OCR for a scanned one; no AI). READ-ONLY, public values only. In this run, not a schedule
+  # of its own, so it is done hours before bidding opens however late GitHub starts the cron.
+  adverts:
+    name: Opening-day adverts against the page
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SLOT: ${{ inputs.slot || 'prod' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare the pages with the adverts
+        run: |
+          case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
+          sudo apt-get update -q && sudo apt-get install -yq poppler-utils
+          pip install -q -r scraper/scripts/requirements.txt
+          TZ=Asia/Kolkata python3 scripts/ops/opening-day-check.py --base "$base" --out opening.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-check-opening
+          path: opening.json
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
+
   measure:
     name: Nightly IPO page check
-    needs: [probe, copies]
+    needs: [probe, copies, adverts]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
@@ -151,6 +179,12 @@ jobs:
         with:
           name: page-check-doc-copies
           path: doc-copies
+      - name: Opening-day advert record
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: page-check-opening
+          path: opening
       - name: Read the production version and switches
         run: |
           set -uo pipefail
@@ -180,6 +214,7 @@ jobs:
           code=0
           node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
             --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --staging-sha "$(cat staging-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --opening opening/opening.json --opening-outcome "${{ needs.adverts.result }}" \
             --out tonight || code=$?
           echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
