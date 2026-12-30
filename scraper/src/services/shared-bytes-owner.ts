@@ -13,6 +13,7 @@
  * OD-222 (amends OD-208) decides that one from the stored page text of each IPO's OTHER documents,
  * `decideByValueEvidence` below.
  */
+import { normalizeCin, sameCinCompany } from '@ipodhan/shared/utils/cin';
 import { readCins } from './document-identity-binding.js';
 import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import type { GuardIpo } from './document-other-ipo-guard.js';
@@ -20,11 +21,6 @@ import type { GuardIpo } from './document-other-ipo-guard.js';
 export type SharedBytesVerdict =
   | { verdict: 'FOREIGN'; by: 'cin' | 'cover_name' | 'value_match' | 'uncertain_owner'; reason: string }
   | { verdict: 'UNDECIDED'; reason: string };
-
-const normalizeCin = (cin: string | null | undefined): string | null => {
-  const cleaned = (cin ?? '').replace(/\s+/g, '').toUpperCase();
-  return /^[A-Z0-9]{21}$/.test(cleaned) ? cleaned : null;
-};
 
 /**
  * Is the document stored on `ipo` the other IPO's? `coverText` is the stored text of the first cover
@@ -39,7 +35,7 @@ export function decideSharedBytesOwner(args: { ipo: GuardIpo; other: GuardIpo; c
   const theirs = normalizeCin(other.cin);
   const printed = readCins(cover);
   if (printed.length > 0) {
-    const names = (c: string | null) => c !== null && printed.includes(c);
+    const names = (c: string | null) => printed.some((p) => sameCinCompany(p, c));
     if (names(theirs) && !names(mine)) return { verdict: 'FOREIGN', by: 'cin', reason: `cover prints ${theirs}, ${other.slug ?? other.id}'s CIN, not ${mine ?? 'none'}` };
     if (names(mine) && !names(theirs)) return { verdict: 'UNDECIDED', reason: `cover prints this IPO's own CIN ${mine}: this copy is the owner` };
     return { verdict: 'UNDECIDED', reason: `cover prints ${printed.join(', ')}: ${names(mine) ? 'both IPOs' : 'neither IPO'}` };

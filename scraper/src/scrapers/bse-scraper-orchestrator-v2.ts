@@ -21,7 +21,7 @@ import { scrapeBSEIPOs } from './bse-scraper.js';
 import { scrapeBSEViaAPI, summarizeBSEApiResult } from './bse-api-scraper.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import {
-  validateIPOData,
+  validateBSEIPOData,
   validateSubscriptionData,
   type ScrapedIPO,
   type ScrapedSubscription
@@ -210,7 +210,7 @@ export class BSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
     }
 
     // Stage 2: Schema validation (existing validator)
-    return validateIPOData(ipo);
+    return validateBSEIPOData(ipo);
   }
 
   /**

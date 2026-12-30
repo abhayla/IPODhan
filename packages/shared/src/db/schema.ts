@@ -933,6 +933,19 @@ export const documentPages = pgTable(
 // ==================== TABLE 5b: DOCUMENT_FETCH_STATE (T-403 WP B) ====================
 
 /**
+ * OD-358: the reader's answer for every field at the last completed read of a document. Its own table,
+ * not a `documents` column, because the public API returns `documents` rows whole.
+ */
+export const documentFieldStates = pgTable('document_field_states', {
+  documentId: uuid('document_id')
+    .primaryKey()
+    .references(() => documents.id, { onDelete: 'cascade' }),
+  readerVersion: varchar('reader_version', { length: 50 }).notNull(),
+  answers: jsonb('answers').$type<Record<string, { s: string; r?: string; p?: number }>>().notNull(),
+  readAt: timestamp('read_at').defaultNow().notNull(),
+});
+
+/**
  * One row per (ipo_id, doc_type): what we WANT, what we have, and what happened.
  *
  * Why a new table rather than a column on `documents`: `documents` only has rows
@@ -1260,6 +1273,7 @@ export const scraperLogs = pgTable(
     source: text('source').notNull(), // 'NSE' | 'BSE' | 'API_FALLBACK'
     status: text('status').notNull(), // 'SUCCESS' | 'FAILURE' | 'PARTIAL'
     recordsProcessed: integer('records_processed').default(0),
+    recordsReturned: integer('records_returned'), // rows the source sent back; NULL when the read threw
     recordsFailed: integer('records_failed').default(0),
     durationMs: integer('duration_ms').notNull(),
     errorMessage: text('error_message'),
@@ -1291,7 +1305,7 @@ export const scraperSteps = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     cycleId: uuid('cycle_id').notNull(), // one value per `--source=all` run, links every step of that cycle
     step: text('step').notNull(), // one of scraper/src/index.ts's exported STEP_NAMES
-    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'
+    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'; 'running' on a `job:<name>` row (job-run-record.ts) not ended yet
     reason: text('reason'), // required when status='skipped'; the failure message when status='failed'
     durationMs: integer('duration_ms').notNull(),
     // #698: what launched the run that wrote this row - 'schedule' (a cron
@@ -1549,6 +1563,8 @@ export const ipoDetails = pgTable(
     creditDateIsActual: boolean('credit_date_is_actual'),
     sharesPreIssue: bigint('shares_pre_issue', { mode: 'number' }),
     sharesPostIssue: bigint('shares_post_issue', { mode: 'number' }),
+    // The "Net Offer" row the offer document prints (OD-364).
+    netOfferShares: bigint('net_offer_shares', { mode: 'number' }),
     marketMakerName: varchar('market_maker_name', { length: 255 }),
     marketMakerShares: bigint('market_maker_shares', { mode: 'number' }),
     competitiveStrengths: jsonb('competitive_strengths').$type<string[]>(),
@@ -2779,6 +2795,10 @@ export const ipoValuation = pgTable(
     mcapAtCap: numeric('mcap_at_cap', { precision: 18, scale: 2 }),
     peAtFloor: numeric('pe_at_floor', { precision: 18, scale: 2 }),
     peAtCap: numeric('pe_at_cap', { precision: 18, scale: 2 }),
+    // Promoters plus promoter group after the issue at each end of the price band (advert table). One figure
+    // exists only once the price is fixed; that one is financial_data.promoter_holding_post_issue.
+    holdingPostPctAtFloor: numeric('holding_post_pct_at_floor', { precision: 5, scale: 2 }),
+    holdingPostPctAtCap: numeric('holding_post_pct_at_cap', { precision: 5, scale: 2 }),
     peNotAscertainableReason: text('pe_not_ascertainable_reason'),
     ronwWeighted3y: numeric('ronw_weighted_3y', { precision: 18, scale: 2 }),
     faceValueMultipleFloor: numeric('face_value_multiple_floor', { precision: 18, scale: 2 }),

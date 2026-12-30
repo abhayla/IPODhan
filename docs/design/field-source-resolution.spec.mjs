@@ -189,6 +189,8 @@ add('ipo_valuation','price_floor','D',['DOC','NSE','BSE'],{doc:'A1',na:VAL_NA,no
 add('ipo_valuation','price_cap','D',['DOC','NSE','BSE'],{doc:'A1',na:VAL_NA,note:'same number as ipos.price_range_max'});
 add('ipo_valuation','mcap_at_cap','D',['DOC','CG'],{doc:'A8',na:VAL_NA,note:'CG prints a single market cap, which is the at-cap figure'});
 add('ipo_valuation','pe_at_cap','D',['DOC','CG'],{doc:'A9',na:VAL_NA,note:'CG prints a single post-issue P/E, which is the at-cap figure (same logic as mcap_at_cap)'});
+add('ipo_valuation','holding_post_pct_at_floor','D',['DOC','—','—'],{doc:'A8',only:'only the price band advert prints the holding at the floor price',na:VAL_NA});
+add('ipo_valuation','holding_post_pct_at_cap','D',['DOC','—','—'],{doc:'A8',only:'only the price band advert prints the holding at the cap price',na:VAL_NA});
 add('ipo_valuation','mcap_at_floor','D',['DOC','—','—'],{doc:'A8',only:'CG prints only ONE market cap (the at-cap one); no website prints the value at the floor price',na:VAL_NA});
 add('ipo_valuation','pe_at_floor','D',['DOC','—','—'],{doc:'A9',only:'CG prints only ONE P/E (post-issue, at cap); no website prints the value at the floor price',na:VAL_NA});
 add('ipo_valuation','ronw_weighted_3y','D',['DOC','—','—'],{doc:'A10',only:'CG prints a single-year RoNW; the 3-year WEIGHTED average is a different metric and appears only in the advertisement',na:VAL_NA});
@@ -253,12 +255,12 @@ const ANCH_NA = ['RIGHTS','OFS','NCD','TENDER','BUYBACK'];
 add('anchor_investors','bid_date','T',['NSE','BSE','CG'],{e1:1,na:ANCH_NA});
 for (const c of ['total_shares_offered','total_amount_raised','anchor_investors_count','investor_list'])
   add('anchor_investors',c,'D',['DOC','—','—'],{doc:'anchor report',only:'the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book',na:ANCH_NA});
-// F-22: these are DERIVED (allotment_date + 30 / + 90 days per the SEBI circular — UNVERIFIED
-// against the circular text), not sourced. Reclassed from T/E-1 to C. The live scraper computes
+// F-22, OD-360: these are DERIVED (allotment_date + 29 / + 89 days, as the BSE lock-in annexures
+// print them), not sourced. Reclassed from T/E-1 to C. The live scraper computes
 // them from bid_date instead (scraper/src/scrapers/anchor-investors-scraper.ts:302), roughly a
 // week early — an existing production bug, tracked separately, not fixed by this design.
-add('anchor_investors','lock_in_50_percent_date','C',['—','—','—'],{formula:'EFFECTIVE 2022-04-01 ONWARD: allotment_date + 30 days (SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early',na:ANCH_NA});
-add('anchor_investors','lock_in_remaining_date','C',['—','—','—'],{formula:'EFFECTIVE 2022-04-01 ONWARD: allotment_date + 90 days (SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early',na:ANCH_NA});
+add('anchor_investors','lock_in_50_percent_date','C',['—','—','—'],{formula:'EFFECTIVE 2022-04-01 ONWARD: allotment_date + 29 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early',na:ANCH_NA});
+add('anchor_investors','lock_in_remaining_date','C',['—','—','—'],{formula:'EFFECTIVE 2022-04-01 ONWARD: allotment_date + 89 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early',na:ANCH_NA});
 
 // ---------- documents (15) ----------
 for (const c of ['type','title','url','file_size','uploaded_at','exchange','media_type','sequence_number',

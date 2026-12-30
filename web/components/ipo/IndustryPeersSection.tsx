@@ -41,7 +41,7 @@ export function IndustryPeersSection({
     <div className="ds-card">
       <h3 className="ds-card-title">Recently listed in {sector}</h3>
       <p className="mb-2 text-[13px] text-muted-foreground">
-        {count} IPOs in this industry listed in the past 12 months.
+        {count === 1 ? '1 IPO' : `${count} IPOs`} in this industry listed in the past 12 months.
         {listingDayGain && ` Median listing-day gain ${gain(listingDayGain.median)} (${listingDayGain.from} of ${count}).`}
         {medianPe && ` Median P/E at issue price ${figure(medianPe.median)}x (${medianPe.from} of ${count}).`}
         {peRatio !== null && ` ${companyName} ${listed ? 'was' : 'is'} priced at ${figure(peRatio)}x earnings.`}
@@ -78,7 +78,8 @@ export function IndustryPeersSection({
       </div>
       <p className="mt-2 text-[11px] text-muted-foreground">
         {shown.length < count && `Showing ${shown.length} of ${count}. `}
-        P/E is at the issue price. Past performance of other IPOs does not predict how this one will list.
+        P/E is at the issue price. Listing day is the gain at that day&apos;s opening price; other sites may use the
+        closing price. Now vs issue needs a current exchange price, which we keep for 90 days after listing. Past performance of other IPOs does not predict how this one will list.
       </p>
     </div>
   );

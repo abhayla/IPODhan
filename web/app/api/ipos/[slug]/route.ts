@@ -8,8 +8,10 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { withServedQuotes } from '@ipodhan/shared/utils/current-quote';
 import { hideNotApplicableRows } from '@/lib/ipo-field-applicability';
 import { statementsOf } from '@/lib/services/financial-statements-read';
 import { withProvenReturns } from '@ipodhan/shared/utils/stated-returns';
@@ -187,6 +189,7 @@ export async function GET(
       hideNotApplicableRows(ipoWithRelations, 'financial_statements', await statementsOf(ipoWithRelations.id, evidence.adminHeld)),
       evidence
     );
+    const valuation = await readTimeValuationFor(ipoWithRelations);
     const financialData = withReadTimeValuation(
         withPromoterHoldingBasis(
           printableFinancials(
@@ -200,7 +203,7 @@ export async function GET(
             requestLogger
           )
         ),
-        await readTimeValuationFor(ipoWithRelations)
+        valuation
       );
     const response: IPODetailResponse = {
       ipo: {
@@ -217,6 +220,7 @@ export async function GET(
       blankReasons: await loadBlankReasons(ipoWithRelations, {
         financialData,
         listingNotConfirmed: (shownIpo as { listingNotConfirmed?: boolean }).listingNotConfirmed,
+        priceToBook: valuation.priceToBook,
         // An unproven ROE is blank on the page, so it is blank here too.
         statements: withProvenReturns(
           statements,
@@ -225,10 +229,19 @@ export async function GET(
         ),
       }),
       ipoFinancials: ipoWithRelations.ipoFinancials ?? null, // Story 4.10
-      ipoDetails: ipoWithRelations.ipoDetails ?? null, // Story 4.11
+      // The printed net offer is withheld here exactly as on the page.
+      ipoDetails: ipoWithRelations.ipoDetails
+        ? {
+            ...ipoWithRelations.ipoDetails,
+            netOfferShares: shownPrintedNetOffer({
+              stored: ipoWithRelations.ipoDetails.netOfferShares,
+              documents: ipoWithRelations.documents,
+            }),
+          }
+        : null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      listingPerformance: servedListingDay(ipoWithRelations.listingPerformance ?? null),
+      listingPerformance: withServedQuotes(servedListingDay(ipoWithRelations.listingPerformance ?? null), new Date()),
       peerCompanies: ipoWithRelations.peerCompanies || [],
       peers: [],
       ipoScore: ipoWithRelations.ipoScore ?? null, // Story 4.7

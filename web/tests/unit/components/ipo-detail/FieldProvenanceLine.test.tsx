@@ -107,3 +107,15 @@ describe('LiveFigureAsAt (OD-72: a live figure shows the time of the figure, IST
     expect(container).toBeEmptyDOMElement();
   });
 });
+
+describe('a value read from the draft says so', () => {
+  it.each([
+    ['DOC', 'DRHP'],
+    ['DRHP', 'DRHP'],
+  ])('source %s, document %s reads "From the draft offer document"', (chosenSource, chosenDocumentType) => {
+    const { container } = render(
+      <FieldProvenanceLine provenance={{ chosenSource, chosenDocumentType, confirmedAt: null }} />
+    );
+    expect(container.textContent).toBe('From the draft offer document');
+  });
+});

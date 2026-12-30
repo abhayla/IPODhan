@@ -46,18 +46,6 @@ export default function NotFound() {
             <Link href="/">Go to Homepage</Link>
           </Button>
         </div>
-
-        {/* Additional Help Text */}
-        <p className="mt-8 text-sm text-muted-foreground">
-          If you believe this is an error, please{' '}
-          <Link
-            href="/contact"
-            className="font-medium text-primary underline-offset-4 hover:underline"
-          >
-            contact support
-          </Link>
-          .
-        </p>
       </div>
     </div>
   );

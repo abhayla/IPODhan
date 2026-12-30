@@ -32,6 +32,13 @@ describe('planIdentityTwins', () => {
     expect(p.pairs[0]).toMatchObject({ keepId: 'a', dropId: 'b', verdict: 'MERGE' });
   });
 
+  it('HOLDs, never merges, two rows whose CINs are two spellings of one company (E1680b)', () => {
+    const p = plan([row({ id: 'a', lotSize: 1 }), row({ id: 'b', cin: 'L24100DL2017PLC322623' })]);
+    expect(p.pairs).toHaveLength(1);
+    expect(p.pairs[0]).toMatchObject({ verdict: 'HOLD' });
+    expect(p.pairs[0].reason).toContain('two CIN spellings');
+  });
+
   it('HOLDs a pair whose issue sizes are more than 1% apart (Rays-shaped 1.25bn vs 749.9m)', () => {
     const p = plan([
       row({ id: 'rays', issueSize: '749936590.00' }),

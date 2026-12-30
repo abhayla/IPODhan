@@ -4,8 +4,11 @@ import { extractCoverText } from './pdf-cover-text.js';
 import { coverNamesCompany } from './document-download-verifier.js';
 import { collectReportPagesFor, type IdentityCycleDeps } from './identity-cycle-types.js';
 import { recheckHolds, syncHolds } from './identity-holds-job.js';
+import { runListingDebutKeyFill } from './listing-debut-key.js';
 import { keyFillReportLookbackDays, runBseKeyFill, runEarlyRowRecorder, runKeyLookupShadow } from './identity-daily.js';
-import { loadIdentityRules, sqlRows, type IdentityDb } from './identity-db.js';
+import { loadIdentityRules, saveObservation, sqlRows, type IdentityDb } from './identity-db.js';
+import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
+import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { sql } from 'drizzle-orm';
 import fs from 'node:fs';
 import type { ProofReading } from '@ipodhan/shared/write-path';
@@ -31,6 +34,23 @@ export async function readStoredCover(db: IdentityDb, ipoId: string, companyName
   return null;
 }
 
+// The IPOs whose daily file failed today, kept so a later wake tries only their code fill again.
+const DEBUT_RETRY = 'DEBUT_RETRY';
+
+async function pendingDebutRetry(db: IdentityDb, today: string): Promise<string[]> {
+  const [row] = sqlRows<{ payload: { ids: string[] } }>(await db.execute(sql`
+    SELECT payload FROM identity_observations WHERE kind = ${DEBUT_RETRY} AND observed_on = ${today}`));
+  return row?.payload.ids ?? [];
+}
+
+async function debutFill(deps: IdentityCycleDeps, errors: string[], master: BseScripMaster | null, nseRows: readonly NseMasterRow[], only?: readonly string[]) {
+  const result = await runListingDebutKeyFill(deps.db, deps.redis, { master, nseRows }, deps.today, deps.fetchDailyFile, only);
+  await deps.db.execute(sql`DELETE FROM identity_observations WHERE kind = ${DEBUT_RETRY}`);
+  if (result.unread.length) await saveObservation(deps.db, { kind: DEBUT_RETRY, claimKey: DEBUT_RETRY, ipoId: null, observedOn: deps.today, payload: { ids: result.unread } });
+  if (result.sourceError) errors.push(`identity debut-key-fill: ${result.sourceError}`);
+  return result;
+}
+
 export interface IdentityCycleResult { success: boolean; errors: string[] }
 
 export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<IdentityCycleResult> {
@@ -52,7 +72,12 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
     if (result.notifyFailed.length) errors.push(`identity holds: notice not delivered for ${result.notifyFailed.join(', ')}`);
     return result;
   });
-  if (!(await deps.dailyDue())) return { success: errors.length === 0, errors };
+  if (!(await deps.dailyDue())) {
+    const unread = await pendingDebutRetry(deps.db, deps.today);
+    // NSE listings were matched by the daily run, so a retry needs only the scrip master and the failed files.
+    if (unread.length) await part('debut-key-retry', async () => debutFill(deps, errors, await deps.fetchScripMaster(), [], unread));
+    return { success: errors.length === 0, errors };
+  }
 
   let ok = true;
   let pages: Awaited<ReturnType<typeof collectReportPagesFor>> = [];
@@ -79,6 +104,8 @@ export async function runIdentityCycle(deps: IdentityCycleDeps): Promise<Identit
       readCover: (ipoId, name) => readStoredCover(deps.db, ipoId, name),
     }, pages))) && ok;
   }
+  // Outside the block above: NSE listings need no scrip master. A failed daily file never holds the whole day.
+  ok = (await part('debut-key-fill', () => debutFill(deps, errors, master, nseRows))) && ok;
   if (pages.length) ok = (await part('early-row-recorder', () => runEarlyRowRecorder(deps.db, rules, deps.today, pages))) && ok;
   if (ok) await deps.markDailyRan();
   return { success: errors.length === 0, errors };

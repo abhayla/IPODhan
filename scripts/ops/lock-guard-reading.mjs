@@ -1,4 +1,4 @@
-// OD-354: is the admin-lock guard really on this database? Run by schema-readings.yml inside the served
+// OD-395: is the admin-lock guard really on this database? Run by schema-readings.yml inside the served
 // release. SELECT only, in a READ ONLY transaction. Prints one LOCK_GUARD line.
 import { pathToFileURL } from 'node:url';
 

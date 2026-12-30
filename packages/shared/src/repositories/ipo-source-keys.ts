@@ -24,7 +24,8 @@ import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '../db/schema';
 import { ipoSourceKeys, ipos } from '../db/schema';
-import { normalizeCin } from '../utils/cin';
+import { normalizeCin, sameCinCompany } from '../utils/cin';
+import { strictIdentityCompanyName } from '../utils/identity-decoration';
 import { logger } from '../logger';
 import { RepositoryError } from '../errors/repository-errors';
 
@@ -193,6 +194,8 @@ function knownNumber(value: unknown): number | null {
 
 export interface KeyRecheckIdentity {
   offeringType?: string | null;
+  /** What the source's payload looked like, explicit or not. Only ever refuses a proof, never a bind. */
+  detectedOfferingType?: string | null;
   segment?: string | null;
   openDate?: string | Date | null;
   priceRangeMin?: number | null;
@@ -224,7 +227,7 @@ export interface KeyRecheckResult {
 export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow): KeyRecheckResult {
   const inCin = normalizeCin(identity.cin ?? null);
   const rowCin = normalizeCin(typeof row.cin === 'string' ? row.cin : null);
-  if (inCin && rowCin && inCin !== rowCin) {
+  if (inCin && rowCin && !sameCinCompany(inCin, rowCin)) {
     return { ok: false, identifierContradiction: true, reason: `CIN differs (${inCin} vs ${rowCin})` };
   }
   const inIsin = normalizeSourceKeyValue(identity.isin);
@@ -256,6 +259,45 @@ export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow)
     return { ok: false, identifierContradiction: false, reason: `price band differs (${inPrice} vs ${rowPrice})` };
   }
   return { ok: true };
+}
+
+type ProofIdentity = { companyName?: string; cin?: string | null; detectedOfferingType?: string | null };
+type ProofRow = { companyName?: string | null; cin?: string | null; offeringType?: unknown };
+
+/**
+ * Requirement 6.2 / OD-85: is this exchange record proven to be the row's IPO? Proof only; it binds and
+ * writes nothing. The exchange's own number for this row plus a matching name or CIN.
+ */
+export function sameIpoByOwnKey(
+  identity: ProofIdentity,
+  row: ProofRow,
+  hits: ReadonlyArray<{ keyType: string }>
+): boolean {
+  if (!hits.some((h) => h.keyType === 'NSE_ISSUE' || h.keyType === 'BSE_IPO_NO')) return false;
+  return sameOfferingByNameOrCin(identity, row);
+}
+
+/** The same proof for a record bound without a key hit: the row's own symbol and a matching name or CIN. */
+export function sameIpoBySymbol(
+  identity: ProofIdentity & { symbol?: string | null; sourceKeys?: ReadonlyArray<{ source: string }> | null },
+  row: ProofRow & { symbol?: string | null }
+): boolean {
+  // A record that says where it came from, and it is not an exchange, proves nothing by a symbol.
+  const sources = (identity.sourceKeys ?? []).map((k) => k.source);
+  if (sources.length > 0 && !sources.includes('NSE') && !sources.includes('BSE')) return false;
+  const inSymbol = normalizeSourceKeyValue(identity.symbol);
+  if (!inSymbol || inSymbol !== normalizeSourceKeyValue(row.symbol)) return false;
+  return sameOfferingByNameOrCin(identity, row);
+}
+
+function sameOfferingByNameOrCin(identity: ProofIdentity, row: ProofRow): boolean {
+  // An FPO is a different offering of the same company: same symbol and name, never the IPO's record.
+  if (identity.detectedOfferingType === 'FPO' && row.offeringType !== 'FPO') return false;
+  const inCin = normalizeCin(identity.cin ?? null);
+  const rowCin = normalizeCin(row.cin ?? null);
+  if (inCin && rowCin) return sameCinCompany(inCin, rowCin);
+  const inName = identity.companyName ? strictIdentityCompanyName(identity.companyName) : '';
+  return inName !== '' && inName === strictIdentityCompanyName(row.companyName ?? '');
 }
 
 /**
@@ -348,7 +390,7 @@ export async function setSourceKeyState(
 
 export type SourceKeyResolution =
   | { kind: 'miss' }
-  | { kind: 'bound'; ipoId: string; keyIds: string[] }
+  | { kind: 'bound'; ipoId: string; keyIds: string[]; revisionProven?: boolean }
   | { kind: 'superseded'; ipoId: string; keyIds: string[] }
   // §9.2 item 26: every hit is a key an ADMIN removed from the row. The caller must corroborate
   // the record against the row (OD-68) before it binds; otherwise it is held.
@@ -377,6 +419,7 @@ export async function resolveBySourceKeys(
     .select({
       id: ipos.id, slug: ipos.slug, status: ipos.status, offeringType: ipos.offeringType, segment: ipos.segment,
       openDate: ipos.openDate, priceRangeMin: ipos.priceRangeMin, cin: ipos.cin, isin: ipos.isin,
+      companyName: ipos.companyName,
     })
     .from(ipos)
     .where(inArray(ipos.id, ipoIds));
@@ -422,7 +465,8 @@ export async function resolveBySourceKeys(
   if (liveHits.some((h) => h.state === 'SUPERSEDED')) {
     return { kind: 'superseded', ipoId: row.id, keyIds: liveHits.map((h) => h.id) };
   }
-  return { kind: 'bound', ipoId: row.id, keyIds: liveHits.map((h) => h.id) };
+  const revisionProven = sameIpoByOwnKey(identity, row, liveHits);
+  return { kind: 'bound', ipoId: row.id, keyIds: liveHits.map((h) => h.id), revisionProven };
 }
 
 /**
@@ -557,7 +601,7 @@ export function inferBoundVia(
   row: { cin?: unknown; isin?: unknown; symbol?: unknown }
 ): SourceKeyBoundVia {
   const rc = normalizeCin(record.cin ?? null);
-  if (rc && rc === normalizeCin(typeof row.cin === 'string' ? row.cin : null)) return 'CIN';
+  if (sameCinCompany(rc, typeof row.cin === 'string' ? row.cin : null)) return 'CIN';
   const ri = normalizeSourceKeyValue(record.isin);
   if (ri && ri === normalizeSourceKeyValue(row.isin)) return 'ISIN';
   const rs = normalizeSourceKeyValue(record.symbol);

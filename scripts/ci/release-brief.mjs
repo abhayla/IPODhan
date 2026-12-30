@@ -1,0 +1,779 @@
+#!/usr/bin/env node
+// The release brief: every check a release needs, run for one candidate sha, written as one short page that ends
+// in GO-READY or names the exact failing check. The release review (REL) reads this and nothing else.
+// It runs the existing gates and audits; it judges nothing they do not, and it never deploys.
+//
+//   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
+//       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
+//       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none]
+// --tests-* the two test result lists, one per sha (D178, release-d178.mjs): {sha, listed, declared_skipped,
+//           results: [{size: desktop|phone, name, status: passed|failed|flaky|skipped|not-run}]}.
+// A check that lacks a file or name only the caller has reads INPUT MISSING and names the flag; it is still NOT-READY.
+// A release branch built by `git cherry-pick -x` is read through each commit's "cherry picked from" line
+// (release-picks.mjs); a pick that is not the reviewed change fails until a record on this candidate names its PR.
+// --last-old-tests old-tests.json from the last release's --out folder; `none` only for the first list.
+// --known-red the exported tracker row that lists the accepted red items (D175, release-known-red.mjs). Without it
+//           a red comparison or a worse audit is a FAIL, as before.
+// --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
+//           Without them, or with an export older than a day, the review check fails.
+// --shadow  runs beside a release and changes nothing: it starts no workflow. The pre-flight, comparison and audit
+//           checks read the runs already made since --since (default: the candidate's commit time); audit:prod and
+//           the value check only read the public sites. Its verdict says "would be", for comparison with the release.
+// Exit 0 = GO-READY, 1 = NOT-READY, 2 = the brief could not be built.
+import { execFile, execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
+import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
+import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
+import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
+import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
+import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
+import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
+
+const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
+const PROD = 'https://ipodhan.com';
+const STAGING = 'https://staging.ipodhan.com';
+
+// ---- pure parts ----
+
+export const check = (name, status, lines = []) => ({ name, status, lines });
+
+export function verdict(checks) {
+  const failed = checks.filter((c) => ['FAIL', 'NOT RUN', 'INPUT MISSING'].includes(c.status));
+  return { ready: failed.length === 0 && checks.length > 0, failed: failed.map((c) => c.name) };
+}
+
+export const inputMissing = (name, lines) => check(name, 'INPUT MISSING', lines);
+
+const KNOWN_RED_MISSING = 'input missing: --known-red <file> (the exported row of accepted red items); without it no red item can be matched';
+
+/** A red run without the accepted list cannot be judged. An audit failure new or larger on staging is a fault either way. */
+export function knownRedStatus(ok, { knownRedGiven, worse = 0 }) {
+  if (ok) return 'PASS';
+  return !knownRedGiven && !worse ? 'INPUT MISSING' : 'FAIL';
+}
+
+export const isDocPath = (f) => f.endsWith('.md') || f.startsWith('docs/');
+export const isTestPath = (f) => /(^|\/)(tests?|__tests__|fixtures)\//.test(f) || /\.test\.[cm]?[jt]sx?$/.test(f) || /(^|\/)test_[^/]+\.py$/.test(f);
+
+/** Failed check name -> detail, from audit-prod output. */
+export function auditProdFailures(text) {
+  const out = new Map();
+  for (const m of text.matchAll(/^\[FAIL\] (.+?)(?: — (.*))?$/gm)) out.set(m[1], m[2] ?? '');
+  return out;
+}
+
+/** How big a failure is: the first count its detail states, so 3 rows and 90 rows are not the same failure. */
+export const failureSize = (value) => (typeof value === 'number' ? value : Number(/\d+/.exec(value ?? '')?.[0] ?? 0));
+
+/**
+ * The two audits of an audit-readings job log, each with its exit code and failed checks (name -> violations).
+ * null = the run did not finish that audit.
+ */
+export function auditReadings(log) {
+  const clean = log.replace(/\u001b\[[0-9;]*m/g, '');
+  const out = { coverage: null, substance: null };
+  let from = 0;
+  for (const [key, marker] of [['coverage', /AUDIT_COVERAGE_EXIT=(\d+)/], ['substance', /AUDIT_SUBSTANCE_EXIT=(\d+)/]]) {
+    const end = marker.exec(clean.slice(from));
+    if (!end) return out;
+    const failures = new Map();
+    for (const line of clean.slice(from, from + end.index).split('\n')) {
+      const m = /\[FAIL\] (.+?)(?:\s+violations: (\d+)|\s+\((?!db=)(.*)\))?\s*$/.exec(line);
+      if (!m) continue;
+      // What follows a dash is this run's numbers, not the check's name: the two slots must match on the name.
+      const [head, ...detail] = m[1].split(' \u2014 ');
+      const name = head.replace(/\s*\(db=[^)]*\)/, '').trim();
+      // A "9 group(s)" count sits where the pattern above reads it as part of the bracket, so it is read first.
+      const groups = /(\d+) group\(s\)/.exec(line)?.[1];
+      failures.set(name, Math.max(failures.get(name) ?? 0, Number(groups ?? m[2] ?? failureSize(detail.join(' ') || m[3])) || 1));
+    }
+    out[key] = { code: Number(end[1]), failures };
+    from += end.index + end[0].length;
+  }
+  return out;
+}
+
+/**
+ * An audit's exit code is trusted only when its failures explain it: 0 with none, or 1 with some named.
+ * Anything else is a crash or an unreadable report, never a pass.
+ */
+export function auditBroken(code, failures) {
+  if (code === 0 && failures.size === 0) return null;
+  if (code === 1 && failures.size > 0) return null;
+  return `exit ${code} with ${failures.size} failed check(s) read`;
+}
+
+/**
+ * Staging against production: a failure production also has, no larger, does not come from this release
+ * (OD-186 condition 1). A failure new on staging, or larger than on production, does.
+ */
+export function compareFailures(staging, prod, size = () => 0) {
+  const worse = [];
+  const shared = [];
+  for (const [name, value] of staging) {
+    if (!prod.has(name) || size(value) > size(prod.get(name))) worse.push(name);
+    else shared.push(name);
+  }
+  return { worse, shared };
+}
+
+/**
+ * Whether a comparison or audit log is the run to read: it printed this slot (the step's own output line, not the
+ * echoed script text), the staging run judged against production, and, for staging, served the candidate.
+ */
+export function runMatches(log, { slot, candidate, releaseGate, prodSha }) {
+  const printed = new RegExp(`slot=${slot} (?:base=https:\\S+ )?release=(\\S+)`).exec(log);
+  if (!printed) return false;
+  if (releaseGate && !/RELEASE_GATE: true/.test(log)) return false;
+  // The release folder ends in `git rev-parse --short`, whose length varies, so the folder's sha is the prefix.
+  const served = /-([0-9a-f]{7,40})$/.exec(printed[1])?.[1];
+  if (slot === 'staging') return Boolean(served) && candidate.startsWith(served);
+  return !prodSha || (Boolean(served) && prodSha.startsWith(served));
+}
+
+export function guardLines(log) {
+  return log
+    .split('\n')
+    .map((l) => l.replace(/^\S+Z /, ''))
+    .filter((l) => /^(SITE VALUES|Against |  (NEW|NEW-IPO|CHANGED|WORSE|NOT-COMPARED|COUNT) |COVERAGE FAIL|BASELINE FAIL|NO-WORSE FAIL|GUARD ERROR|REFUSED)/.test(l));
+}
+
+// D180 (owner, 27 Dec 2026): at most 10 fixes per release, and document reader changes ship in their own release.
+export const MAX_FIXES = 10;
+// The reader that turns a filing into values, and the version step that makes every document be read again.
+export const isReaderPath = (f) => /^scraper\/scripts\/(?!test_)[^/]+\.py$|^scraper\/scripts\/requirements[\w-]*\.txt$|^scraper\/src\/services\/extractor-version-floors\.ts$/.test(f);
+const isShipped = (f) => !(isDocPath(f) || isTestPath(f) || /^(\.github|\.claude|\.husky|scripts\/ci|scripts\/tests)\//.test(f));
+
+/**
+ * A fix = a pull request (or a commit without one) that changes running code which still differs from production.
+ * A group PR is read through its members. A pull request whose files cannot be told is counted, never skipped.
+ */
+export function judgeReleaseSize({ pulls, parts, changed, gone = new Set() }) {
+  const differs = new Set(changed);
+  const inRelease = new Set(pulls.map((p) => p.number));
+  const groups = pulls.filter((p) => groupMembers(p.body).length);
+  const groupNumbers = new Set(groups.map((p) => p.number));
+  const files = new Map(pulls.filter((p) => !groupNumbers.has(p.number)).map((p) => [`#${p.number}`, []]));
+  for (const n of groups.flatMap((p) => groupMembers(p.body))) if (!inRelease.has(n) && !gone.has(n)) files.set(`#${n}`, []);
+  for (const e of parts) {
+    // A merge's own conflict fix is not a fix; a commit that no pull request brought is.
+    if (groupNumbers.has(e.pr) || gone.has(e.pr) || (e.pr === null && !e.commits?.length)) continue;
+    const id = e.pr === null ? `commit ${e.sha.slice(0, 12)}` : `#${e.pr}`;
+    files.set(id, [...(files.get(id) ?? []), ...e.files]);
+  }
+  const reader = [];
+  const other = [];
+  for (const [id, all] of files) {
+    const shipped = all.filter((f) => isShipped(f) && differs.has(f));
+    if (all.length && !shipped.length) continue;
+    (shipped.some(isReaderPath) ? reader : other).push(id);
+  }
+  const count = reader.length + other.length;
+  const problems = [];
+  if (count > MAX_FIXES) problems.push(`${count} fixes, at most ${MAX_FIXES} per release: ${capped([...reader, ...other], 40).join(' ')}`);
+  if (reader.length && other.length) problems.push(`document reader changes ${reader.join(' ')} ship with other fixes ${capped(other).join(' ')}: reader changes need their own release`);
+  return { ok: !problems.length, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`] };
+}
+
+/** The size check of a release, read from git: every unit on the line counts, with or without a PR number. */
+export function sizeOfRelease({ prodSha, candidate, pulls, gone = new Set(), units, cwd = process.cwd() }) {
+  const parts = attributeFiles(units ?? readCommits(prodSha, candidate, cwd), pulls, cwd);
+  const diff = execFileSync('git', ['diff', '--name-only', '--no-renames', prodSha, candidate], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  return judgeReleaseSize({ pulls: pulls.filter((p) => !gone.has(p.number)), parts, changed: diff.split('\n').filter(Boolean), gone });
+}
+
+export const reviewLine = (body) => /^\s*Review:\s*(.+)$/im.exec(body ?? '')?.[1]?.trim() ?? null;
+
+export function renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst, finishedIst, checks, prLines, warnings = [] }) {
+  const v = verdict(checks);
+  const result = v.ready ? 'GO-READY' : `NOT-READY: ${v.failed.join('; ')}`;
+  const head = shadow ? `SHADOW (deploys nothing, not the release verdict): would be ${result}` : result;
+  const out = [
+    `# Release brief ${candidate.slice(0, 12)}`,
+    '',
+    `**${head}**`,
+    '',
+    ...warnings.flatMap((w) => [`**WARNING: ${w}**`, '']),
+    `Candidate ${candidate}`,
+    `Production serves ${prodSha} (rollback sha). Staging serves ${stagingSha}.`,
+    `Started ${startedIst}, finished ${finishedIst}.`,
+    '',
+    '| Check | Result |',
+    '|---|---|',
+    ...checks.map((c) => `| ${c.name} | ${c.status} |`),
+  ];
+  for (const c of checks) if (c.lines.length) out.push('', `## ${c.name}: ${c.status}`, ...c.lines.map((l) => `- ${l}`));
+  out.push('', `## Pull requests in the release (${prLines.length})`, ...prLines.map((l) => `- ${l}`));
+  return `${out.join('\n')}\n`;
+}
+
+export function capped(list, n = 25) {
+  return list.length > n ? [...list.slice(0, n), `... and ${list.length - n} more (see the run log)`] : list;
+}
+
+// ---- collectors ----
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ist = (d = new Date()) => `${new Date(d.getTime() + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
+const git = (args) => execFileSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
+
+const DROPPED = ['EPIPE', 'ECONNRESET', 'UND_ERR_SOCKET'];
+
+/** A read whose pooled connection the server had already closed is sent once more; a write never is. */
+export async function getWithRetry(url, options = {}, send = fetch) {
+  try {
+    return await send(url, options);
+  } catch (err) {
+    if ((options.method ?? 'GET') !== 'GET' || !DROPPED.includes(err.cause?.code)) throw err;
+    return send(url, options);
+  }
+}
+
+export async function api(path, { method = 'GET', body, text = false } = {}, send = fetch) {
+  const res = await getWithRetry(`https://api.github.com/repos/${REPO}/${path}`, {
+    method,
+    headers: { Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(120_000),
+  }, send);
+  if (!res.ok) throw new Error(`GitHub ${method} ${path}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  if (res.status === 204) return null;
+  return text ? res.text() : res.json();
+}
+
+const runsOf = async (workflow, query = '') => (await api(`actions/workflows/${workflow}/runs?per_page=50${query}`)).workflow_runs;
+
+async function waitFor(runId, minutes) {
+  const until = Date.now() + minutes * 60_000;
+  for (;;) {
+    const run = await api(`actions/runs/${runId}`);
+    if (run.status === 'completed') return run;
+    if (Date.now() > until) throw new Error(`run ${run.html_url} still ${run.status} after ${minutes} min`);
+    await sleep(30_000);
+  }
+}
+
+// Dispatches and returns the finished run. A new run is one whose id was not listed before the dispatch.
+async function dispatch(workflow, ref, inputs, minutes = 40) {
+  const before = new Set((await runsOf(workflow, '&event=workflow_dispatch')).map((r) => r.id));
+  await api(`actions/workflows/${workflow}/dispatches`, { method: 'POST', body: { ref, inputs } });
+  for (let i = 0; i < 40; i += 1) {
+    await sleep(6000);
+    const fresh = (await runsOf(workflow, '&event=workflow_dispatch')).filter((r) => !before.has(r.id));
+    if (fresh.length) return waitFor(fresh[fresh.length - 1].id, minutes);
+  }
+  throw new Error(`${workflow}: the dispatched run never appeared`);
+}
+
+// Job by job, never joined: one scheduled comparison run holds a production job and a staging job, and a joined log
+// would answer for both slots with the same lines. A job that never ran has no log.
+async function jobLogs(runId) {
+  const { jobs } = await api(`actions/runs/${runId}/jobs?per_page=50`);
+  const out = [];
+  for (const j of jobs.filter((x) => !['cancelled', 'skipped'].includes(x.conclusion))) {
+    out.push({ conclusion: j.conclusion, log: await api(`actions/jobs/${j.id}/logs`, { text: true }) });
+  }
+  return out;
+}
+
+async function servedSha(base) {
+  const res = await getWithRetry(`${base}/api/version?cb=${Date.now()}`, { headers: { 'Cache-Control': 'no-cache' }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`${base}/api/version: HTTP ${res.status}`);
+  const j = await res.json();
+  const sha = j?.data?.sha ?? j?.sha;
+  if (!/^[0-9a-f]{7,40}$/.test(sha ?? '')) throw new Error(`${base}/api/version names no sha`);
+  return sha;
+}
+
+// Not execFileSync: a blocked event loop leaves connections the server has closed looking open, and the next
+// request dies with EPIPE (run 52281087479, the rollback check after the public-site audits).
+export function runNode(script, args = [], env = {}) {
+  return new Promise((resolve) => {
+    execFile('node', [script, ...args], { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024, timeout: 45 * 60_000 }, (err, stdout, stderr) => { // install-order-ok: every script passed here imports node builtins and scripts/lib only
+      if (!err) return resolve({ code: 0, out: stdout });
+      return resolve({ code: typeof err.code === 'number' ? err.code : 2, out: `${stdout ?? ''}\n${stderr ?? ''}` });
+    });
+  });
+}
+
+function stagingCheck(candidate, stagingSha) {
+  const full = git(['rev-parse', `${stagingSha}^{commit}`]);
+  if (full === candidate) return check('Candidate is on staging', 'PASS');
+  const diff = git(['diff', '--name-only', candidate, full]).split('\n').filter(Boolean);
+  const code = diff.filter((f) => !isDocPath(f));
+  if (code.length === 0) return check('Candidate is on staging', 'PASS', [`staging serves ${full.slice(0, 12)}, which differs from the candidate in documents only`]);
+  return check('Candidate is on staging', 'FAIL', [`staging serves ${full.slice(0, 12)}, which differs from the candidate in ${code.length} code file(s): ${capped(code, 5).join(', ')}`]);
+}
+
+/** Every overlapping file by name; documents and tests are marked, never only counted. */
+export function overlapLines(ov) {
+  const other = (f) => (isDocPath(f) ? ' (document)' : isTestPath(f) ? ' (test)' : '');
+  const source = ov.filter((o) => !other(o.file));
+  const rest = ov.filter((o) => other(o.file));
+  return [
+    `${source.length} source files changed by 2+ PRs; ${rest.length} more are documents or tests`,
+    ...[...source, ...rest].map((o) => `${o.file}${other(o.file)}: ${o.prs.map((n) => `#${n}`).join(' ')}`),
+  ];
+}
+
+/** none = no record proves the final head was reviewed. An exempt or script-only PR needs the gate run instead. */
+export function reviewGaps(pulls, records, gatePassed, contains, all = pulls, handEdited = null) {
+  const exempt = (p) => gatePassed.get(p.number) && (isExemptBody(p.body) || /^\s*Review:\s*SCRIPT\s*@/im.test(p.body ?? ''));
+  const passedSha = (n) => {
+    const last = latestFor(records, n);
+    return last && String(last.verdict).startsWith('PASS') ? last.sha : null;
+  };
+  // A group or merge-only head: each member (or the PR itself) passed, and nothing since was changed by hand.
+  const covered = (p, seen = new Set()) => {
+    if (exempt(p)) return true;
+    const direct = reviewOf(p, records, all, contains);
+    if (direct.ok) return true;
+    // A record that refuses this head is final, whatever an older PASS covered.
+    if (direct.refused || !handEdited || seen.has(p.number)) return false;
+    seen.add(p.number);
+    const members = groupMembers(p.body);
+    const own = passedSha(p.number);
+    if (latestFor(records, p.number) && !own) return false;
+    let heads;
+    if (members.length) {
+      const found = members.map((n) => all.find((q) => q.number === n));
+      if (!found.every((q) => q && covered(q, seen))) return false;
+      heads = found.map((q) => q.head.sha);
+    } else {
+      if (!own) return false;
+      heads = [own];
+    }
+    return handEdited(p, [...heads, ...(own ? [own] : [])]).length === 0;
+  };
+  const none = [];
+  for (const p of pulls) if (!covered(p)) none.push(`#${p.number}: ${reviewOf(p, records, all, contains).why}`);
+  return none;
+}
+
+async function changes(candidate, prodSha, reviewFiles) {
+  const read = readCommits(prodSha, candidate);
+  const page = (n) => api(`pulls?state=closed&sort=updated&direction=desc&per_page=100&page=${n}`);
+  const closed = await closedPullsSince(page, releaseSinceIso(prodSha, candidate));
+  const inRange = pullsInRelease(closed, releaseShas(prodSha, candidate));
+  const found = findPicks(read, inRange);
+  if (found.length) git(['fetch', '-q', 'origin', 'main']);
+  const resolved = await resolvePicks(read, found, {
+    pulls: inRange,
+    closed,
+    pullsOfCommit: (sha) => api(`commits/${sha}/pulls`),
+    pullOf: (n) => api(`pulls/${n}`),
+  });
+  const { pulls, picks } = resolved;
+  assertUnitsListed(resolved.units, pulls);
+  // A commit and its exact revert are both out of the release, whoever wrote them.
+  const cancelled = cancelledByRevert(resolved.units);
+  const units = resolved.units.filter((u) => !cancelled.has(u.sha));
+  const takenOut = new Set(resolved.units.filter((u) => cancelled.has(u.sha) && u.pr !== null).map((u) => u.pr));
+  for (const u of units) takenOut.delete(u.pr);
+
+  const parts = attributeFiles(units.filter((c) => c.pr !== null), pulls);
+  // A group PR's content is its members, so it is judged through them and never called reverted itself.
+  const reverted = pulls.filter((p) => !groupMembers(p.body).length && (takenOut.has(p.number) || isReverted(p.number, parts.filter((e) => e.pr === p.number).flatMap((e) => e.commits), prodSha, candidate)));
+  const gone = new Set(reverted.map((p) => p.number));
+  const live = pulls.filter((p) => !gone.has(p.number));
+  const revertedCheck = check('Reverted: in the history, not in the release', reverted.length ? 'LISTED' : 'PASS', reverted.map((p) => `#${p.number} ${p.title}: a commit in the range takes it out and none of its added lines is left`));
+  const overlapCheck = check('Overlapping files', 'LISTED', overlapLines(overlaps(parts.filter((e) => !gone.has(e.pr)))));
+
+  const sized = sizeOfRelease({ prodSha, candidate, pulls, gone, units });
+  const sizeCheck = check('Release size and reader split (D180)', sized.ok ? 'PASS' : 'FAIL', sized.lines);
+
+  const trunk = git(['log', '--first-parent', '--format=%H', `${prodSha}..${candidate}`]).split('\n').filter(Boolean).reverse();
+  const prLines = [];
+  const gatePassed = new Map();
+  for (const p of pulls) {
+    const runs = await runsOf('review-gate.yml', `&head_sha=${p.head.sha}`);
+    gatePassed.set(p.number, runs.some((r) => r.conclusion === 'success'));
+    prLines.push(`#${p.number} ${p.head.sha.slice(0, 12)}${gone.has(p.number) ? ' REVERTED' : ''} review gate ${gatePassed.get(p.number) ? 'passed' : 'DID NOT PASS'}; review line: ${reviewLine(p.body) ?? 'none'}; ${p.title}`);
+  }
+
+  const differs = [];
+  const picksCheck = await guarded('Cherry-picked changes are the reviewed ones', () => {
+    const name = 'Cherry-picked changes are the reviewed ones';
+    const picked = picks.filter((p) => !cancelled.has(p.sha));
+    if (!picked.length) return check(name, 'PASS', ['no commit of this release is a cherry-pick']);
+    const records = reviewFiles.length ? readReviews(reviewFiles) : [];
+    const lines = [];
+    let status = 'PASS';
+    for (const p of picked) {
+      const id = `${p.pr === null ? 'no pull request' : `#${p.pr}`} (${p.sha.slice(0, 12)} from ${p.from.slice(0, 12)})`;
+      if (p.pull) fetchHead(p.pull);
+      const judged = judgePick(p, p.pull);
+      if (judged.ok && p.pr !== null) continue;
+      differs.push(p);
+      const why = judged.ok ? 'no merged pull request has this source commit' : `${judged.why}${judged.files.length ? `: ${capped(judged.files, 10).join(', ')}` : ''}`;
+      const record = p.pr !== null && !exportProblem(records) ? pickReviewRecord(records, { pr: p.pr, shas: [candidate, p.sha] }) : null;
+      lines.push(`${id}: ${why}${record ? ` (read by ${record.id}, ${record.verdict})` : ''}`);
+      if (record) continue;
+      if (!reviewFiles.length) status = status === 'FAIL' ? status : 'INPUT MISSING';
+      else status = 'FAIL';
+    }
+    if (status === 'INPUT MISSING') lines.unshift('input missing: --reviews <file> (whether a review on this candidate read these cannot be told)');
+    return check(name, status, [`${picked.length} cherry-picked commit(s); ${picked.length - differs.length} are exactly the reviewed change`, ...lines]);
+  });
+
+  const reviewCheck = await guarded('Changes without a review record', () => {
+    const name = 'Changes without a review record';
+    const noPr = units.filter((u) => u.pr === null).map((c) => `commit ${c.sha.slice(0, 12)} has no PR: ${c.subject}`);
+    const missing = 'input missing: --reviews <file> (the tracker review records, exported by the release thread)';
+    if (!reviewFiles.length) return noPr.length ? check(name, 'FAIL', [missing, ...noPr]) : inputMissing(name, [missing]);
+    const records = readReviews(reviewFiles);
+    const problem = exportProblem(records);
+    const read = `${records.length} review records read; newest ${records.length ? ist(new Date(newestRecord(records))) : 'none'}`;
+    if (problem) return noPr.length ? check(name, 'FAIL', [problem, read, ...noPr]) : inputMissing(name, [`input missing: ${problem}`, read]);
+    const handEdited = handEditedFrom({
+      before: beforeLanding(trunk),
+      // A member's head must be in the clone too, or its commits would read as hand-made.
+      fetched: (p) => {
+        for (const n of groupMembers(p.body)) {
+          const member = pulls.find((q) => q.number === n);
+          if (member) fetchHead(member);
+        }
+        return fetchHead(p);
+      },
+      present,
+    });
+    const none = reviewGaps(live, records, gatePassed, (head, sha) => isAncestor(head, sha), pulls, handEdited);
+    none.push(...noPr);
+    return check('Changes without a review record', none.length ? 'FAIL' : 'PASS', [read, ...none]);
+  });
+
+  const secretCheck = await guarded('Secret scan', async () => {
+    const read = [];
+    for (const p of live) read.push({ number: p.number, head: p.head, base: p.base, runs: await runsOf('secret-scan.yml', `&head_sha=${p.head.sha}`) });
+    const judged = judgeSecretScan(read, ownScan(beforeLanding(trunk)));
+    // What a pick added beyond its reviewed change was scanned by no PR run.
+    const picked = picks.filter((p) => !cancelled.has(p.sha));
+    const byHand = units.filter((u) => u.pr === null && !picked.some((p) => p.sha === u.sha));
+    const dirty = [...picked, ...byHand].filter((p) => !scanRange(`${p.sha}^...${p.sha}`));
+    const ok = judged.ok && !dirty.length;
+    return check('Secret scan', ok ? 'PASS' : 'FAIL', [...judged.lines, ...dirty.map((p) => `the scan of commit ${p.sha.slice(0, 12)} did not pass`)]);
+  });
+
+  const migrations = git(['diff', '--name-only', '--diff-filter=A', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
+  const migrationCheck = check('Migrations, in file order', 'LISTED', migrations.length ? migrations : ['none']);
+  return { checks: [sizeCheck, secretCheck, picksCheck, reviewCheck, revertedCheck, overlapCheck, migrationCheck], prLines };
+}
+
+// What main already held before the PR landed.
+const beforeLanding = (trunk) => (p) => `${trunk.find((t) => isAncestor(p.head.sha, t)) ?? p.merge_commit_sha}^1`;
+
+const fetchHead = (p) => {
+  if (!present(p.head.sha)) git(['fetch', '-q', 'origin', `pull/${p.number}/head`]);
+  return p.head.sha;
+};
+
+/** Scans the added lines of a PR that CI never scanned; throws when they cannot be read or hold a credential. */
+const ownScan = (before) => (p) => {
+  const head = fetchHead(p);
+  const base = before(p);
+  if (!git(['rev-list', head, '--not', base]).trim()) throw new Error('no commit of its own was found to scan');
+  execFileSync('node', [SECRET_SCRIPT, '--range', `${base}...${head}`], { stdio: 'ignore' }); // install-order-ok: node builtins only
+};
+
+const SECRET_SCRIPT = fileURLToPath(new URL('../check-staged-secrets.js', import.meta.url));
+
+function scanRange(range) {
+  try {
+    execFileSync('node', [SECRET_SCRIPT, '--range', range], { stdio: 'ignore' }); // install-order-ok: node builtins only
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const present = (sha) => {
+  try {
+    execFileSync('git', ['cat-file', '-e', `${sha}^{commit}`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const REVIEW_GO = 'Release review GO after the last proof and audit';
+
+function reviewGo(candidate, args) {
+  if (!args.reviews.length) return inputMissing(REVIEW_GO, ['input missing: --reviews <file> (the exported review records)']);
+  const got = judgeReleaseGo({ records: readReviews(args.reviews), candidate });
+  return check(REVIEW_GO, got.ok ? 'PASS' : 'FAIL', [got.why]);
+}
+
+async function currentIpos(now) {
+  const slugs = [];
+  for (let page = 1; page <= 50; page += 1) {
+    const res = await fetch(`${STAGING}/api/ipos?limit=100&page=${page}`, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`${STAGING}/api/ipos page ${page}: HTTP ${res.status}`);
+    const body = await res.json();
+    slugs.push(...body.data.filter((i) => inRereadScope(i, now)).map((i) => i.slug));
+    if (!body.pagination.hasMore) return slugs;
+  }
+  throw new Error('the IPO list did not end after 50 pages');
+}
+
+async function rereads(candidate, prodSha, mode) {
+  const name = 'Current IPO documents read by the new reader (D177)';
+  const floors = 'scraper/src/services/extractor-version-floors.ts';
+  const required = versionSteps(git(['show', `${prodSha}:${floors}`]), git(['show', `${candidate}:${floors}`]));
+  if (!Object.keys(required).length) return check(name, 'PASS', judgeReread({ required, scope: [], readings: new Map() }).lines);
+  const scope = await currentIpos(Date.now());
+  const logs = [];
+  if (!mode.shadow) {
+    // The reading is SELECT only and runs main's copy, which prints the reader version per document.
+    for (let i = 0; i < scope.length; i += 8) {
+      const run = await dispatch('provenance-readings.yml', 'main', { slot: 'staging', slugs: scope.slice(i, i + 8).join(','), tables: 'core' });
+      logs.push(...(await jobLogs(run.id)).map((j) => j.log));
+    }
+  } else {
+    const done = (await runsOf('provenance-readings.yml')).filter((r) => r.status === 'completed' && r.conclusion !== 'cancelled' && r.created_at >= mode.since);
+    for (const run of done.slice(0, 12).reverse()) {
+      logs.push(...(await jobLogs(run.id)).filter((j) => /SLOT: staging\b/.test(j.log)).map((j) => j.log));
+    }
+  }
+  const got = judgeReread({ required, scope, readings: parseReadings(logs) });
+  return check(name, got.status, got.lines);
+}
+
+async function preflight(candidate, ref, shadow) {
+  const name = 'Pre-flight (production settings and migration replay)';
+  const list = () => runsOf('release-preflight.yml', `&head_sha=${candidate}`);
+  let found = findPassingPreflight(await list(), candidate, 24, Date.now());
+  if (!found.ok && !shadow) {
+    await dispatch('release-preflight.yml', ref, { slot: 'prod' });
+    found = findPassingPreflight(await list(), candidate, 24, Date.now());
+  }
+  return found.ok ? check(name, 'PASS', [`${found.url} (${found.ageH.toFixed(1)} h old)`]) : check(name, 'FAIL', [found.reason]);
+}
+
+// The run of one slot to judge, with its log. A live brief starts it; a shadow takes the newest finished one the
+// release already made. Either way the log must name the slot, so another slot's run is never read in its place.
+async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, prodSha }) {
+  // The comparison guard prints its code folder, not what production serves, so only the audit run is tied to it.
+  const tied = workflow === 'audit-readings.yml' ? prodSha : undefined;
+  const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true', prodSha: tied });
+  const jobOf = async (run) => {
+    const job = (await jobLogs(run.id)).find((j) => names(j.log));
+    return job ? { run, log: job.log, conclusion: job.conclusion } : null;
+  };
+  if (!shadow) return jobOf(await dispatch(workflow, ref, inputs));
+  const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && !['cancelled', 'skipped'].includes(r.conclusion) && r.created_at >= since);
+  for (const run of done.slice(0, 8)) {
+    const got = await jobOf(run);
+    if (got) return got;
+  }
+  return null;
+}
+
+const noRun = (slot, since) => `no finished ${slot} run of this candidate since ${ist(new Date(since))}`;
+
+async function comparison(ref, mode) {
+  const name = 'Chittorgarh list comparison (staging against production)';
+  const lines = [];
+  let status = 'PASS';
+  // Production first: the staging run is judged against the stored production run.
+  for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
+    if (inputs.slot === 'prod' && mode.prodIsCandidate) {
+      status = 'NOT RUN';
+      lines.push('production already serves the candidate: a production run now would compare the candidate with itself');
+      continue;
+    }
+    const got = await slotRun('reference-diff-guard.yml', ref, inputs.slot, inputs, mode);
+    if (!got) {
+      if (!mode.shadow) return check(name, 'FAIL', [...lines, `the ${inputs.slot} run is not of this slot and candidate`]);
+      status = status === 'FAIL' ? status : 'NOT RUN';
+      lines.push(noRun(inputs.slot, mode.since));
+      continue;
+    }
+    const log = guardLines(got.log);
+    lines.push(`${inputs.slot}: ${got.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
+    if (inputs.slot === 'staging' && got.conclusion !== 'success') {
+      const judged = judge('comparison', comparisonRed(log), got.conclusion === 'failure' ? mode.knownRed : []);
+      lines.push(...judged.lines);
+      if (got.conclusion !== 'failure') status = 'FAIL';
+      else if (!judged.ok && status !== 'FAIL') {
+        status = knownRedStatus(false, mode);
+        if (status === 'INPUT MISSING') lines.push(KNOWN_RED_MISSING);
+      }
+    }
+    if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) status = 'FAIL';
+  }
+  return check(name, status, lines);
+}
+
+async function auditRuns(ref, mode) {
+  const name = 'Coverage and substance audits';
+  const read = {};
+  const links = [];
+  let stagingLog = '';
+  for (const slot of ['prod', 'staging']) {
+    const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
+    if (!got && slot === 'prod') mode.warnings.push(`no production audit run matched this cut since ${ist(new Date(mode.since))}: staging cannot be judged against production`);
+    if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run is not of this slot and candidate`]);
+    read[slot] = auditReadings(got.log);
+    if (slot === 'staging') stagingLog = got.log;
+    links.push(`${slot}: ${got.run.html_url}`);
+    for (const audit of ['coverage', 'substance']) {
+      const one = read[slot][audit];
+      const broken = one ? auditBroken(one.code, one.failures) : 'did not finish';
+      if (broken) return check(name, 'FAIL', [...links, `${slot} ${audit} audit: ${broken}`]);
+    }
+  }
+  const merged = (r) => new Map(['coverage', 'substance'].flatMap((a) => [...r[a].failures].map(([n, v]) => [`${a}: ${n}`, v])));
+  const staging = merged(read.staging);
+  const prod = merged(read.prod);
+  const { worse, shared } = compareFailures(staging, prod, failureSize);
+  const judged = judgeAuditFailures(staging, prod, stagingLog, mode.knownRed);
+  const status = knownRedStatus(judged.ok, { knownRedGiven: mode.knownRedGiven, worse: worse.length });
+  return check(name, status, [
+    ...(status === 'INPUT MISSING' ? [KNOWN_RED_MISSING] : []),
+    ...links,
+    ...judged.lines,
+    ...worse.map((n) => `new or larger on staging: ${n} (staging ${staging.get(n)}, production ${prod.get(n) ?? 0})`),
+    ...shared.map((n) => `failing on production too: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
+  ]);
+}
+
+async function auditProd(known, knownRedGiven) {
+  const name = 'Public-site audit (audit:prod)';
+  const failures = {};
+  for (const [slot, base] of [['prod', PROD], ['staging', STAGING]]) {
+    const { code, out } = await runNode('scripts/audit-prod.mjs', [], { BASE_URL: base });
+    failures[slot] = auditProdFailures(out);
+    const finished = /^=== \d+\/\d+ passed, \d+ failed ===$/m.test(out);
+    const broken = finished ? auditBroken(code, failures[slot]) : `did not finish (exit ${code})`;
+    if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${out.trim().slice(-200)}`]);
+  }
+  const judged = judgeSiteFailures(failures.staging, failures.prod, known, failureSize);
+  const worse = [...failures.staging].filter(([n, v]) => !failures.prod.has(n) || failureSize(v) > failureSize(failures.prod.get(n))).length;
+  const status = knownRedStatus(judged.ok, { knownRedGiven, worse });
+  return check(name, status, status === 'INPUT MISSING' ? [KNOWN_RED_MISSING, ...judged.lines] : judged.lines);
+}
+
+const readJson = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : null);
+
+export function codeTests(args, { prodSha, candidate, knownRed }) {
+  const name = 'Code tests on production and the candidate (D178)';
+  const absent = [['tests-prod', 'the test result list of what production serves'], ['tests-candidate', 'the test result list of the candidate']].filter(([flag]) => !args[flag]);
+  if (absent.length) return inputMissing(name, absent.map(([flag, what]) => `input missing: --${flag} <file> (${what})`));
+  const last = args['last-old-tests'];
+  const lists = { prod: readJson(args['tests-prod']), cand: readJson(args['tests-candidate']), prodSha, candidate, known: knownRed };
+  const judged = judgeTests({ ...lists, lastOld: last === undefined || last === 'none' ? last : readJson(last) });
+  writeFileSync(`${args.out}/old-tests.json`, `${JSON.stringify({ candidate, items: judged.old }, null, 1)}\n`);
+  if (!judged.ok && last === undefined && judgeTests({ ...lists, lastOld: 'none' }).ok) {
+    return inputMissing(name, ['input missing: --last-old-tests <file, or none for the first list>', ...judged.lines]);
+  }
+  return check(name, judged.ok ? 'PASS' : 'FAIL', judged.lines);
+}
+
+async function rollback(candidate, prodSha) {
+  const refs = await api('git/matching-refs/heads/release/prod-');
+  const added = git(['diff', '--name-only', '--diff-filter=AM', prodSha, candidate, '--', 'web/drizzle']).split('\n').filter((f) => f.endsWith('.sql'));
+  const judged = judgeRollback({
+    ancestor: isAncestor(prodSha, candidate),
+    branches: refs.filter((r) => r.object.sha === prodSha).map((r) => r.ref.replace('refs/heads/', '')),
+    migrations: added.map((file) => ({ file, sql: git(['show', `${candidate}:${file}`]) })),
+  });
+  return check('Rollback', judged.ok ? 'PASS' : 'FAIL', judged.lines);
+}
+
+async function values(outDir) {
+  const name = 'Value check of every value the release changes (D143)';
+  const dir = `${outDir}/values`;
+  const { code, out } = await runNode('scripts/audit-release-values.mjs', ['--prod', PROD, '--staging', STAGING, '--out', dir, '--gate']);
+  const tail = out.trim().split('\n').slice(-25);
+  const report = existsSync(`${dir}/release-values.md`) ? ['full list: release-values.md in the run artifact'] : [];
+  if (code === 0) return check(name, 'PASS', [...tail.slice(-8), ...report]);
+  return check(name, 'FAIL', [code === 1 ? 'a changed value is wrong or a proven value goes blank' : `the run is not trusted (exit ${code})`, ...tail, ...report]);
+}
+
+async function noGmp() {
+  const { code, out } = await runNode('scripts/ci/check-no-public-gmp.mjs');
+  return check('No GMP on public surfaces', code === 0 ? 'PASS' : 'FAIL', code === 0 ? [] : out.trim().split('\n').slice(-10));
+}
+
+// One collector that throws is a failed check with its cause, never a missing line.
+async function guarded(name, fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    return check(name, 'FAIL', [`could not run: ${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ''}`]);
+  }
+}
+
+async function main() {
+  const { values: args } = parseArgs({
+    options: {
+      candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
+      shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
+      reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
+      'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
+      'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
+    },
+  });
+  if (!args.candidate || !process.env.GH_TOKEN) {
+    console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso] --reviews file...');
+    process.exit(2);
+  }
+  const { shadow } = args;
+  const started = new Date();
+  mkdirSync(args.out, { recursive: true });
+  const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
+  const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
+  const stagingSha = await servedSha(STAGING);
+  const mode = { shadow, candidate, prodSha, prodIsCandidate: candidate.startsWith(await servedSha(PROD)), since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
+  mode.knownRed = readKnownRed(args['known-red']);
+  mode.knownRedGiven = Boolean(args['known-red']);
+  mode.warnings = [];
+  if (args.reviews.length) {
+    const stale = staleExportWarning(newestRecord(readReviews(args.reviews)), git(['show', '-s', '--format=%cI', candidate]));
+    if (stale) mode.warnings.push(stale);
+  }
+  if (!shadow) {
+    const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
+    if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
+  }
+
+  const change = await changes(candidate, prodSha, args.reviews);
+  const checks = [];
+  checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
+  checks.push(await guarded('Pre-flight (production settings and migration replay)', () => preflight(candidate, args.ref, shadow)));
+  checks.push(await guarded('Chittorgarh list comparison (staging against production)', () => comparison(args.ref, mode)));
+  checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
+  checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed, mode.knownRedGiven)));
+  checks.push(await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)));
+  checks.push(await guarded('Rollback', () => rollback(candidate, prodSha)));
+  checks.push(await guarded(REVIEW_GO, () => reviewGo(candidate, args)));
+  checks.push(await guarded('Current IPO documents read by the new reader (D177)', () => rereads(candidate, prodSha, mode)));
+  checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
+  checks.push(await noGmp());
+  checks.push(...change.checks);
+  // Staging may move while the checks run: what they read must still be what they were asked about.
+  {
+    const after = await guarded('Staging did not change during the checks', async () => {
+      const now = await servedSha(STAGING);
+      return check('Staging did not change during the checks', now === stagingSha ? 'PASS' : 'FAIL', now === stagingSha ? [] : [`was ${stagingSha}, now ${now}`]);
+    });
+    checks.push(after);
+  }
+
+  const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
+  writeFileSync(`${args.out}/brief.md`, brief);
+  console.log('-----BEGIN RELEASE BRIEF-----');
+  console.log(brief);
+  console.log('-----END RELEASE BRIEF-----');
+  process.exit(verdict(checks).ready ? 0 : 1);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((err) => {
+    console.error(`release brief not built: ${err.message}`);
+    process.exit(2);
+  });
+}

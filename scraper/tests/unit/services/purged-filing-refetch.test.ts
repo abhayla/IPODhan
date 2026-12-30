@@ -97,10 +97,11 @@ describe('selectRereadCandidates names the purged final filings of current IPOs'
     expect(got.purgedCurrent).toEqual([]);
   });
 
-  it('takes final filings of open and recently listed IPOs, not drafts and not old ones', () => {
+  it('takes final filings of open and just-closed IPOs, not drafts and not ones closed over 7 days (D177)', () => {
     const ipos = [
       ipo('open', { status: 'OPEN', closeDate: '2026-12-26' }),
-      ipo('recent', { listingDate: '2026-12-10' }),
+      ipo('recent', { closeDate: '2026-12-18', listingDate: '2026-12-23' }),
+      ipo('listed-closed-long-ago', { closeDate: '2026-12-02', listingDate: '2026-12-10' }),
       ipo('old', { listingDate: '2026-10-01' }),
     ];
     const docs = new Map(ipos.map((i) => [i.id, [stale(i.id, 'RHP'), stale(i.id, 'DRHP')]]));

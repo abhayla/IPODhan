@@ -35,7 +35,7 @@ const EXTRACTION = {
     ]),
     syndicate_members: f([
       { name: 'JM Financial Ltd', role: 'SYNDICATE' },
-      { name: 'Anand Rathi Shares', role: 'SUB_SYNDICATE' },
+      { name: 'Anand Rathi Shares and Stock Brokers Limited', role: 'SUB_SYNDICATE' },
     ]),
     peer_companies: f([
       { name: 'Alpha Industries Ltd', pe: 21.5, eps_basic: 4.2 },
@@ -149,7 +149,7 @@ describe('s7a — flag OFF is byte-identical to the pre-slice write', () => {
     ]);
     expect(rows.intermediaries.map((r) => `${r.role}:${r.name}`)).toEqual([
       'SYNDICATE:JM Financial Ltd',
-      'SUB_SYNDICATE:Anand Rathi Shares',
+      'SUB_SYNDICATE:Anand Rathi Shares and Stock Brokers Limited',
     ]);
     expect(rows.peers.map((r) => [r.companyName, r.peRatio])).toEqual([
       ['Alpha Industries Ltd', '21.5'],
@@ -179,7 +179,7 @@ describe('s7a — flag ON routes each table through the consolidator', () => {
     // ipo_intermediaries -> role + rowKeyForName(name)
     expect(byTable.get('ipo_intermediaries')?.map((r) => r.rowKey)).toEqual([
       `SYNDICATE:${rowKeyForName('JM Financial Ltd')}`,
-      `SUB_SYNDICATE:${rowKeyForName('Anand Rathi Shares')}`,
+      `SUB_SYNDICATE:${rowKeyForName('Anand Rathi Shares and Stock Brokers Limited')}`,
     ]);
     // peer_companies -> rowKeyForName(companyName)
     expect(byTable.get('peer_companies')?.map((r) => r.rowKey)).toEqual([

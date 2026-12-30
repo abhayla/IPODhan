@@ -6,6 +6,12 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository, resolveIpoRow, IdentityHeldForReviewError } from '@ipodhan/shared';
 import { normalizeCompanyNameForMatching } from '@ipodhan/shared/utils/company-name-normalizer';
 import { generateIPOSlug } from '@ipodhan/shared/utils/slug';
+import { DEFAULT_IDENTITY_RULES } from '@ipodhan/shared/write-path';
+import { syncHolds } from '../../src/services/identity-holds-job.js';
+import { upsertIPO } from '../../src/services/data-persister.js';
+import { DataConsolidationOrchestrator } from '../../src/services/data-consolidation-orchestrator.js';
+import { FEATURE_FLAGS } from '../../src/config/feature-flags.js';
+import { DataConflictsRepository, FieldSourcesRepository } from '@ipodhan/shared/repositories';
 import { normalizeIdentityCompanyName } from '../../../packages/shared/src/utils/identity-decoration';
 
 /**
@@ -75,17 +81,26 @@ async function ingest(rec: {
   priceRangeMin: number | null;
   segment: 'MAINBOARD' | 'SME';
   symbol?: string | null;
+  isin?: string | null;
 }, override?: { by: string; reason: string }): Promise<'bound' | 'created' | 'held'> {
-  const bound = await resolveIpoRow(repo!, {
-    companyName: rec.companyName,
-    normalizedName: normalizeCompanyNameForMatching(rec.companyName),
-    slug: generateIPOSlug(rec.companyName),
-    symbol: rec.symbol ?? null,
-    openDate: rec.openDate,
-    priceRangeMin: rec.priceRangeMin,
-    segment: rec.segment,
-  });
-  if (bound) return 'bound';
+  // With the join switch on the resolver itself may hold (requirement 1.18), also on a price band alone beside a
+  // listed page (S2: held, as with the switch off); a human override then creates.
+  try {
+    const bound = await resolveIpoRow(repo!, {
+      companyName: rec.companyName,
+      normalizedName: normalizeCompanyNameForMatching(rec.companyName),
+      slug: generateIPOSlug(rec.companyName),
+      symbol: rec.symbol ?? null,
+      isin: rec.isin ?? null,
+      openDate: rec.openDate,
+      priceRangeMin: rec.priceRangeMin,
+      segment: rec.segment,
+    });
+    if (bound) return 'bound';
+  } catch (e) {
+    if (!(e instanceof IdentityHeldForReviewError)) throw e;
+    if (!override) return 'held';
+  }
   try {
     await repo!.create({
       companyName: rec.companyName,
@@ -96,6 +111,7 @@ async function ingest(rec: {
       openDate: rec.openDate,
       priceRangeMin: rec.priceRangeMin,
       symbol: rec.symbol ?? null,
+      isin: rec.isin ?? null,
     } as never, override ? { identityHoldOverride: override } : undefined);
     return 'created';
   } catch (e) {
@@ -133,7 +149,11 @@ afterAll(async () => {
   await pool?.end();
 });
 
-describe.skipIf(!DATABASE_URL)('OD-68 matching on the real resolver + create path (ipodhan_test)', () => {
+describe.skipIf(!DATABASE_URL).each(['false', 'true'])('OD-68 matching on the real resolver + create path (ipodhan_test), join switch %s', (join) => {
+  let before: string | undefined;
+  beforeAll(() => { before = process.env.ENABLE_EARLY_PAGE_JOIN; process.env.ENABLE_EARLY_PAGE_JOIN = join; });
+  afterAll(() => { if (before === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = before; });
+
   it('S1/S7 Rays of Belief: the aggregator shape "Rays of Belief Ltd. O" (price 0, no symbol) lands in the ONE existing row', async () => {
     const outcome = await ingest({ companyName: 'Rays of Belief Ltd. O', openDate: '2026-09-01', priceRangeMin: null, segment: 'MAINBOARD' });
     const rows = await rowsFolding('rays of belief');
@@ -177,6 +197,14 @@ describe.skipIf(!DATABASE_URL)('OD-68 matching on the real resolver + create pat
     expect(await ingest({ companyName: 'Rays of Belief Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' })).toBe('held');
     const again = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW'`);
     expect(again.rows[0]).toEqual({ n: 1 });
+  });
+
+  it('the hold ends by itself once both ISINs are known and differ: the other company gets its own page', async () => {
+    const other = { companyName: 'Rays of Belief (North) Ltd.', openDate: '2026-09-01', priceRangeMin: 300, segment: 'MAINBOARD' as const };
+    await db!.execute(sql`UPDATE ipos SET isin = 'INE000A01011' WHERE id = ${ID.rays}::uuid`);
+    expect(await ingest(other)).toBe('held');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('created');
+    expect(await ingest({ ...other, isin: 'INE000B01019' })).toBe('bound');
   });
 
   it('MAJOR-2 override: a human override creates the held record and records who and why', async () => {
@@ -264,3 +292,250 @@ describe.skipIf(!DATABASE_URL)('OD-69 merge refusal on the real mergeDuplicateIn
 });
 
 it.skipIf(!!DATABASE_URL)(SKIP_REASON, () => {});
+
+/**
+ * OD-255 / OD-256 (requirement 1.18): a later exchange record joins the early page made from the
+ * Chittorgarh list, is held when unsure, and never makes a second page. Names are the real early
+ * pages the recorder judged on production on 28 Dec 2026.
+ */
+describe.skipIf(!DATABASE_URL)('OD-255 early page join on the real resolver (ipodhan_test)', () => {
+  const PREFIX = '00000000-0000-4000-9255-';
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10);
+  const moved = new Date(Date.now() + 11 * 86_400_000).toISOString().slice(0, 10);
+  const closes = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
+  const seed = (n: number, name: string, segment: 'MAINBOARD' | 'SME', over: { symbol?: string; min?: number; max?: number; close?: string | null } = {}) =>
+    db!.execute(sql`INSERT INTO ipos (id, company_name, slug, offering_type, segment, status, open_date, close_date, price_range_min, price_range_max, symbol)
+      VALUES (${PREFIX + String(n).padStart(12, '0')}::uuid, ${name}, ${'early-' + generateIPOSlug(name)}, 'IPO', ${segment}, 'UPCOMING', ${soon}, ${over.close === undefined ? closes : over.close}, ${over.min ?? 100}, ${over.max ?? 105}, ${over.symbol ?? null})`);
+
+  const arrive = (companyName: string, over: { source?: 'NSE' | 'BSE'; segment?: 'MAINBOARD' | 'SME'; min?: number; max?: number | null; openDate?: string; closeDate?: string | null } = {}) =>
+    resolveIpoRow(repo!, {
+      companyName,
+      normalizedName: normalizeCompanyNameForMatching(companyName),
+      slug: generateIPOSlug(companyName),
+      openDate: over.openDate ?? soon,
+      closeDate: over.closeDate === undefined ? closes : over.closeDate,
+      priceRangeMin: over.min ?? 100,
+      priceRangeMax: over.max === undefined ? 105 : over.max,
+      segment: over.segment ?? 'SME',
+      sourceKeys: [{ source: over.source ?? 'NSE', keyType: (over.source ?? 'NSE') === 'NSE' ? 'NSE_ISSUE' : 'BSE_IPO_NO', keyValue: `T255${companyName.length}` }],
+    });
+  const outcome = async (p: Promise<unknown>) => {
+    try {
+      const row = (await p) as { companyName: string } | null;
+      return row ? `joined ${row.companyName}` : 'not joined';
+    } catch (e) {
+      if (e instanceof IdentityHeldForReviewError) return 'held';
+      throw e;
+    }
+  };
+  const clear = async () => {
+    await db!.execute(sql`DELETE FROM identity_holds WHERE claim_key LIKE '%t255%' OR reason LIKE '% may be the early page %'`);
+    await db!.execute(sql`DELETE FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW'`);
+    await db!.execute(sql`DELETE FROM ipos WHERE id::text LIKE ${PREFIX + '%'}`);
+  };
+  let flag: string | undefined;
+  beforeAll(() => { flag = process.env.ENABLE_EARLY_PAGE_JOIN; });
+  beforeEach(async () => { await clear(); process.env.ENABLE_EARLY_PAGE_JOIN = 'true'; });
+  afterAll(async () => {
+    if (flag === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = flag;
+    if (db) await clear();
+  });
+
+  // Requirement 1.18 (D255). Same name joins although the date moved; one slip needs dates and band equal.
+  const cases: Array<[string, 'MAINBOARD' | 'SME', string, string | undefined]> = [
+    ['Shriram Food Industry', 'SME', 'Shriram Foods Industry Limited', moved],
+    ['Transline Technologies', 'MAINBOARD', 'Transline Technology Limited', moved],
+    ['Shriran Food Industry', 'SME', 'Shriram Food Industry Limited', undefined],
+  ];
+  it.each(cases)('joins %s when the %s record arrives as %s', async (page, segment, exchangeName, openDate) => {
+    await seed(1, page, segment);
+    expect(await outcome(arrive(exchangeName, { segment, openDate }))).toBe(`joined ${page}`);
+  });
+
+  // Requirement 1.18 reads the record before the write paths remove a refused one-day window (release review REL22b-2).
+  // Each path is its own case: one test running both would never reach the second when the first fails.
+  // With consolidation off the orchestrator returns before it looks for the page, which would pass the count below.
+  const CONSOLIDATION_ON = { ENABLE_DATA_CONSOLIDATION: true, CONSOLIDATION_PERCENTAGE: 100, ENABLE_SOURCE_TRACKING: true };
+  const ONE_DAY_PATHS = {
+    persister: (record: never) => upsertIPO(repo!, record, 'NSE'),
+    orchestrator: async (record: never) => {
+      const flags = FEATURE_FLAGS as unknown as Record<string, unknown>;
+      const before = Object.fromEntries(Object.keys(CONSOLIDATION_ON).map((k) => [k, flags[k]]));
+      Object.assign(flags, CONSOLIDATION_ON);
+      try {
+        const writer = new DataConsolidationOrchestrator(repo!, new FieldSourcesRepository(db as never, null as never), new DataConflictsRepository(db as never, null as never), null);
+        const result = await writer.consolidatedUpsertIPO(record, 'NSE');
+        // It reports a held record as a result, not as a throw; no other skip is a right answer here.
+        if (result.skipped) expect(result.skipReason).toMatch(/^HELD_FOR_REVIEW/);
+      } finally {
+        Object.assign(flags, before);
+      }
+    },
+  };
+  it.each([
+    ['persister', 'short', 'Shriram Food'],
+    ['persister', 'one-slip', 'Shriran Food Industry'],
+    ['orchestrator', 'short', 'Shriram Food'],
+    ['orchestrator', 'one-slip', 'Shriran Food Industry'],
+  ] as const)('a one-day window on the %s path makes no second page beside the %s-name early page', async (path, _kind, page) => {
+    await seed(1, page, 'SME');
+    const record = {
+      companyName: 'Shriram Food Industry Limited', segment: 'SME', offeringType: 'IPO', status: 'CLOSED',
+      openDate: soon, closeDate: soon, priceRangeMin: 100, priceRangeMax: 105,
+      sourceKeys: [{ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: 'T255ONEDAY' }],
+    } as never;
+    try {
+      await ONE_DAY_PATHS[path](record).catch((e: unknown) => {
+        // A held record is the other right answer; any other failure would pass the count below for nothing.
+        if (!(e instanceof IdentityHeldForReviewError)) throw e;
+      });
+      const pages = (await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE company_name ILIKE 'Shri%'`)) as unknown as { rows: { n: number }[] };
+      expect(pages.rows[0].n).toBe(1);
+    } finally {
+      await db!.execute(sql`DELETE FROM ipos WHERE company_name ILIKE 'Shri%'`);
+    }
+  });
+
+  it('is off without the switch', async () => {
+    delete process.env.ENABLE_EARLY_PAGE_JOIN;
+    await seed(1, 'Shriram Food Industry', 'SME');
+    expect(await outcome(arrive('Shriram Foods Industry Limited', { openDate: moved }))).toBe('not joined');
+  });
+
+  it("does not take another company's record that only shares a common word", async () => {
+    await seed(1, 'Transline Technologies', 'MAINBOARD');
+    await seed(2, 'Conceptia Technologies', 'SME');
+    expect(await outcome(arrive('Aegeus Technologies Limited', { segment: 'MAINBOARD', min: 200, max: 210 }))).toBe('not joined');
+    expect(await outcome(arrive('Oneindig Technologies Limited', { min: 70, max: 74 }))).toBe('not joined');
+    expect(await outcome(arrive('Transline Technologies Limited', { segment: 'MAINBOARD' }))).toBe('joined Transline Technologies');
+  });
+
+  it('creates nothing while a short name cannot be told, lists it, and joins once the data is there', async () => {
+    await seed(1, 'Shriran Food Industry', 'SME', { close: null });
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('held');
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('held');
+    const logged = await db!.execute(sql`SELECT count(*)::int AS n FROM audit_logs WHERE action_type = 'IDENTITY_HELD_FOR_REVIEW' AND details->>'rule' = 'OD-255 / OD-256'`);
+    expect((logged as unknown as { rows: { n: number }[] }).rows[0].n).toBeGreaterThan(0);
+    await db!.execute(sql`UPDATE ipos SET close_date = ${closes} WHERE id::text LIKE ${PREFIX + '%'}`);
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriran Food Industry');
+  });
+
+  it.each([
+    ['a different price band', 'Shriran Food Industry Limited', { max: 140, min: 130 }],
+    ['another difference on the same segment, dates and band', 'Zenith Agro Processing Limited', {}],
+  ])('gives its own page on %s', async (_why, name, over) => {
+    await seed(1, 'Shriram Food Industry', 'SME');
+    expect(await outcome(arrive(name, over))).toBe('not joined');
+  });
+
+  // Review B1 on PR 2425: the older prefix-name and fuzzy-name steps run first and must not overrule the rule.
+  const other = new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
+  it.each([
+    ['Kamal Foods', 'Kamal Foods Exports Limited', { closeDate: other }, 'not joined'],
+    ['Kamal Foods', 'Kamal Foods Exports Limited', { max: 140 }, 'not joined'],
+    ['Shriram Food', 'Shriram Food Industry Limited', { closeDate: null }, 'held'],
+    ['Krishna Strapping Solutions', 'Krishna Shipping Solutions Limited', {}, 'not joined'],
+    ['Shriram Food Industry', 'Shriram Foad Industry Limited', { closeDate: other, max: 140 }, 'not joined'],
+  ] as const)('lets no older name step join %s with %s', async (page, name, over, expected) => {
+    await seed(1, page, 'SME');
+    expect(await outcome(arrive(name, over))).toBe(expected);
+  });
+
+  it('holds when two early pages have the same name', async () => {
+    await seed(1, 'Oswal Cables', 'SME');
+    await seed(2, 'Oswal Cables Ltd', 'SME');
+    expect(await outcome(arrive('Oswal Cables Limited', { openDate: moved }))).toBe('held');
+  });
+
+  // W5 on PR 2422: the second exchange may send its record after the page has closed or listed.
+  const status = (s: string) => db!.execute(sql`UPDATE ipos SET status = ${s} WHERE id::text LIKE ${PREFIX + '%'}`);
+  const pages = async () => ((await db!.execute(sql`SELECT count(*)::int AS n FROM ipos WHERE id::text LIKE ${PREFIX + '%'}`)) as unknown as { rows: { n: number }[] }).rows[0].n;
+  // Variant names the older name steps cannot bind: before the fix the record went on to create a second page.
+  it.each([
+    ['CLOSED', 'ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
+    ['LISTED', 'ICICI Prudential AMC', 'ICICI Prudential Asset Management Company Limited'],
+    ['CLOSED', 'Shriram Food Inds', 'Shriram Food Industries Limited'],
+    ['LISTED', 'Shriram Food Inds', 'Shriram Food Industries Limited'],
+  ])('joins a late second-exchange record to the %s page the other exchange keys: %s', async (s, page, name) => {
+    await seed(1, page, 'SME', { symbol: 'SHRIRAM' });
+    await status(s);
+    expect(await outcome(arrive(name, { source: 'BSE', openDate: moved }))).toBe(`joined ${page}`);
+    expect(await pages()).toBe(1);
+  });
+
+  it.each(['CLOSED', 'LISTED'])('creates nothing for a late record it cannot judge against a %s page', async (s) => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await status(s);
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', closeDate: null }))).toBe('held');
+  });
+
+  it('joins a late record to a listed page that has no exchange key', async () => {
+    await seed(1, 'Shriram Food', 'SME');
+    await status('LISTED');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('joined Shriram Food');
+  });
+
+  it('gives another company its own page beside a listed one with other dates', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await status('LISTED');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE', openDate: moved }))).toBe('not joined');
+  });
+
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+  const listedPage = async (name: string) => {
+    await seed(1, name, 'SME', { symbol: 'LATE' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = ${day(-20)}, close_date = ${day(-18)} WHERE id::text LIKE ${PREFIX + '%'}`);
+  };
+
+  it('joins a late record to a listed page whose stored name carries title text', async () => {
+    const name = 'Rays of Belief Limited- For Profit Social Enterprise';
+    await listedPage(name);
+    const late = { source: 'BSE' as const, openDate: day(-20), closeDate: day(-17) };
+    expect(await outcome(arrive('Rays of Belief Limited', late))).toBe(`joined ${name}`);
+  });
+
+  it('holds a late record with the same name, later dates and another band beside a listed page', async () => {
+    await listedPage('Kamal Polyplast');
+    const late = { source: 'BSE' as const, openDate: day(30), closeDate: day(33), min: 210, max: 221 };
+    expect(await outcome(arrive('Kamal Polyplast Limited', late))).toBe('held');
+  });
+
+  it('leaves alone a listed page long past the window whose opening date was never stored', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    await db!.execute(sql`UPDATE ipos SET status = 'LISTED', open_date = NULL, close_date = NULL, listing_date = current_date - 900 WHERE id::text LIKE ${PREFIX + '%'}`);
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('not joined');
+  });
+
+  const holdState = async () => ((await db!.execute(sql`SELECT DISTINCT state FROM identity_holds WHERE reason LIKE '% may be the early page %'`)) as unknown as { rows: { state: string }[] }).rows.map((r) => r.state);
+  const listHeld = () => syncHolds(db as never, DEFAULT_IDENTITY_RULES);
+  it('closes the hold when the record later joins by any step', async () => {
+    await seed(1, 'Shriram Food', 'SME');
+    expect(await outcome(arrive('Shriram Food Industry Limited', { closeDate: null, min: 0, max: 0, openDate: undefined }))).toBe('held');
+    await listHeld();
+    expect(await holdState()).toEqual(['OPEN']);
+    expect(await outcome(arrive('Shriram Food Industry Limited'))).toBe('joined Shriram Food');
+    expect(await holdState()).toEqual(['RESOLVED']);
+  });
+
+  // Requirement 1.18: bracket words are words of the name in every name step, on the same opening date too.
+  it.each([
+    ['Kwality Pharma (Delhi)', 'Kwality Pharma (Agra) Limited', 130, 'not joined'],
+    ['Kwality Pharma (Delhi)', 'Kwality Pharma (Agra) Limited', null, 'not joined'],
+    ['Kwality Pharma (Unit Two)', 'Kwality Pharma (Unit Five) Limited', 130, 'not joined'],
+    ['Kwality Pharma (Unit Two)', 'Kwality Pharma (Unit Five) Limited', null, 'not joined'],
+    ['Kwality Pharma (Delhi) Limited', 'Kwality Pharma (Agra) Limited', null, 'not joined'],
+    ['Kwality Pharma (Unit Two) Limited', 'Kwality Pharma (Unit Five) Limited', null, 'not joined'],
+    ['Kwality Pharma', 'Kwality Pharma (Exports) Limited', 130, 'not joined'],
+    ['Kwality Pharma', 'Kwality Pharma (Exports) Limited', null, 'held'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma Limited', 130, 'not joined'],
+    ['Kwality Pharma (Exports)', 'Kwality Pharma Limited', null, 'held'],
+  ] as const)('page %s, record %s with cap %s on the same opening date: %s', async (page, record, max, expected) => {
+    await seed(1, page, 'SME');
+    expect(await outcome(arrive(record, { max }))).toBe(expected);
+  });
+
+  it('joins the BSE record to a page the NSE record already joined', async () => {
+    await seed(1, 'Shriram Food', 'SME', { symbol: 'SHRIRAM' });
+    expect(await outcome(arrive('Shriram Food Industry Limited', { source: 'BSE' }))).toBe('joined Shriram Food');
+  });
+});

@@ -49,6 +49,8 @@ const WRITERS: Record<string, Listed> = {
     writers: ['reworkListingGain > listingPerformance', 'writeAdminListingFigures > listingPerformance'],
     check: 'packages/shared/src/services/admin-field-write.ts',
   },
+  // D233: listing price, open and gain from the exchange daily file.
+  'packages/shared/src/services/exchange-override.ts': { writers: ['applyExchangeListingPrice > listingPerformance'], none: 'no new-field rule covers the listing price, open or gain' },
   'packages/shared/src/services/admin-list-write.ts': { writers: ['writeList > anchorInvestors'], check: 'packages/shared/src/services/admin-list-write.ts' },
   // D94: the plan is gated (`gatePlan`) before `apply` writes it.
   [`${S}/chittorgarh-offer-fill.ts`]: { writers: ['makeChittorgarhOfferFillDeps > writeChildRowFields'], check: `${S}/chittorgarh-offer-fill.ts` },
@@ -61,6 +63,8 @@ const WRITERS: Record<string, Listed> = {
   // A bonus or split from the exchanges' corporate actions: the exemption above.
   // A refused figure is only ever set to NULL, so there is no value to check.
   [`${S}/refused-valuation-clear.ts`]: { writers: ['clearRefusedValuation > ipo_valuation'], none: 'clear only, writes NULL' },
+  // The intraday listing price, open, gain and close into blanks only: no column of price_block.
+  [`${S}/listing-day-price-store.ts`]: { writers: ['listingDayQuoteWriter > listingPerformance'], none: 'no new-field rule covers the listing price, open, gain or close' },
   [`${S}/share-action-store.ts`]: { writers: ['shareActionDeps > writeShareAction'], none: 'no new-field rule covers share_action_*' },
   [`${S}/data-consolidation-orchestrator.ts`]: { writers: ['consolidatedUpsertChildRows > writeChildRowFields'], check: `${S}/data-consolidation-orchestrator.ts` },
   [`${S}/data-persister.ts`]: {

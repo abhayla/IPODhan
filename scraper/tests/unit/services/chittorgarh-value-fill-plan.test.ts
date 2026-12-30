@@ -434,3 +434,55 @@ describe('taking back the wider fill (Hotel Polo Towers, Encube)', () => {
     expect(fdCell(plan, 'reservesAndSurplus')).toBeUndefined();
   });
 });
+
+// E-fill-rounding-blank: the page prints crore to 2 decimals, a filing prints millions or lakhs to 2 decimals. TMC
+// Transformers' RHP prints net worth 554.19 million, the page 55.42 crore, and the right figure was blanked as "different".
+describe('a document figure that differs from the page only by the page rounding', () => {
+  const key = provenanceKey('financial_statements', '2024:RESTATED', 'netWorth');
+  const at = (docType: string, value: string) => ({ tableName: 'financial_statements', rowKey: '2024:RESTATED', fieldName: 'netWorth', value, docType });
+  const tmc = printed([['2024-03-31', { netWorth: 55.42 }]]);
+  const stored = (netWorth: string | null, unit = 'MILLION') =>
+    [{ fiscalYear: 2024, basis: 'RESTATED' as const, unit: unit as 'MILLION', netWorth }];
+  const plan = (over: Partial<FillPlanInput>) => planChittorgarhFill(input({ table: tmc, finalDocumentFiled: true, ...over }));
+  const netWorth = (p: ReturnType<typeof planChittorgarhFill>) => row(p, 2024)?.cells.find((c) => c.column === 'netWorth');
+
+  it('replaces the fill own rounded figure with the document figure, not a blank', () => {
+    const p = plan({ statements: stored('554.20'), provenance: new Map([[key, cg('554.20')]]), receipts: [at('RHP', '554.19')] });
+    expect(netWorth(p)).toEqual({ column: 'netWorth', value: '554.19', document: 'RHP' });
+  });
+
+  it('refills a cell already blanked, with the document figure', () => {
+    const p = plan({ statements: stored(null), provenance: new Map([[key, cg('554.20')]]), receipts: [at('RHP', '554.19')] });
+    expect(netWorth(p)).toEqual({ column: 'netWorth', value: '554.19', document: 'RHP' });
+  });
+
+  it('leaves the document figure alone once it is stored', () => {
+    const p = plan({ statements: stored('554.19'), provenance: new Map([[key, { source: 'DRHP', marked: false }]]), receipts: [at('RHP', '554.19')] });
+    expect(netWorth(p)).toBeUndefined();
+  });
+
+  it('still takes its figure back when the document really differs', () => {
+    const p = plan({ statements: stored('554.20'), provenance: new Map([[key, cg('554.20')]]), receipts: [at('RHP', '554.80')] });
+    expect(netWorth(p)).toEqual({ column: 'netWorth', value: null });
+    // Just outside half of the page's last digit (0.05 million).
+    const near = plan({ statements: stored('554.20'), provenance: new Map([[key, cg('554.20')]]), receipts: [at('RHP', '554.14')] });
+    expect(netWorth(near)).toEqual({ column: 'netWorth', value: null });
+  });
+
+  it('measures the rounding in the row unit (lakh, crore)', () => {
+    const lakh = plan({ statements: stored(null, 'LAKH'), receipts: [at('RHP', '5541.62')] });
+    expect(netWorth(lakh)).toEqual({ column: 'netWorth', value: '5541.62', document: 'RHP' });
+    expect(netWorth(plan({ statements: stored(null, 'LAKH'), receipts: [at('RHP', '5542.60')] }))).toBeUndefined();
+    expect(netWorth(plan({ statements: stored(null, 'CRORE'), receipts: [at('RHP', '55.43')] }))).toBeUndefined();
+  });
+
+  it('takes the prospectus figure before the RHP and the price band advert', () => {
+    const p = plan({ statements: stored(null), receipts: [at('PRICE_BAND_AD', '554.21'), at('PROSPECTUS', '554.18'), at('RHP', '554.19')] });
+    expect(netWorth(p)?.value).toBe('554.18');
+  });
+
+  it('does not call the page figure a superseded draft one when the final document prints it rounded', () => {
+    const p = plan({ statements: stored(null), receipts: [at('DRHP', '554.20'), at('RHP', '554.19')] });
+    expect(netWorth(p)).toEqual({ column: 'netWorth', value: '554.19', document: 'RHP' });
+  });
+});

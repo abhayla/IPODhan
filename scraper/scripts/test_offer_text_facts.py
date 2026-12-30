@@ -1,7 +1,11 @@
 """Document reading PR 3b: offer_text_facts.py on real pages of the Appl Containers RHP."""
+import pytest
 import copy
 import json
 import pathlib
+
+import post_issue_holding
+import pytest
 
 import offer_text_facts as o
 
@@ -306,6 +310,16 @@ def test_a_seller_list_that_runs_onto_the_next_page_is_not_published_in_part():
     pages = json.loads((_FIXTURE.parent / "social-worth-rhp-sellers-pages.json").read_text(encoding="utf-8"))
     answer = _read(o.read_selling_shareholders, pages)
     assert answer["items"] == [] and answer["reason"] == "seller_table_continues_on_next_page"
+
+
+@pytest.mark.parametrize("total, sellers", [("37,340,400", 10), ("37,340,401", 0)])
+def test_the_table_carried_overleaf_is_published_only_when_it_adds_to_the_printed_offer_for_sale(total, sellers):
+    pages = json.loads((_FIXTURE.parent / "social-worth-rhp-sellers-pages.json").read_text(encoding="utf-8"))
+    pages = pages + [{"index": 2, "text": "an offer for sale of up to %s equity shares" % total, "lines": []}]
+    answer = _read(o.read_selling_shareholders, pages)
+    assert len(answer["items"]) == sellers
+    if sellers:
+        assert answer["items"][-1]["name"] == "M/s Utkarsh" and answer["items"][-1]["sharesOffered"] == 1256000
 
 
 def test_a_footnote_symbol_is_not_part_of_a_sellers_name():
@@ -911,6 +925,98 @@ def test_a_conflict_is_told_to_readers_only_when_it_can_only_be_the_filing():
     assert not o.conflict_is_provable(ruled, other, 24, 25)
 
 
+def test_a_share_count_whose_word_shares_wraps_under_it_is_read():
+    # Krishna Buildspace RHP p3: "Up to 600,000 Equity" then "Shares of face value of ...".
+    assert o._COUNT_RX.match("Up to 600,000 Equity 0.34").group(1) == "600,000"
+    assert o._COUNT_RX.match("Up to 100 Equity").group(1) == "100"
+    assert not o._COUNT_RX.match("Up to 100 Equity Linked Notes")
+
+
+_ANNEXURE = """ANNEXURE A - DETAILS OF THE SHAREHOLDING OF THE SELLING SHAREHOLDERS
+Promoter Selling Shareholders
+1. Nik unj Parashar [●] Equity Shares aggregating up to ₹1,500.00 million 0.01 - November 12, 2026
+TOTAL (A) [●] Equity Shares aggregating up to ₹1,500.00 million
+Other Selling Shareholders
+2. Um a Kollareddy [●] Equity Shares aggregating up to ₹75.00 million 15.29 - November 12, 2026
+TOTAL (B) [●] Equity Shares aggregating up to ₹75.00 million
+TOTAL (C = A + B) [●] Equity Shares aggregating up to ₹1,575.00
+million"""
+_ELSEWHERE = "Nikunj Parashar and Uma Kollareddy sell. Nikunj Parashar, Uma Kollareddy."
+
+
+def test_the_annexure_gives_every_seller_as_the_document_spells_them():
+    answer = o._annexure_sellers([(0, _ELSEWHERE), (538, _ANNEXURE)])
+    assert [(r["name"], r["holderType"], r["amountInr"]) for r in answer["items"]] == [
+        ("Nikunj Parashar", "PROMOTER", 1500000000.0), ("Uma Kollareddy", "OTHER", 75000000.0)]
+
+
+@pytest.mark.parametrize("old, new", [
+    ("2. Um a", "3. Um a"),  # a row is missing from the serial numbers
+    ("₹75.00 million 15.29", "₹57.00 million 15.29"),  # a figure misread: the category total does not add up
+    ("TOTAL (C = A + B)", "Subtotal"),  # the table's last total is not on the page
+])
+def test_an_annexure_its_totals_do_not_prove_publishes_no_seller(old, new):
+    assert o._annexure_sellers([(0, _ELSEWHERE), (538, _ANNEXURE.replace(old, new))]) is None
+
+
+def test_an_annexure_name_printed_nowhere_else_publishes_no_seller():
+    assert o._annexure_sellers([(0, "Nikunj Parashar, Nikunj Parashar."), (538, _ANNEXURE)]) is None
+
+
+# Monomark RHP p193-197: the titles alone, then each title again as a bulleted "Title:" with its text.
+def _summarised(summary, bulleted, after=("OUR STRATEGIES",), between=()):
+    rows = [_line("OUR COMPETITIVE STRENGTHS")] + [_line(t, x0=100 + 10 * n) for n, t in enumerate(summary)]
+    rows += [_line(t, bold=False) for t in between]
+    for title in bulleted:
+        rows += [_line("• %s:" % title, x0=63), _line("We have built this over many years.", x0=77, bold=False)]
+    rows += [_line(t, x0=63) for t in after]
+    return o.read_strengths([(0, "OUR COMPETITIVE STRENGTHS")], lambda _i: rows)["items"]
+
+
+def test_a_list_printed_as_a_summary_and_again_with_its_text_is_read():
+    titles = ["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"]
+    squeezed = [titles[0], "DiversifiedSectorPresence", titles[2]]
+    assert [i["text"] for i in _summarised(squeezed, titles)] == [
+        "%s. We have built this over many years." % t for t in titles]
+
+
+@pytest.mark.parametrize("bulleted", [
+    ["Experienced Promoters", "Diversified Sector Presence"],  # one of the three never appears with its text
+    ["Experienced Promoters", "Order Book", "In-House Fabrication Facility"],  # the lists disagree
+])
+def test_two_printings_that_disagree_publish_no_strength(bulleted):
+    assert _summarised(["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"],
+                       bulleted) == []
+
+
+def test_a_lettered_table_row_under_the_last_strength_does_not_hide_the_list():
+    titles = ["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"]
+    after = ("A. HINDUSTAN ZINC LIMITED", "OUR BUSINESS STRATEGIES")  # Monomark's order book table
+    assert len(_summarised(titles, titles, after=after)) == 3
+
+
+@pytest.mark.parametrize("layout", [
+    {"after": ("• Order Book:", "OUR STRATEGIES")},  # a fourth strength the summary left out
+    {"after": ()},  # the list is never seen to close
+    {"between": ("Strong Order Book",)},  # the summary stops on something that is not the first bulleted title
+])
+def test_a_summary_that_may_be_short_publishes_no_strength(layout):
+    titles = ["Experienced Promoters", "Diversified Sector Presence", "In-House Fabrication Facility"]
+    assert _summarised(titles, titles, **layout) == []
+
+
+def test_a_seller_of_no_stated_class_is_not_counted_as_outside_the_promoter_group():
+    # Airpro prospectus: "Deepak Jain HUF | Selling Shareholder" names no class of holder.
+    sellers = [{"holderType": "PROMOTER", "sharesOffered": 260000, "quote": "Deepak Jain Promoter Selling Shareholder"},
+               {"holderType": "OTHER", "sharesOffered": 80000, "classStated": False,
+                "quote": "Jain Brothers HUF Selling Shareholder"}]
+    offer = {"total": 340000, "fresh": 0, "ofs": 340000}
+    assert post_issue_holding._sold_by_promoters(sellers, offer) is None
+    assert post_issue_holding._sold_by_promoters(
+        [sellers[0], {"holderType": "OTHER", "sharesOffered": 80000, "quote": "A Trust Other Selling Shareholder"}],
+        offer) == 260000
+
+
 def test_an_unnumbered_strength_ending_in_a_lead_in_is_not_dropped():
     got = _read_on(o.read_strengths, _B(72, "OUR STRENGTHS"),
                    _B(72, "Experienced promoter team here"), _P(72, "Our promoters lead the business."),
@@ -1118,3 +1224,46 @@ def test_a_refused_table_without_object_words_and_a_balance_column_do_not_vouch_
     # A table cut so that its figures have no words beside them still counts as refused.
     cut = [columns, ["1.", "Setting up plant", "", "", "", ""], ["", "", "1,000.00", "-", "600.00", "300.00"], gcp]
     assert o.read_objects_table(pages, lambda i: [cut, plain])["items"] == []
+
+
+# Crystal Crop Protection, stored from its price band advert (OCR).
+CRYSTAL = ("Our diversified portfolio includes () products for crop protection such as herbicides; and () seeds such "
+           "as for field crops, vegetable crops and flowers THE EQUITY SHARES OF THE COMPANY WILL GET LISTED ON THE "
+           "MAIN BOARDS OF BSE AND NSE.")
+
+
+def test_lost_numerals_and_the_listing_banner_are_not_part_of_the_description():
+    assert o._without_print_noise(CRYSTAL) == (
+        "Our diversified portfolio includes products for crop protection such as herbicides; and seeds such "
+        "as for field crops, vegetable crops and flowers.")
+
+
+def test_the_price_band_advert_description_is_cleaned_too():
+    import extract_filing as ef
+
+    class Emit:
+        fields = {}
+
+        def put(self, name, value, *a, **k):
+            self.fields[name] = value
+
+        def __getattr__(self, _):
+            return lambda *a, **k: None
+
+    text = ("PRICE BAND ADVERTISEMENT\nOur Company manufactures () crop protection products and () seeds for field "
+            "crops, vegetable crops and\nflowers THE EQUITY SHARES OF THE COMPANY WILL GET LISTED ON THE MAIN BOARDS "
+            "OF BSE AND NSE.\nTHE OFFER IS BEING MADE THROUGH THE BOOK BUILDING PROCESS")
+    emit = Emit()
+    ef.extract_price_band_ad([(0, text)], emit)
+    assert emit.fields["business_description"] == (
+        "Our Company manufactures crop protection products and seeds for field crops, vegetable crops and flowers.")
+
+
+@pytest.mark.parametrize("value", [
+    "We are listed on NSE and BSE.",
+    "We supply OEMs such as TATA, BHEL, NTPC and ONGC.",
+    "Our three plants are each certified under ISO 9001, ISO 14001, ISO 45001.",
+    "We serve customers such as TATA, BHEL, NTPC, ONGC, SAIL, GAIL.",
+])
+def test_capitals_in_a_sentence_are_kept(value):
+    assert o._without_print_noise(value) == value

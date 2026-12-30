@@ -10,6 +10,8 @@
 import logger from '../utils/logger.js';
 import * as cheerio from 'cheerio';
 
+import { nseFetch } from './nse-host-guard.js';
+
 const BASE_URL = 'https://www.nseindia.com';
 
 // Required headers to bypass NSE's bot detection
@@ -91,7 +93,7 @@ export interface SecurityTypeResult {
 
 /** Read the NSE upcoming-issues page ONCE: every IPO of a batch is matched against the same HTML. */
 export async function readUpcomingIssuesPage(options: SecurityTypeFetchOptions = {}): Promise<SecurityTypePageRead> {
-  const opts = { fetchImpl: options.fetchImpl ?? fetch, timeoutMs: options.timeoutMs ?? SECURITY_TYPE_FETCH_TIMEOUT_MS };
+  const opts = { fetchImpl: options.fetchImpl ?? (nseFetch as typeof fetch), timeoutMs: options.timeoutMs ?? SECURITY_TYPE_FETCH_TIMEOUT_MS };
   if (nseSessionCookies.length === 0) {
     // A host that did not answer the home page will not answer the page either: one capped attempt, not two.
     const initFailure = await initNSEWebSession(opts);

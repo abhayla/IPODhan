@@ -137,7 +137,8 @@ export async function saveAdminFieldValues(
   req: AdminFieldsSaveRequest,
   deps: AdminFieldSaveDeps = defaultDeps
 ): Promise<AdminFieldsSaveOutcome> {
-  const fields = Object.keys(req.values);
+  // Requirement 1.29: a price save blanks its old time, so a time sent in the same save goes after it.
+  const fields = Object.keys(req.values).sort((a, b) => Number(/^currentPrice.*(UpdatedAt|AsOf)$/.test(a)) - Number(/^currentPrice.*(UpdatedAt|AsOf)$/.test(b)));
   const missing = fields.find((f) => typeof req.versions?.[f] !== 'string' || req.versions?.[f] === '');
   if (missing) {
     return { saved: [], refused: { fieldName: missing, result: { kind: 'INVALID', reason: `${missing}: ${STALE_EDITOR_REASON}` } } };

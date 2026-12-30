@@ -17,7 +17,7 @@ const adroit: ValuationInputs = {
 
 describe('computeValuation (D51, OD-284)', () => {
   it('market cap is shares after the issue x upper price, P/E is upper price / diluted EPS', () => {
-    expect(computeValuation(adroit)).toEqual({ marketCapCr: 600.43, peRatio: 17.91, peFiscalYear: 2026, peBasis: 'restated' });
+    expect(computeValuation(adroit)).toEqual({ marketCapCr: 600.43, peRatio: 17.91, pePrinted: true, peFiscalYear: 2026, peBasis: 'restated' });
   });
   it('refuses a market cap below the issue size, even when the printed figure agrees', () => {
     // Aastha Spintex on production, 24 Dec 2026: Rs 60.03 crore against a Rs 170 crore fresh issue.
@@ -78,5 +78,73 @@ describe('computeValuation earnings sanity', () => {
       todayIst: '2026-12-23',
     });
     expect(out.peRatio).toBeNull();
+  });
+});
+
+describe('computeValuation: a printed P/E that agrees is the figure served (OD-392)', () => {
+  // Oswal Cables: the advert prints 69.25x at Rs 106 and 65.33x at Rs 100. Diluted EPS is printed
+  // as Rs 1.53, so our own division gives 69.28x and 65.36x.
+  const oswal: ValuationInputs = {
+    priceCap: 106,
+    priceFloor: 100,
+    issueSize: null,
+    sharesPostIssue: null,
+    printed: { priceCap: '106.00', mcapAtCap: null, peAtCap: '69.25', peAtFloor: '65.33' },
+    statements: [{ fiscalYear: 2026, basis: 'RESTATED', periodEnd: '2026-03-31', epsDiluted: '1.53', pat: '289.29' }],
+    todayIst: '2026-12-27',
+  };
+
+  it('serves the printed cap and floor P/E, not ours from the two-decimal EPS', () => {
+    expect(computeValuation(oswal)).toMatchObject({ peRatio: 69.25, peRatioFloor: 65.33, pePrinted: true, peFiscalYear: 2026 });
+  });
+  it('works the floor out when only the cap is printed', () => {
+    const r = computeValuation({ ...oswal, printed: { priceCap: '106.00', mcapAtCap: null, peAtCap: '69.25' } });
+    expect(r).toMatchObject({ peRatio: 69.25, peRatioFloor: 65.36 });
+  });
+  it('shows no floor when the printed floor disagrees with the EPS', () => {
+    const r = computeValuation({ ...oswal, printed: { ...oswal.printed!, peAtFloor: '12.00' } });
+    expect(r.peRatio).toBe(69.25);
+    expect(r.peRatioFloor).toBeUndefined();
+  });
+  it('is our calculation, and not marked printed, when nothing is printed', () => {
+    const r = computeValuation({ ...oswal, printed: null });
+    expect(r).toMatchObject({ peRatio: 69.28, peRatioFloor: 65.36 });
+    expect(r.pePrinted).toBeUndefined();
+  });
+  it('still shows nothing when the printed cap P/E disagrees by more than 1%', () => {
+    expect(computeValuation({ ...oswal, printed: { ...oswal.printed!, peAtCap: '60.00' } }).peRatio).toBeNull();
+  });
+
+  it('never serves a P/E the document worked at another upper price', () => {
+    const r = computeValuation({ ...oswal, printed: { priceCap: '105.00', mcapAtCap: null, peAtCap: '68.60', peAtFloor: '65.33' } });
+    expect(r.peRatio).toBe(69.28);
+    expect(r.pePrinted).toBeUndefined();
+    expect(r.printedPeFloor).toBeUndefined();
+  });
+  it('prefers the row that prints this price over an earlier row at another price', () => {
+    const rows = [
+      { pricingEvent: 'PROSPECTUS', priceCap: '105.00', peAtCap: '68.60' },
+      { pricingEvent: 'PRICE_BAND_AD', priceCap: '106.00', priceFloor: '100.00', peAtCap: '69.25', peAtFloor: '65.33' },
+    ];
+    const r = computeValuation({ ...oswal, printed: { priceCap: '105.00', mcapAtCap: null, peAtCap: '68.60', peRows: rows } });
+    expect(r).toMatchObject({ peRatio: 69.25, printedPeFloor: 65.33, printedPeFrom: 'PRICE_BAND_AD' });
+  });
+  it('accepts an advert row with no price, never a prospectus row with none', () => {
+    const at = (pricingEvent: string) =>
+      computeValuation({ ...oswal, printed: { priceCap: null, mcapAtCap: null, peAtCap: '69.25', peRows: [{ pricingEvent, peAtCap: '69.25' }] } });
+    expect(at('PRICE_BAND_AD').peRatio).toBe(69.25);
+    expect(at('PROSPECTUS').peRatio).toBe(69.28);
+  });
+  it('does not take a floor figure worked at another floor price', () => {
+    const r = computeValuation({ ...oswal, printed: { ...oswal.printed!, priceFloor: '99.00' } });
+    expect(r.printedPeFloor).toBeUndefined();
+    expect(r.peRatioFloor).toBe(65.36);
+  });
+  it('never serves a printed P/E above 1,000', () => {
+    const r = computeValuation({
+      ...oswal, priceCap: 1525, priceFloor: null,
+      printed: { priceCap: '1525', mcapAtCap: null, peAtCap: '1005' },
+    });
+    expect(r.peRatio).toBeNull();
   });
 });

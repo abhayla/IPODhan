@@ -16,6 +16,7 @@
  * @component
  */
 
+import { largerBidNote } from '@/lib/ipo-detail/issue-facts';
 import type { IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
 import React, { useState, useEffect, useCallback } from 'react';
 import { z } from 'zod';
@@ -75,6 +76,7 @@ interface LotCalculatorProps {
     lotSize: number;
     minRetailLots?: number | null;
     applicationCategory?: IndividualCategory;
+    fixedPrice?: boolean;
   };
 
   /**
@@ -217,6 +219,7 @@ export function LotCalculator({
     companyName: string;
     minRetailLots: number | null;
     applicationCategory?: IndividualCategory;
+    fixedPrice?: boolean;
   } | null => {
     if (mode === 'embedded' && ipoData) {
       return {
@@ -225,6 +228,7 @@ export function LotCalculator({
         companyName: ipoData.companyName,
         minRetailLots: ipoData.minRetailLots === undefined ? 1 : ipoData.minRetailLots,
         applicationCategory: ipoData.applicationCategory,
+        fixedPrice: ipoData.fixedPrice,
       };
     }
 
@@ -236,6 +240,7 @@ export function LotCalculator({
         companyName: selectedIPO.companyName,
         minRetailLots: selectedIPO.minRetailLots === undefined ? 1 : selectedIPO.minRetailLots,
         applicationCategory: selectedIPO.applicationCategory,
+        fixedPrice: selectedIPO.priceRangeMin === selectedIPO.priceRangeMax,
       };
     }
 
@@ -447,7 +452,7 @@ export function LotCalculator({
                               <span>({ipo.segment || 'N/A'})</span>
                               {ipo.priceRangeMin && ipo.priceRangeMax && (
                                 <span className="font-medium text-foreground">
-                                  ₹{ipo.priceRangeMin}-{ipo.priceRangeMax}
+                                  ₹{ipo.priceRangeMin === ipo.priceRangeMax ? ipo.priceRangeMax : `${ipo.priceRangeMin}-${ipo.priceRangeMax}`}
                                 </span>
                               )}
                             </div>
@@ -492,7 +497,7 @@ export function LotCalculator({
             {getSelectedIPO()?.applicationCategory === 'sme_individual' && (
               <p className="text-xs text-muted-foreground" data-testid="sme-application-note">
                 SME issue: an individual investor applies for exactly {getSelectedIPO()?.minRetailLots} lots. A bid for
-                more lots is counted as non-institutional (NII).
+                more lots {largerBidNote(getSelectedIPO()?.fixedPrice ?? false)}.
               </p>
             )}
 

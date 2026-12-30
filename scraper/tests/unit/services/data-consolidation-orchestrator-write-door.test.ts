@@ -64,6 +64,17 @@ describe('orchestrator write door by claim (D50)', () => {
   });
 });
 
+describe('the create door is judged by the field checks', () => {
+  it('reads the limits through the repository database for a new IPO', async () => {
+    const band = { ...row, priceRangeMin: 120, priceRangeMax: 100 };
+    const { orchestrator, ipoRepository } = build(band);
+    const execute = vi.fn(async () => ({ rows: [] }));
+    (ipoRepository as any).db = { execute };
+    await orchestrator.consolidatedUpsertIPO(band, 'NSE', 100, null);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('main-merge enforce costs only the refused field', () => {
   const claim = { sourceUrl: 'https://www.nseindia.com/x', fetchedAt: new Date('2026-12-22T10:00:00Z') };
   afterEach(() => { delete process.env[ENFORCE_FLAG_BY_GROUP['main-merge']]; });

@@ -3,7 +3,8 @@
 // document, the exchange price file or arithmetic. Read-only: GETs only, no database, no scraper.
 //
 //   node scripts/audit-release-values.mjs [--prod url] [--staging url] [--out dir] [--filings dir] [--days 30]
-//        [--verdicts file.json] [--owners file.json] [--withheld file.json] [--all] [--gate]
+//        [--verdicts file.json] [--owners file.json] [--withheld file.json] [--all] [--gate] [--copies dir]
+//   node scripts/audit-release-values.mjs --probe unread.json [--prod url]       read the documents only, list the unread
 //   node scripts/audit-release-values.mjs --snapshot file.json [--prod url]       save one slot's values
 //   node scripts/audit-release-values.mjs --before a.json --after b.json [...]    judge two saved snapshots
 //
@@ -14,6 +15,7 @@
 // --filings   folder of <slug>.txt[.gz] offer document text; others are downloaded from the page's own document links
 // --verdicts  values settled by hand: [{ slug, key, value, verdict, source, note }]; a new value is judged again
 // --owners    { "regex on the field": "PR or switch" }, printed beside each listed value
+// --copies    the server's stored copies, <sha256>.pdf, read only when a document's source cannot be reached
 // --all       also judge values that did not change (use with --staging = --prod to audit one slot)
 // --gate      exit 1 when a changed value is wrong or a proven value goes blank. Exit 2 when the run is untrusted.
 // Needs pdftotext and unzip for documents that are not in --filings.
@@ -24,6 +26,9 @@ import { join } from 'node:path';
 import { parseArgs, promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
+import { pageText } from './lib/page-completeness.mjs';
+import { pageRules } from './lib/page-rules.mjs';
+import { markNotRead, readFilings, zipPdfs } from './lib/release-documents.mjs';
 import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
@@ -32,7 +37,7 @@ const { values: args } = parseArgs({
     staging: { type: 'string', default: 'https://staging.ipodhan.com' },
     out: { type: 'string', default: 'release-value-report' },
     filings: { type: 'string' }, verdicts: { type: 'string' }, owners: { type: 'string' }, withheld: { type: 'string' },
-    snapshot: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' },
+    copies: { type: 'string' }, probe: { type: 'string' }, snapshot: { type: 'string' }, before: { type: 'string' }, after: { type: 'string' },
     days: { type: 'string', default: '30' },
     all: { type: 'boolean', default: false }, gate: { type: 'boolean', default: false },
   },
@@ -40,13 +45,15 @@ const { values: args } = parseArgs({
 
 const UA = 'Mozilla/5.0 (compatible; data-check)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function get(url, headers = {}, binary = false) {
+async function get(url, headers = {}, binary = false, failed = () => {}) {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
       const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(90_000) });
       if (res.ok) return binary ? Buffer.from(await res.arrayBuffer()) : await res.text();
+      failed(`HTTP ${res.status}`);
       if (res.status === 404) return null;
     } catch (error) {
+      failed(error.cause?.code || error.cause?.message || error.message);
       if (attempt === 2) console.warn(`unread ${url}: ${error.message}${error.cause ? ` (${error.cause.code ?? error.cause.message})` : ''}`);
     }
     await sleep(2000 * (attempt + 1));
@@ -74,12 +81,17 @@ async function currentSlugs(base) {
     (r.status === 'CLOSED' && day(r.closeDate) >= cutoff) || (r.status === 'LISTED' && day(r.listingDate) >= cutoff));
 }
 
+// Page text of each IPO, for the page rules; kept out of the saved snapshots.
+const pageTexts = new Map();
 async function snapshot(base, slugs) {
   const out = {};
   for (const slug of slugs) {
     out[slug] = await getJson(`${base}/api/ipos/${slug}`);
     const page = out[slug] && (await get(`${base}/ipos/${slug}`));
-    if (page) Object.assign(out[slug], { page: pageCells(page), pageFlags: pageFlags(page) });
+    if (page) {
+      Object.assign(out[slug], { page: pageCells(page), pageFlags: pageFlags(page) });
+      pageTexts.set(slug, pageText(page));
+    }
     await sleep(150);
   }
   return out;
@@ -113,7 +125,6 @@ async function secondOpinions(rows) {
   return out;
 }
 
-const DOC_ORDER = ['PROSPECTUS', 'RHP', 'PRICE_BAND_AD', 'DRHP'];
 const work = join(tmpdir(), 'release-value-docs');
 
 const run = promisify(execFile);
@@ -129,26 +140,23 @@ async function pdfText(pdf, stem) {
   }
 }
 
-async function download(url, stem) {
-  const body = await get(url, { Referer: new URL(url).origin }, true);
-  if (!body) return null;
-  if (body.subarray(0, 4).toString() === '%PDF') return pdfText(body, stem);
-  if (body.subarray(0, 2).toString() !== 'PK') return '';
-  const zip = `${stem}.zip`;
-  writeFileSync(zip, body);
-  try {
-    const names = (await run('unzip', ['-Z1', zip])).stdout.split('\n').filter((n) => /\.pdf$/i.test(n));
-    const texts = [];
-    for (const [i, n] of names.entries()) {
-      const member = await run('unzip', ['-p', zip, n.replace(/[[\]*?]/g, '\\$&')], { encoding: 'buffer', maxBuffer: BIG });
-      texts.push(await pdfText(member.stdout, `${stem}-${i}`));
-    }
-    return texts.join('\f');
-  } finally {
-    rmSync(zip, { force: true });
-  }
+// The document itself, or why it could not be had (the record names it).
+async function fetchDoc(url) {
+  let why = 'no answer';
+  const body = await get(url, { Referer: new URL(url).origin }, true, (reason) => { why = reason; });
+  return body ? { body } : { why };
 }
 
+async function toText(body, stem) {
+  if (body.subarray(0, 4).toString() === '%PDF') return pdfText(body, stem);
+  const texts = [];
+  for (const [i, member] of (await zipPdfs(body, stem)).entries()) texts.push(await pdfText(member, `${stem}-${i}`));
+  return texts.join('\f');
+}
+
+const documentsNotRead = {};
+const documentsFromCopy = {};
+const documentsChanged = {};
 async function filingsFor(slug, detail) {
   if (args.filings) {
     for (const name of [`${slug}.txt.gz`, `${slug}.txt`]) {
@@ -158,25 +166,20 @@ async function filingsFor(slug, detail) {
       return [{ type: 'offer document', lines: filingLines(name.endsWith('.gz') ? gunzipSync(raw).toString('utf8') : raw.toString('utf8')) }];
     }
   }
-  const docs = (detail.documents ?? []).filter((d) => d.isActive && d.url && DOC_ORDER.includes(d.type))
-    .sort((a, b) => DOC_ORDER.indexOf(a.type) - DOC_ORDER.indexOf(b.type));
-  const out = [];
-  for (const doc of docs.slice(0, 3)) {
-    const cache = join(work, `${slug}-${doc.type}-${String(doc.sha256 ?? '').slice(0, 12)}.txt`);
-    try {
-      if (!existsSync(cache)) {
-        const fetched = await download(doc.url, cache.replace(/\.txt$/, ''));
-        if (fetched === null) continue; // unread: try again next run, never cache it as empty
-        writeFileSync(cache, fetched);
-      }
-      const text = readFileSync(cache, 'utf8');
-      if (text.trim().length > 2000) out.push({ type: doc.type, lines: filingLines(text) });
-    } catch (error) {
-      console.warn(`unreadable document ${slug} ${doc.type}: ${error.message.split('\n')[0]}`);
-    }
-    if (out.length === 2) break;
-  }
-  return out;
+  const got = await readFilings(slug, detail, { cacheDir: work, copiesDir: args.copies, fetchDoc, toText });
+  if (got.unread.length) documentsNotRead[slug] = got.unread;
+  if (got.fromCopy.length) documentsFromCopy[slug] = got.fromCopy;
+  if (got.changed.length) documentsChanged[slug] = got.changed;
+  return got.filings;
+}
+async function readAllDocuments(slugs, details) {
+  mkdirSync(work, { recursive: true });
+  const documents = new Map();
+  const queue = [...slugs];
+  await Promise.all(Array.from({ length: 6 }, async () => {
+    for (let slug = queue.shift(); slug; slug = queue.shift()) documents.set(slug, await filingsFor(slug, details[slug]));
+  }));
+  return documents;
 }
 
 const bhav = new Map();
@@ -203,6 +206,20 @@ async function listingDay(ipo) {
   return out;
 }
 
+// The nightly check runs this first: it fills the text cache and says which stored copies the server has to hand over.
+if (args.probe) {
+  const slugs = (await currentSlugs(args.prod)).map((r) => r.slug);
+  const details = {};
+  for (const slug of slugs) {
+    details[slug] = (await getJson(`${args.prod}/api/ipos/${slug}`)) ?? {};
+    await sleep(150);
+  }
+  await readAllDocuments(slugs, details);
+  writeFileSync(args.probe, JSON.stringify(documentsNotRead));
+  console.log(`documents not read at the source: ${Object.values(documentsNotRead).flat().length}`);
+  process.exit(slugs.length ? 0 : 2);
+}
+
 if (args.snapshot) {
   const slugs = (await currentSlugs(args.prod)).map((r) => r.slug);
   const taken = await snapshot(args.prod, slugs);
@@ -213,7 +230,6 @@ if (args.snapshot) {
 }
 
 mkdirSync(args.out, { recursive: true });
-mkdirSync(work, { recursive: true });
 let before;
 let after;
 if (args.before || args.after) {
@@ -236,13 +252,15 @@ const withheld = readJson(args.withheld, []);
 const rows = [];
 let noDocument = 0;
 const staleSubscriptions = [];
-const documents = new Map();
-const queue = slugs.filter((s) => !unread.includes(s));
-await Promise.all(Array.from({ length: 6 }, async () => {
-  for (let slug = queue.shift(); slug; slug = queue.shift()) documents.set(slug, await filingsFor(slug, after[slug]));
-}));
+const ruleFound = [];
+const documents = await readAllDocuments(slugs.filter((s) => !unread.includes(s)), after);
 for (const slug of slugs) {
   if (unread.includes(slug)) continue;
+  if (pageTexts.has(slug)) {
+    // The API wraps the detail in `data`; the rules read the detail itself.
+    const found = pageRules({ detail: after[slug].data ?? after[slug], text: pageTexts.get(slug), docs: documents.get(slug) ?? [], today });
+    ruleFound.push(...found.map((f) => ({ slug, ...f })));
+  }
   const prodDetail = before[slug];
   const stagingDetail = after[slug];
   const changes = diffCells(prodDetail, stagingDetail);
@@ -273,9 +291,13 @@ for (const slug of slugs) {
   }
 }
 
-const summary = { ...summarize(rows), currentIpos: slugs.length, comparedIpos: slugs.length - unread.length, ipoWithoutDocument: noDocument, secondOpinionPages: Object.keys(cg).length, subscriptionNotCompared: staleSubscriptions.length };
+markNotRead(rows, documentsNotRead);
+for (const [label, list] of [['DOCUMENTS_NOT_READ', documentsNotRead], ['DOCUMENTS_FROM_COPY', documentsFromCopy], ['DOCUMENTS_CHANGED', documentsChanged]]) {
+  for (const [slug, docs] of Object.entries(list)) for (const d of docs) console.log(`${label} ${slug} ${d.type} ${d.url} ${d.why ?? d.note}`);
+}
+const summary = { documentsNotRead: Object.values(documentsNotRead).flat().length, documentsFromStoredCopy: Object.values(documentsFromCopy).flat().length, ...summarize(rows), currentIpos: slugs.length, comparedIpos: slugs.length - unread.length, ipoWithoutDocument: noDocument, secondOpinionPages: Object.keys(cg).length, subscriptionNotCompared: staleSubscriptions.length };
 const header = `# Release value check, ${today}\n\nProduction ${args.prod} against ${args.staging}. ${summary.comparedIpos} of ${summary.currentIpos} current IPOs compared; ${noDocument} had no readable offer document; ${summary.secondOpinionPages} Chittorgarh pages read. Subscription not compared on ${staleSubscriptions.length} IPOs where staging holds an older or no reading.`;
-writeFileSync(join(args.out, 'release-values.json'), JSON.stringify({ summary, unread, rows }, null, 1));
+writeFileSync(join(args.out, 'release-values.json'), JSON.stringify({ summary, unread, rows, pageRules: ruleFound, documentsNotRead, documentsFromCopy, documentsChanged }, null, 1));
 writeFileSync(join(args.out, 'release-values.md'), renderReport({ summary, rows, unread, owners: readJson(args.owners, {}), header }));
 console.log(JSON.stringify(summary));
 

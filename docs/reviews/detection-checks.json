@@ -360,11 +360,11 @@
     },
     {
       "id": "d_lock_guard_installed",
-      "findingClass": "the database guard on admin-locked values (OD-354) is missing from a table: the migration skips it with only a warning when the migrating role lacks TRIGGER rights",
+      "findingClass": "the database guard on admin-locked values (OD-395) is missing from a table: the migration skips it with only a warning when the migrating role lacks TRIGGER rights",
       "round7Findings": [],
       "failThreshold": "fewer than 9 enabled triggers named admin_lock_guard",
       "severity": "P1",
-      "unverifiableWhen": "lock_guard_settings does not exist (the OD-354 migration is not applied on this database)"
+      "unverifiableWhen": "lock_guard_settings does not exist (the OD-395 migration is not applied on this database)"
     },
     {
       "id": "d_lone_leg_below_total",
@@ -854,6 +854,14 @@
       "failThreshold": "a source has >=7 consecutive non-SUCCESS-or-zero-record cycles and is not listed in docs/reviews/dead-source-retirement.json",
       "severity": "P2",
       "unverifiableWhen": "scraper_logs table not present"
+    },
+    {
+      "id": "j_listed_sector_missing",
+      "findingClass": "a listed IPO has no industry, so it silently drops out of the same-industry block on other IPO pages",
+      "round7Findings": [],
+      "failThreshold": "any IPO listed 3 to 365 days ago with a blank sector",
+      "severity": "P2",
+      "unverifiableWhen": "never — always runs against the ipos table"
     },
     {
       "id": "j_live_row_without_provenance",

@@ -96,10 +96,19 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
   if (isDrainQuietTime(new Date(startedAt))) return { ...summary, outcome: 'quiet_time' };
 
   const selection = await deps.loadCandidates();
-  const current = selection.candidates.filter((c) => c.upcomingOrOpen || c.justClosed);
+  // D177: current IPOs inside the re-read window, and any named one.
+  const current = selection.candidates.filter((c) => c.requested || (!c.outsideRereadWindow && (c.upcomingOrOpen || c.justClosed)));
+  const named = current.filter((c) => c.requested);
   const imminent = new Set(current.filter((c) => c.purgeImminent).map((c) => c.id));
   // Final documents only; a current IPO's drafts stay with the cycle.
-  const visits = deps.visits(current).filter((v) => v.finalsOnly || imminent.has(v.ipo.id));
+  // A named IPO goes first and is read whole.
+  const namedIds = new Set(named.map((c) => c.id));
+  const visits = [
+    ...named.map((ipo) => ({ ipo, finalsOnly: false })),
+    ...deps
+      .visits(current.filter((c) => !c.requested))
+      .filter((v) => (v.finalsOnly || imminent.has(v.ipo.id)) && !namedIds.has(v.ipo.id)),
+  ];
   if (visits.length === 0) return summary;
 
   const release = await deps.acquireLock();
@@ -115,9 +124,9 @@ export async function drainCurrentRereads(deps: CurrentRereadDrainDeps): Promise
     persistDeps.skipAnchorPass = true;
     persistDeps.deadlineMs = startedAt + CURRENT_REREAD_DRAIN_BUDGET_MS;
     persistDeps.now = now;
-    // Drafts stay with the cycle, also for an IPO whose files are about to be purged.
-    budget.finalsOnly = true;
     for (const { ipo } of visits) {
+      // Drafts stay with the cycle, also for an IPO whose files are about to be purged.
+      budget.finalsOnly = !namedIds.has(ipo.id);
       if (now() - startedAt >= CURRENT_REREAD_DRAIN_BUDGET_MS || budget.remaining <= 0) break;
       const before = now();
       try {

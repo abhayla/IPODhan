@@ -26,8 +26,101 @@ permissions:
   actions: read
 
 jobs:
+  # Offer documents first (row E-checker-documents-not-downloaded). BSE's listing host times out from GitHub runners and
+  # SEBI cuts some downloads; the server already stores its own copy of each. "probe" reads every document at its source,
+  # "copies" hands over the stored copy of only the ones that failed, "measure" reads those and names what is still unread.
+  probe:
+    name: Read offer documents at the source
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      shas: ${{ steps.probe.outputs.shas }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Read the documents
+        id: probe
+        continue-on-error: true
+        env:
+          SLOT: ${{ inputs.slot || 'prod' }}
+        run: |
+          case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
+          sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
+          node scripts/audit-release-values.mjs --prod "$base" --probe unread.json
+          echo "shas=$(jq -r '[.[][].sha256 | select(. != null)] | unique | join(",")' unread.json)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-check-doc-text
+          path: /tmp/release-value-docs/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
+
+  # READ-ONLY on the server, the same store walk as document-copies-read.yml: a file is handed over only when its bytes
+  # have the fingerprint asked for. No database, no write, no env value or server path printed. It does nothing while
+  # any deploy is running.
+  copies:
+    name: Stored copies of unread documents
+    needs: probe
+    if: ${{ !cancelled() && needs.probe.outputs.shas != '' }}
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 10
+    permissions:
+      actions: read
+    steps:
+      - name: Collect the stored copies (read only)
+        shell: bash
+        env:
+          SHAS: ${{ needs.probe.outputs.shas }}
+          GH_TOKEN: ${{ github.token }}
+          ROOT: /var/www/ipodhan
+          MAX_TOTAL_MB: '600'
+        run: |
+          set -uo pipefail
+          OUT="$RUNNER_TEMP/doc-copies"; rm -rf -- "$OUT"; mkdir -p "$OUT"
+          printf '%s' "$SHAS" | grep -Eq '^[0-9a-f]{64}(,[0-9a-f]{64})*$' || { echo "REFUSED: not a list of sha256 fingerprints"; exit 1; }
+          running=$(curl -sf --max-time 30 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/workflows/deploy-linux.yml/runs?status=in_progress&per_page=1" \
+            | grep -oE '"total_count": *[0-9]+' | grep -oE '[0-9]+$') || running=unknown
+          if [ "$running" != 0 ]; then echo "::warning::stored copies not read: deploys running=$running"; exit 0; fi
+          STORES=("$ROOT/shared/prospectus" "$ROOT/prospectus")
+          for slot in prod staging; do
+            S="$(grep -E '^PROSPECTUS_STORE_DIR=' "$ROOT/shared/env/$slot/scraper.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"'"'" || true)"
+            [ -z "$S" ] || STORES+=("$S")
+          done
+          total=0
+          IFS=',' read -r -a WANT <<< "$SHAS"
+          for sha in "${WANT[@]}"; do
+            found=''
+            for store in "${STORES[@]}"; do
+              [ -d "$store" ] || continue
+              while IFS= read -r -d '' f; do
+                if [ "$(sha256sum -- "$f" 2>/dev/null | cut -c1-64)" = "$sha" ]; then found="$f"; break; fi
+              done < <(find "$store" -type f -name "*-${sha:0:8}.pdf" -print0 2>/dev/null)
+              [ -z "$found" ] || break
+            done
+            if [ -z "$found" ]; then echo "DOCMISSING $sha"; continue; fi
+            total=$(( total + $(stat -c %s -- "$found") ))
+            if [ "$total" -gt $(( MAX_TOTAL_MB * 1048576 )) ]; then echo "DOCTOOBIG $sha"; continue; fi
+            cp -- "$found" "$OUT/$sha.pdf" && echo "DOCCOPY $sha"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: page-check-doc-copies
+          path: ${{ runner.temp }}/doc-copies/
+          retention-days: 1
+          overwrite: true
+          if-no-files-found: ignore
+      - name: Remove the working copies
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/doc-copies"
+
   measure:
     name: Nightly IPO page check
+    needs: [probe, copies]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -46,10 +139,23 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=page-night-$SLOT&per_page=1" --jq '.artifacts[0].workflow_run.id // empty') || id=""
           : > baseline-lost.txt
           if [ -n "$id" ] && ! gh run download "$id" -n "page-night-$SLOT" -D previous; then echo "the earlier result could not be downloaded" > baseline-lost.txt; fi
+      - name: Documents already read at the source
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: page-check-doc-text
+          path: /tmp/release-value-docs
+      - name: Stored copies of the unread documents
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: page-check-doc-copies
+          path: doc-copies
       - name: Read the production version and switches
         run: |
           set -uo pipefail
           curl -sf --max-time 30 https://ipodhan.com/api/version | jq -er .data.sha > prod-sha.txt || : > prod-sha.txt
+          curl -sf --max-time 30 https://staging.ipodhan.com/api/version | jq -er .data.sha > staging-sha.txt || : > staging-sha.txt
           run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-preflight.yml/runs?status=success&per_page=30" --jq '[.workflow_runs[]|select(.display_title|endswith("slot=prod"))][0]|"\(.id) \(.created_at)"') || run=""
           echo "${run#* }" > preflight-at.txt
           if [ -n "$run" ] && gh api "repos/$GITHUB_REPOSITORY/actions/runs/${run%% *}/logs" > preflight.zip; then
@@ -60,7 +166,7 @@ jobs:
         continue-on-error: true
         run: |
           case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
-          node scripts/audit-page-completeness.mjs --base "$base" --out tonight
+          node scripts/audit-page-completeness.mjs --base "$base" --out tonight --save pages
       - name: Check shown values against exchange and filing
         id: values
         continue-on-error: true
@@ -68,19 +174,30 @@ jobs:
         run: |
           case "$SLOT" in staging) base=https://staging.ipodhan.com ;; *) base=https://ipodhan.com ;; esac
           sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
-          node scripts/audit-release-values.mjs --staging "$base" --all --out values
+          node scripts/audit-release-values.mjs --staging "$base" --all --copies doc-copies --out values
       - name: Compare and write the result
         run: |
           code=0
           node scripts/page-night-report.mjs --current tonight --previous previous/page-completeness.json \
-            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
+            --values values/release-values.json --value-outcome "${{ steps.values.outcome }}" --baseline-lost "$(cat baseline-lost.txt)" --prod-sha "$(cat prod-sha.txt)" --staging-sha "$(cat staging-sha.txt)" --preflight-log preflight.log --preflight-at "$(cat preflight-at.txt)" \
             --out tonight || code=$?
           echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
           # The morning routine reads this line: a cloud session can read job logs but cannot download artifacts.
-          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,newRows,total:.counts.total}' tonight/result.json)"
+          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,versions,newRows,total:.counts.total}' tonight/result.json)"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
+      - name: Score every printed value (tables, price change, volume)
+        if: always() && steps.count.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          python3 scripts/page_score.py --pages pages --checker tonight/page-completeness.json --out tonight \
+            --values values/release-values.json --api values/staging.json --filings /tmp/release-value-docs --bhav bhav \
+            --previous previous/page-score.json
+          [ -f tonight/page-score.md ] && sed -n '1,/^## Each IPO/p' tonight/page-score.md >> "$GITHUB_STEP_SUMMARY"
+          [ -f tonight/page-score.json ] && echo "PROVEN_JSON $(jq -c .proven tonight/page-score.json)"
+          [ -f tonight/page-score.json ] && echo "SCORE_JSON $(jq -c .totals tonight/page-score.json)"
       - name: Keep the result for tomorrow
         if: always() && hashFiles('tonight/page-completeness.json') != ''
         uses: actions/upload-artifact@v4

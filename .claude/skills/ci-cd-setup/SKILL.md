@@ -4,7 +4,7 @@ description: >
   Set up CI/CD pipelines for GitHub Actions or GitLab CI. Covers workflow syntax,
   pipeline stages, caching, artifacts, secrets, deployment stages, matrix builds,
   notifications, and optimization. Use when creating, improving, or debugging CI/CD
-  pipelines. NOT for full project scaffolding (use /project-scaffold) or deployment
+  pipelines. NOT for deployment
   strategy design (use /deploy-strategy).
 allowed-tools: "Bash Read Grep Glob Write Edit"
 argument-hint: "<platform: github-actions|gitlab-ci> [options: stages, caching, secrets, deploy, matrix, notifications]"

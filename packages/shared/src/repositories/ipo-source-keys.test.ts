@@ -11,6 +11,8 @@ import {
   planSourceKeyWrite,
   findSourceKeyHits,
   resolveBySourceKeys,
+  sameIpoByOwnKey,
+  sameIpoBySymbol,
   SourceKeyHeldError,
   SOURCE_KEY_NO_WRITE_ERROR_NAMES,
   type SourceKeyRef,
@@ -18,7 +20,13 @@ import {
 import { resolveIpoRow } from './ipo-identity';
 import { logger } from '../logger';
 import type { IPORepository } from './ipo-repository';
-import { withSourceKeyLineage, noteSourceKeyBind, sourceKeyLineageFor } from './source-key-lineage';
+import {
+  withSourceKeyLineage,
+  noteSourceKeyBind,
+  sourceKeyLineageFor,
+  noteExchangeRevisionProof,
+  exchangeRevisionProvenFor,
+} from './source-key-lineage';
 import { FieldSourcesRepository } from './field-sources-repository';
 import { REPOINT_TABLES, checkMergeEligibility, assessRelaunch, relaunchException } from '../utils/duplicate-ipo-merge';
 
@@ -343,5 +351,79 @@ describe('NSE series spellings EQ and EQUITY are one key', () => {
     const { db } = fakeKeyDb([stored]);
     const sme: SourceKeyRef[] = [{ ...live[0]!, keyValue: 'SUPREET|SME' }];
     await expect(planSourceKeyWrite(db as never, 'supreet', sme)).resolves.toMatchObject({ ok: false });
+  });
+});
+
+// Requirement 6.2 (row W6-09): an exchange record counts as the row's own IPO only by its own number
+// or its symbol, AND a matching name or CIN. A name alone is no proof.
+describe('6.2 proof that an exchange record is the same IPO', () => {
+  const row = { companyName: 'Acme Widgets Limited', cin: null, offeringType: 'IPO', symbol: 'ACME' };
+  const nse = [{ keyType: 'NSE_ISSUE' }];
+  const cinA = 'U11111MH2001PLC111111';
+  const cinB = 'U22222MH2002PLC222222';
+
+  it.each([
+    ['NSE_ISSUE', true],
+    ['BSE_IPO_NO', true],
+    ['CG_PAGE_ID', false],
+  ])('own number %s with the same name: %s', (keyType, expected) => {
+    expect(sameIpoByOwnKey({ companyName: 'Acme Widgets Limited' }, row, [{ keyType }])).toBe(expected);
+  });
+
+  it.each([
+    ['ACME WIDGETS LTD', true],
+    ['Acme Widgets Ltd.', true],
+    ['Acme Widgets Pvt Ltd', true],
+    ['Acme, Widgets Limited', true],
+    ['Acme Widgets (India) Limited', true],
+    ['Acme Widgets India Limited', false],
+    ['Acme & Widgets Limited', true],
+    ['Acme and Widgets Limited', false],
+    ['Marrow Foods Limited', false],
+    ['', false],
+  ])('name "%s": own number and symbol both say %s', (companyName, expected) => {
+    expect(sameIpoByOwnKey({ companyName }, row, nse)).toBe(expected);
+    expect(sameIpoBySymbol({ companyName, symbol: 'acme ' }, row)).toBe(expected);
+  });
+
+  it('a name alone is no proof: no key, no symbol, or another symbol', () => {
+    const companyName = 'Acme Widgets Limited';
+    expect(sameIpoByOwnKey({ companyName }, row, [])).toBe(false);
+    expect(sameIpoBySymbol({ companyName }, row)).toBe(false);
+    expect(sameIpoBySymbol({ companyName, symbol: 'OTHER' }, row)).toBe(false);
+    expect(sameIpoBySymbol({ companyName, symbol: 'ACME' }, { ...row, symbol: null })).toBe(false);
+  });
+
+  it('the CIN decides when both sides know it, whatever the name says', () => {
+    const stored = { ...row, cin: cinA };
+    expect(sameIpoByOwnKey({ companyName: 'Renamed Limited', cin: cinA }, stored, nse)).toBe(true);
+    expect(sameIpoByOwnKey({ companyName: 'Acme Widgets Limited', cin: cinB }, stored, nse)).toBe(false);
+    expect(sameIpoByOwnKey({ companyName: 'Acme Widgets Limited' }, stored, nse)).toBe(true);
+  });
+
+  it('an FPO record is never the IPO row\'s record', () => {
+    const record = { companyName: 'Acme Widgets Limited', symbol: 'ACME', detectedOfferingType: 'FPO' };
+    expect(sameIpoByOwnKey(record, row, nse)).toBe(false);
+    expect(sameIpoBySymbol(record, row)).toBe(false);
+    expect(sameIpoBySymbol(record, { ...row, offeringType: 'FPO' })).toBe(true);
+  });
+
+  it('a record that names only a non-exchange source proves nothing by a symbol', () => {
+    const record = { companyName: 'Acme Widgets Limited', symbol: 'ACME' };
+    expect(sameIpoBySymbol({ ...record, sourceKeys: [{ source: 'CHITTORGARH' }] }, row)).toBe(false);
+    expect(sameIpoBySymbol({ ...record, sourceKeys: [{ source: 'BSE' }] }, row)).toBe(true);
+    expect(sameIpoBySymbol({ ...record, sourceKeys: null }, row)).toBe(true);
+  });
+
+  it('a proof holds for one row inside one record scope only', async () => {
+    noteExchangeRevisionProof('a');
+    expect(exchangeRevisionProvenFor('a')).toBe(false);
+    await withSourceKeyLineage(async () => {
+      expect(exchangeRevisionProvenFor('a')).toBe(false);
+      noteExchangeRevisionProof('a');
+      expect(exchangeRevisionProvenFor('a')).toBe(true);
+      expect(exchangeRevisionProvenFor('b')).toBe(false);
+    });
+    await withSourceKeyLineage(async () => expect(exchangeRevisionProvenFor('a')).toBe(false));
   });
 });

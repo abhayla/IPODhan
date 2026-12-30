@@ -275,6 +275,112 @@ describe('a later, better read', () => {
   });
 });
 
+/**
+ * Veritas Finance (staging, 2026-12-25): the draft was once read with profit 4 where it prints 2,450.52, so the
+ * RHP's correct profit looked 600 times wrong and the whole profit row was held. Figures: RHP page 314, Rs million.
+ */
+describe('a draft profit that was misread, beside a final document that proves its own (OD-357)', () => {
+  // Veritas RHP page 293, Rs million: profit, net worth, printed average net worth, return on average net worth.
+  const netWorth = [23295.54, 27831.75, 31276.62];
+  const average = [19974.02, 25612.75, 29375.55];
+  const printed = [2450.52, 2951.12, 3303.95];
+  const returns = [12.27, 11.52, 11.25];
+  const draft = (opts: Record<string, unknown> = {}) => [
+    row(2024, '11112.03', '4', { unit: 'MILLION', netWorth: '23295.54', ...opts }),
+  ];
+  const years = (values: number[]) => f(Object.fromEntries(values.map((v, i) => [String(2024 + i), v])));
+  const final = (o: { pat?: number[]; ronw?: number[] | null; nw?: number[]; avg?: number[] | null } = {}) => {
+    const { pat = printed, ronw = returns, nw = netWorth, avg = average } = o;
+    return extraction(
+      {
+        revenue_by_fy: years([11112.03, 15506.79, 18442.11]),
+        pat_by_fy: years(pat),
+        net_worth_by_fy: years(nw),
+        period_figures: f(
+          (ronw ?? []).map((v, i) => ({ fiscalYear: 2024 + i, periodEnd: `${2024 + i}-03-31`, partYear: false, ronw: v }))
+        ),
+        // The reader hands the average over in crore, a tenth of the printed million.
+        average_net_worth: f((avg ?? []).map((v, i) => ({ fiscalYear: 2024 + i, value: v / 10 }))),
+      },
+      'MILLION'
+    );
+  };
+  const deps = (rows = draft()) => makeDeps({ rows, statements: statementReceipts('DRHP', rows), financial: [] });
+  const pats = (s: ReturnType<typeof makeDeps>) => [2024, 2025, 2026].map((y) => s.table.get(y)?.pat ?? null);
+  const all = ['2450.52', '2951.12', '3303.95'];
+
+  it('writes the profit of every year, and never stores the average', async () => {
+    const s = deps();
+    await persist(s.deps, final(), 'RHP');
+    expect(pats(s)).toEqual(all);
+    expect(s.fd.profitFy2024).toBe('245.05');
+    expect(Object.values(s.table.get(2024) ?? {})).not.toContain('19974.02');
+  });
+
+  it('writes it on a later read of a row an earlier read left blank (the stored staging state)', async () => {
+    const rows = [row(2024, '11112.03', null, { unit: 'MILLION', netWorth: '23295.54' }), row(2025, '15506.79', null, { unit: 'MILLION' })];
+    const own = printed.map((v, i) => receipt('RHP', `${2024 + i}:RESTATED`, 'pat', String(v), 'RHP-9'));
+    const s = makeDeps({ rows, statements: [...statementReceipts('DRHP', draft()), ...own], financial: [] });
+    await persist(s.deps, final(), 'RHP');
+    expect(pats(s)).toEqual(all);
+  });
+
+  it('refuses a profit half as large again as its own return gives', async () => {
+    const s = deps();
+    await persist(s.deps, final({ pat: [2450.52, 2951.12 * 1.5, 3303.95] }), 'RHP');
+    expect(pats(s)).toEqual(['2450.52', null, '3303.95']);
+  });
+
+  it('leaves an earlier year blank when nothing the document prints ties it, and writes the later ones', async () => {
+    // Anjali Labtech: no average row; FY24 has no opening net worth; the draft's net worth was misread.
+    const real = [1723.31, 3185.63, 5189.63];
+    const profit = [900.61, 1467.88, 2009.23];
+    const ronw = [70.51, 59.82, 48.01];
+    const rows = [19.62, 42.98, 215.99].map((v, i) =>
+      row(2024 + i, String([11112.03, 15506.79, 18442.11][i]), String(profit[i]), { unit: 'MILLION', netWorth: String(v) })
+    );
+    const s = deps(rows);
+    await persist(s.deps, final({ pat: profit, nw: real, ronw, avg: null }), 'RHP');
+    expect([2024, 2025, 2026].map((y) => s.table.get(y)?.netWorth ?? null)).toEqual([null, '3185.63', '5189.63']);
+  });
+
+  it('averages with an opening net worth stored in another unit', async () => {
+    const real = [1723.31, 3185.63, 5189.63];
+    const profit = [900.61, 1467.88, 2009.23];
+    const rows = [
+      row(2024, '11112.03', '900.61', { unit: 'MILLION', netWorth: '19.62' }),
+      row(2025, '15506.79', '146.788', { unit: 'CRORE', netWorth: '4.298' }),
+    ];
+    const s = deps(rows);
+    await persist(s.deps, final({ pat: profit, nw: real, ronw: [70.51, 59.82, 48.01], avg: null }), 'RHP');
+    expect(s.table.get(2025)?.netWorth).toBe('318.56');
+  });
+
+  it.each([
+    ['ties in only one year', final({ pat: [2450.52, 9000, 9000] })],
+    ['prints returns of 100% or more', final({ pat: average.map((v) => v * 1.2), ronw: [120, 120, 120] })],
+    ['prints returns under 1%, which a much smaller profit would also tie', final({ pat: [39.95, 51.23, 58.75], ronw: [0.2, 0.2, 0.2] })],
+  ])('takes no proof past a draft with no return when the final document %s', async (_name, x) => {
+    const s = deps();
+    await persist(s.deps, x, 'RHP');
+    expect(pats(s)).toEqual([null, null, null]);
+  });
+
+  it.each([
+    ['prints no return on net worth', final({ ronw: null }), draft()],
+    ['has no printed average, so the first year does not tie', final({ avg: null }), draft()],
+    ['prints an average that does not tie, though closing net worth would', final({ avg: [30000, 25612.75, 29375.55], ronw: [10.52, 11.52, 11.25] }), draft()],
+    ['has a profit ten times its own return', final({ pat: printed.map((v) => v * 10) }), draft()],
+    ['is in lakh where it says million, a draft that ties on its own', final({ pat: printed.map((v) => v * 10), nw: netWorth.map((v) => v * 10), avg: average.map((v) => v * 10) }), draft({ pat: '2450.52' })],
+    ['is beside a draft return far from its own', final({ pat: printed.map((v) => v * 10), ronw: returns.map((v) => v * 10) }), draft({ pat: '2450.52', ronw: '12.27' })],
+  ])('holds the profit when the final document %s', async (_name, x, rows) => {
+    const s = deps(rows);
+    const summary = await persist(s.deps, x, 'RHP');
+    expect([2025, 2026].map((y) => s.table.get(y)?.pat ?? null)).toEqual([null, null]);
+    expect(summary.skipped_failed_check.join()).toContain('financial_statements FY2024/RESTATED pat');
+  });
+});
+
 describe('a second read of a misread document', () => {
   const misread = extraction({ revenue_by_fy: series(1259661, 666048.8, 1359447.9), pat_by_fy: series(3391.31, 1447.87, 4276.11) });
   const own = [2023, 2024, 2025].flatMap((y, i) => [

@@ -16,8 +16,14 @@
  * WHAT IS FINAL (E-final-subscription-early): the exchange sends no "final" mark, so a figure is
  * final only when two readings taken after bidding closed agree, the second on a later IST day;
  * that fact is then recorded against the snapshot, which is what lets the page say "Final".
- * Until then, and whenever the stored reading is from before the close or has no share counts,
- * the IPO is asked again for FINAL_PASS_REASK_DAYS days.
+ * Until then, and whenever the stored reading is from before the close or has no share counts (in
+ * total or for a category that states a multiple), the IPO is asked again for FINAL_PASS_REASK_DAYS days.
+ * A stored total is replaced by a LOWER one, and a confirmed figure gets another or a newly filled category
+ * multiple, only when the same reading (total and categories) comes on two different IST days after the close
+ * with no different reading between them (requirement 1.28). Two readings on one day never confirm anything.
+ * A reading refused for what it says (a category gone, a zero lower total, no exchange time) still counts as
+ * a different one; an answer timed before the close, or one a source held to strict checks cannot vouch for,
+ * is not a reading of the closed book and counts for nothing.
  *
  * SOURCE: NSE `/api/ipo-active-category`, whole-market (CONSOLIDATED), the only exchange
  * endpoint carrying both books. A BSE-only IPO has one book, so BSE's answer is its final
@@ -32,23 +38,26 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
+import { categoryFigures, changesSharesBid, fillsBidOnlyCategory, lacksStoredFigure, readingCorrectsCategory, readingGainsCounts, storedHundredths, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
+import { SUBSCRIPTION_CATEGORY_KEYS } from '../services/subscription-reading-rules.js';
 
 /** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
 /** An IPO whose figure is not yet final, or has no share counts (D94), is asked again for this many days after its close. */
 export const FINAL_PASS_REASK_DAYS = 30;
-/** Attempts per IPO across the whole window; a failed attempt is retried by a later wake, never in a loop. */
+/** Attempts per IPO (per IST day up to FINAL_PASS_DAILY_ATTEMPTS_DAYS); a failed attempt is retried by a later wake. */
 export const FINAL_PASS_MAX_ATTEMPTS = 6;
+/** Up to this many days after the close the attempt cap is per IST day, so a used-up IPO is asked again by itself. */
+export const FINAL_PASS_DAILY_ATTEMPTS_DAYS = 7;
 /**
  * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
- * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only).
+ * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only;
+ * 3: category share counts and NSE SME category bids).
  */
-export const FINAL_SUBSCRIPTION_READER_VERSION = 2;
+export const FINAL_SUBSCRIPTION_READER_VERSION = 3;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
-/** Totals within this of each other are the same figure (matches the snapshot guard's rounding epsilon). */
-const SAME_FIGURE_EPSILON = 0.005;
 const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Longer than the re-ask window, so a confirmed figure is not read again. */
@@ -104,6 +113,8 @@ export interface StoredReading {
   /** The reading's own time (the exchange's, when it sends one). */
   at: string | Date;
   hasShares: boolean;
+  /** The stored share counts and multiples, to tell whether a new answer adds any. */
+  counts?: SubscriptionCounts;
   /** A Chittorgarh fill, which an exchange's lower figure may replace. */
   chittorgarhFill?: boolean;
   /** True when this snapshot is already recorded as confirmed final. */
@@ -113,16 +124,24 @@ export interface StoredReading {
 export interface FinalPassDeps {
   loadCandidates(fromIso: string, toIso: string): Promise<FinalPassCandidate[]>;
   isDone(ipoId: string, stage: FinalPassStage): Promise<boolean>;
-  /** Counts this attempt and returns its 1-based number, or 0 when an attempt was made less than the spacing ago. Must throw when state cannot be kept. */
-  claimAttempt(ipoId: string): Promise<number>;
+  /**
+   * Counts this attempt and returns its 1-based number, or 0 when an attempt was made less than the spacing ago.
+   * `day` starts a separate count for that IST day. Must throw when state cannot be kept.
+   */
+  claimAttempt(ipoId: string, day?: string): Promise<number>;
   markDone(ipoId: string, stage: FinalPassStage): Promise<void>;
   fetchFinal(candidate: FinalPassCandidate): Promise<ScrapedSubscription | null>;
   /** The newest persisted reading for the IPO, or null when none. */
   latest(candidate: FinalPassCandidate): Promise<StoredReading | null>;
   /** Records that this snapshot is the confirmed final figure. */
   confirm(candidate: FinalPassCandidate, snapshotId: string): Promise<void>;
+  /** The last reading and the IST day it was first seen in a row ("<day>|<total and category figures>"), or null. */
+  heldCorrection(ipoId: string): Promise<string | null>;
+  holdCorrection(ipoId: string, figures: string | null): Promise<void>;
   /** Writes through createSubscriptionSnapshot; null when its own guard declined the write. */
-  persist(ipoId: string, subscription: ScrapedSubscription): Promise<string | null>;
+  persist(ipoId: string, subscription: ScrapedSubscription, options?: { lowerRepeatedAfterClose: true }): Promise<string | null>;
+  /** The answer as the write door would store it (subscription-reading-rules); absent = unchanged. */
+  asStored?(candidate: FinalPassCandidate, fetched: ScrapedSubscription): Promise<ScrapedSubscription>;
   /** True when an admin lock or subscription field protection covers the IPO. */
   isProtected(ipoId: string): Promise<boolean>;
 }
@@ -161,10 +180,51 @@ export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: str
   if (Date.parse(fetched.timestamp) < biddingCutoffMs(closeDate)) return 'the exchange answer is timed before bidding closed';
   if (!strict) return null;
   if (!(fetched.totalSubscription > 0)) return 'the exchange answered a zero total';
-  if (previous !== null && fetched.totalSubscription < previous - SAME_FIGURE_EPSILON) {
+  if (previous !== null && storedHundredths(fetched.totalSubscription) < storedHundredths(previous)) {
     return `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`;
   }
   return fetched.fetchTimed ? 'the answer carries no exchange time' : null;
+}
+
+/**
+ * A category the reading states while the stored row shows none (a stored 0.00 was never read).
+ * bNII and sNII count too; where they are blank on purpose (OD-277) the write rules take them off the reading.
+ */
+function fillsBlankCategory(reading: object, stored: object): boolean {
+  const next = reading as SubscriptionCounts;
+  const last = stored as SubscriptionCounts;
+  return SUBSCRIPTION_CATEGORY_KEYS.some(
+    ([times, , bid]) => (!(Number(last[times] ?? 0) > 0) && Number(next[times] ?? 0) > 0) || fillsBidOnlyCategory(next, last, times, bid)
+  );
+}
+
+const isSubCategory = (times: string): boolean => times === 'bNIISubscription' || times === 'sNIISubscription';
+
+/**
+ * A category the stored row shows that the reading does not state at all. bNII and sNII are asked separately, of
+ * the source's own answer: the write rules take them off a BSE SME on purpose (OD-277).
+ */
+function takesCategoryOff(reading: object, stored: object, subCategories = false): boolean {
+  const next = reading as SubscriptionCounts;
+  const last = stored as SubscriptionCounts;
+  return SUBSCRIPTION_CATEGORY_KEYS.some(([times, , bid]) => isSubCategory(times) === subCategories && lacksStoredFigure(next, last, times, bid));
+}
+
+/** bNII or sNII stated by both with another figure. */
+function changesSubCategory(reading: object, stored: object): boolean {
+  const next = reading as SubscriptionCounts;
+  const last = stored as SubscriptionCounts;
+  return SUBSCRIPTION_CATEGORY_KEYS.some(
+    ([times, , bid]) =>
+      isSubCategory(times) &&
+      ((Number(last[times] ?? 0) > 0 && (next[times] ?? '') !== '' && storedHundredths(next[times]) !== storedHundredths(last[times])) ||
+        changesSharesBid(next, last, bid))
+  );
+}
+
+function parseHeld(value: string | null): { day: string; figures: string } | null {
+  const at = value?.indexOf('|') ?? -1;
+  return value && at > 0 ? { day: value.slice(0, at), figures: value.slice(at + 1) } : null;
 }
 
 export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
@@ -197,7 +257,10 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
         : await deps.isDone(c.id, 'final');
       if (marked && settled) continue;
       if (stage === 'close-day' && (await deps.isDone(c.id, 'close-day'))) continue;
-      const attempt = await deps.claimAttempt(c.id);
+      const daily = daysSince <= FINAL_PASS_DAILY_ATTEMPTS_DAYS;
+      // Past the daily cap, a reading already waiting since today must not spend the remaining attempts.
+      if (!daily && parseHeld(await deps.heldCorrection(c.id))?.day === today) continue;
+      const attempt = await deps.claimAttempt(c.id, daily ? today : undefined);
       if (attempt === 0) continue;
       if (attempt > FINAL_PASS_MAX_ATTEMPTS) {
         items.push({ ...base, outcome: 'ATTEMPTS_EXHAUSTED', attempt });
@@ -205,6 +268,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       }
       if (await deps.isProtected(c.id)) {
         // An admin owns this IPO's subscription; nothing here may overwrite it, so it is done, not retried.
+        // A reading held from before the lock is not the first of two after it.
+        await deps.holdCorrection(c.id, `${today}|protected`);
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'PROTECTED', attempt });
         continue;
@@ -220,28 +285,61 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       }
       const previous = stored?.total ?? null;
       const figures = { attempt, previousTotal: previous, finalTotal: fetched.totalSubscription };
-      // A proven source (NSE mainboard) is held only to the close; the others to the full checks.
-      const floor = stored?.chittorgarhFill ? null : previous;
-      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, floor, !!c.unproven);
+      // A proven source (NSE mainboard) is held only to the close; the others to the full checks. A lower total
+      // is not refused here: it waits below for a later day's reading to repeat it.
+      const doubt = exchangeAnswerDoubt(fetched, c.closeDate, null, !!c.unproven);
       if (doubt) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: doubt });
         continue;
       }
-      const sharesMissing = !!fetched.sharesOffered && !stored?.hasShares;
-      const agrees = !!stored && takenAfterClose(stored.at) && !sharesMissing && Math.abs(stored.total - fetched.totalSubscription) < SAME_FIGURE_EPSILON;
+      const read = deps.asStored ? await deps.asStored(c, fetched) : fetched;
+      const ruled = stored?.counts ? read : null;
+      const sharesMissing = ruled ? readingGainsCounts(ruled, stored!.counts!) : !!fetched.sharesOffered && !stored?.hasShares;
+      const sameTotal = !!stored && takenAfterClose(stored.at) && storedHundredths(stored.total) === storedHundredths(fetched.totalSubscription);
+      const corrected = !!ruled && readingCorrectsCategory(ruled, stored!.counts!);
+      const fillsBlank = !!ruled && fillsBlankCategory(ruled, stored!.counts!);
+      const otherSub = !!ruled && changesSubCategory(ruled, stored!.counts!);
+      const agrees = sameTotal && !sharesMissing && !corrected && !(stored!.confirmed && (fillsBlank || otherSub));
+      // A Chittorgarh fill is a stand-in, so the exchange's own figure replaces it at once, lower or not.
+      const lower = !!stored && !stored.chittorgarhFill && storedHundredths(fetched.totalSubscription) < storedHundredths(stored.total);
+      const needsLaterDay = lower || (sameTotal && stored!.confirmed && (corrected || fillsBlank || otherSub));
+      const readFigures = `${storedHundredths(fetched.totalSubscription)};${categoryFigures(read)}`;
+      const held = parseHeld(await deps.heldCorrection(c.id));
+      const repeats = held?.figures === readFigures;
+      // Every different reading starts a new run. One with no exchange time is never the first of the two.
+      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.fetchTimed ? 'untimed' : readFigures}`);
+      // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
+      if (fetched.fetchTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
+        continue;
+      }
+      // A lower or a confirmed figure is never written by a reading that would blank one of its categories.
+      const blanks = !!ruled && (takesCategoryOff(ruled, stored!.counts!) || takesCategoryOff(fetched, stored!.counts!, true));
+      if ((lower && !(fetched.totalSubscription > 0)) || (blanks && !agrees && (lower || stored!.confirmed))) {
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `the total ${fetched.totalSubscription} is zero or lacks a category the stored figure shows` });
+        continue;
+      }
+      const repeatedFromEarlierDay = repeats && held!.day < today;
+      if (needsLaterDay && !repeatedFromEarlierDay) {
+        if (stage === 'close-day') await deps.markDone(c.id, stage);
+        const what = lower ? `the total is below the stored ${previous}` : 'a category differs from the confirmed figure';
+        items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `${what}; a reading on a later day must repeat it` });
+        continue;
+      }
       if (agrees) {
-        // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
-        if (stage !== 'close-day' && fetched.fetchTimed) {
-          items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
-          continue;
+        if (stage !== 'close-day') {
+          // Nothing remembered means the stored reading predates this memory, and this one agrees with it.
+          if (held && !repeatedFromEarlierDay && !stored!.confirmed) {
+            items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'not yet repeated from an earlier day with nothing different between' });
+            continue;
+          }
+          await deps.confirm(c, stored!.id);
         }
-        // Two readings the same evening are not yet "a later day".
-        if (stage !== 'close-day') await deps.confirm(c, stored!.id);
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', ...figures });
         continue;
       }
-      const written = await deps.persist(c.id, fetched);
+      const written = lower ? await deps.persist(c.id, fetched, { lowerRepeatedAfterClose: true }) : await deps.persist(c.id, fetched);
       if (written === null) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the snapshot guard declined the write' });
         if (attempt === FINAL_PASS_MAX_ATTEMPTS && !quiet) errors.push(`final-subscription ${c.companyName} (${c.id}): write declined on every attempt (previous ${previous}, fetched ${fetched.totalSubscription})`);
@@ -250,6 +348,11 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       // A newly written figure is not final until a later read agrees with it. The close-day mark only
       // stops a second read the same evening.
       if (stage === 'close-day') await deps.markDone(c.id, stage);
+      // Two days agreed on this reading, or counts alone were added to a confirmed figure: it is final.
+      else if (needsLaterDay) {
+        await deps.confirm(c, written);
+        await deps.markDone(c.id, stage);
+      } else if (sameTotal && stored!.confirmed) await deps.confirm(c, written);
       items.push({ ...base, outcome: 'WRITTEN', ...figures });
     } catch (error) {
       const cause = error instanceof Error ? `${error.message}${error.cause ? ` (cause: ${String(error.cause)})` : ''}` : String(error);
@@ -290,15 +393,21 @@ export interface FinalPassRedis {
 }
 
 export function finalPassDoneKey(ipoId: string, stage: FinalPassStage): string {
-  return `subscription:final:done:${stage}:${ipoId}`;
+  // A late "shares" mark says what one reader could find, so a newer reader asks again.
+  const reader = stage === 'shares' ? `:reader${FINAL_SUBSCRIPTION_READER_VERSION}` : '';
+  return `subscription:final:done:${stage}${reader}:${ipoId}`;
+}
+
+export function finalPassHeldKey(ipoId: string): string {
+  return `subscription:final:held:${ipoId}`;
 }
 
 export function finalPassSpacingKey(ipoId: string): string {
   return `subscription:final:spacing:${ipoId}`;
 }
 
-export function finalPassAttemptsKey(ipoId: string): string {
-  return `subscription:final:attempts:reader${FINAL_SUBSCRIPTION_READER_VERSION}:${ipoId}`;
+export function finalPassAttemptsKey(ipoId: string, day?: string): string {
+  return `subscription:final:attempts:reader${FINAL_SUBSCRIPTION_READER_VERSION}:${ipoId}${day ? `:${day}` : ''}`;
 }
 
 export interface FinalPassProductionPorts {
@@ -308,6 +417,7 @@ export interface FinalPassProductionPorts {
   latest: FinalPassDeps['latest'];
   confirm: FinalPassDeps['confirm'];
   persist: FinalPassDeps['persist'];
+  asStored?: FinalPassDeps['asStored'];
   isProtected: FinalPassDeps['isProtected'];
 }
 
@@ -369,9 +479,9 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
       });
     },
     isDone: async (ipoId, stage) => (await redis.get(finalPassDoneKey(ipoId, stage))) !== null,
-    claimAttempt: async (ipoId) => {
+    claimAttempt: async (ipoId, day) => {
       if (!(await redis.setIfAbsent(finalPassSpacingKey(ipoId), FINAL_PASS_ATTEMPT_SPACING_SECONDS))) return 0;
-      const key = finalPassAttemptsKey(ipoId);
+      const key = finalPassAttemptsKey(ipoId, day);
       const n = await redis.incr(key);
       if (n === 1) await redis.expire(key, ATTEMPTS_TTL_SECONDS);
       return n;
@@ -379,10 +489,15 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
     markDone: async (ipoId, stage) => {
       await redis.set(finalPassDoneKey(ipoId, stage), new Date().toISOString(), 'EX', DONE_TTL_SECONDS);
     },
+    heldCorrection: async (ipoId) => (await redis.get(finalPassHeldKey(ipoId))) || null,
+    holdCorrection: async (ipoId, held) => {
+      await redis.set(finalPassHeldKey(ipoId), held ?? '', 'EX', DONE_TTL_SECONDS);
+    },
     fetchFinal: ports.fetchFinal,
     latest: ports.latest,
     confirm: ports.confirm,
     persist: ports.persist,
+    asStored: ports.asStored,
     isProtected: ports.isProtected,
   };
 }

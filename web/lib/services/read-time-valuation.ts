@@ -17,18 +17,25 @@ type ValuationIpo = Parameters<typeof hideNotApplicableRows>[0] &
   GatedIpo & { id: string; priceRangeMax: number | null; issueSize: string | null };
 
 /** Market cap and P/E for one IPO, loaded for an API route. A read that fails shows blank. */
-export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeValuation> {
+export async function readTimeValuationFor(
+  ipo: ValuationIpo,
+  /** Already read by a caller that values many IPOs at once. */
+  figureEvidence?: Awaited<ReturnType<typeof figureEvidenceOf>>,
+  /** A caller that caches the answer passes true, so a failed read is never stored as a blank figure. */
+  strict = false
+): Promise<ReadTimeValuation> {
   try {
     const redis = getRedisClient();
     const [details, valuationRows, statements, evidence] = await Promise.all([
       new IpoDetailsRepository(db, redis).findByIPO(ipo.id),
       new IpoValuationRepository(db, redis).listByIpo(ipo.id),
       new FinancialStatementsRepository(db, redis).listByIpo(ipo.id),
-      figureEvidenceOf(ipo),
+      figureEvidence ?? figureEvidenceOf(ipo),
     ]);
     return computeValuation({
       priceCap: ipo.priceRangeMax,
       issueSize: ipo.issueSize,
+      sharesPreIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPreIssue,
       sharesPostIssue: hideNotApplicableRows(ipo, 'ipo_details', details)?.sharesPostIssue,
       printed: printedValuation(hideNotApplicableRows(ipo, 'ipo_valuation', valuationRows)),
       // EPS and PAT pass the same final-figure rule as the printed table (OD-281, OD-287).
@@ -40,6 +47,7 @@ export async function readTimeValuationFor(ipo: ValuationIpo): Promise<ReadTimeV
       ipoId: ipo.id,
       error: error instanceof Error ? error.message : String(error),
     }, '[readTimeValuationFor] valuation inputs could not be read');
+    if (strict) throw error;
     return { marketCapCr: null, peRatio: null };
   }
 }
@@ -72,17 +80,20 @@ export function shownValuation<T extends { mcapAtFloor: string | null; mcapAtCap
   computed: ReadTimeValuation,
   priceCap: number | null,
   issueSize: string | null
-): T & { capCalculated: { priceCap: number | null } } {
+): T & { capCalculated: { priceCap: number | null }; peCapPrinted?: true } {
   const { marketCapCr, peRatio } = computed;
   return {
     ...printed,
     capCalculated: { priceCap },
+    ...(computed.pePrinted ? { peCapPrinted: true as const } : {}),
     mcapAtCap: marketCapCr === null ? null : String(Math.round(marketCapCr * 10_000_000)),
     mcapAtFloor:
       marketCapCr === null || printed.mcapAtCap === null || isBelowIssueSize(Number(printed.mcapAtFloor), issueSize)
         ? null
         : printed.mcapAtFloor,
     peAtCap: peRatio === null ? null : String(peRatio),
-    peAtFloor: peRatio === null || printed.peAtCap === null ? null : printed.peAtFloor,
+    // One decision, taken in `computeValuation`: a floor figure it refused is not shown here either.
+    peAtFloor: computed.printedPeFloor === undefined ? null : String(computed.printedPeFloor),
+    ...(computed.printedPeFrom ? { peFrom: computed.printedPeFrom } : {}),
   };
 }

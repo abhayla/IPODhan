@@ -80,9 +80,9 @@ async function main() {
       if (!ch.rowCount) console.log('CHILD none');
     }
     const logs = await client.query(
-      `SELECT source, status, count(*)::int AS n, sum(records_failed)::int AS failed, min(created_at) AS first, max(created_at) AS last
-         FROM scraper_logs WHERE created_at >= $1 AND created_at < $2 GROUP BY source, status ORDER BY source, status`, [from, to]);
-    for (const r of logs.rows) console.log(`WINDOW_RUNS source=${r.source} status=${r.status} runs=${r.n} failed_records=${r.failed} first=${ist(r.first)} last=${ist(r.last)}`);
+      `SELECT source, status, count(*)::int AS n, sum(records_failed)::int AS failed, sum((to_jsonb(l)->>'records_returned')::int)::int AS returned, min(created_at) AS first, max(created_at) AS last
+         FROM scraper_logs l WHERE created_at >= $1 AND created_at < $2 GROUP BY source, status ORDER BY source, status`, [from, to]);
+    for (const r of logs.rows) console.log(`WINDOW_RUNS source=${r.source} status=${r.status} runs=${r.n} failed_records=${r.failed} rows_returned=${r.returned ?? 'n/a'} first=${ist(r.first)} last=${ist(r.last)}`);
     console.log(`WINDOW ${from} .. ${to}`);
     await client.query('ROLLBACK');
   } catch (err) {

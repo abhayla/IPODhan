@@ -4,7 +4,8 @@ import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import { IPORepository, FieldSourcesRepository } from '@ipodhan/shared';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
-import { DEFAULT_IDENTITY_RULES, decideEarlyBind, nameSimilarity, proveKeys, type EarlyRow, type IdentityRules, type ProofReading } from '@ipodhan/shared/write-path';
+import { strictIdentityCompanyName } from '@ipodhan/shared/utils/identity-decoration';
+import { DEFAULT_IDENTITY_RULES, decideEarlyJoin, judgeEarlyPage, nameSimilarity, proveKeys, type EarlyJoin, type EarlyRow, type IdentityRules, type JoinRow, type ProofReading } from '@ipodhan/shared/write-path';
 import { indexBseScrips, type BseScripMaster, type BseScripRow } from '../scrapers/bse-scrip-master.js';
 import { fetchBseTrustUnits } from '../scrapers/bse-trust-units.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
@@ -33,13 +34,14 @@ export interface KeyRowLite {
 }
 
 /** One exchange's own record of a security. An NSE-only issue has no BSE scrip code (OD-283). */
-export type KeyScrip = Pick<BseScripRow, 'scripCode' | 'name' | 'isin' | 'sourceUrl'> & { exchange?: 'NSE' };
+export type KeyScrip = Pick<BseScripRow, 'scripCode' | 'name' | 'isin' | 'sourceUrl'> & { exchange?: 'NSE'; od?: string };
 
 const NSE_LIST_URL = {
   MAIN: 'https://nsearchives.nseindia.com/content/equities/EQUITY_L.csv',
   SME: 'https://nsearchives.nseindia.com/emerge/corporates/content/SME_EQUITY_L.csv',
   TRUST: undefined,
 } as const;
+export const nseListUrl = (board: NseMasterRow['board']): string | undefined => NSE_LIST_URL[board];
 
 /** NSE's listed security with the list page's ISIN. Never by name: the ISIN is what the two readings share. */
 export function nseScripFor(rows: readonly NseMasterRow[], listIsin: string | null): KeyScrip | null {
@@ -181,42 +183,50 @@ export async function runBseKeyFill(
       }
       continue;
     }
-    try {
-      const written = await db.transaction(async (tx) => {
-        // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
-        const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
-          SELECT isin, bse_scrip_code AS code,
-                 EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip!.isin || null} OR o.bse_scrip_code = ${scrip!.scripCode || null})) AS taken
-            FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
-        if (!cur) return [];
-        if (cur.taken) { out.refused.push(row.slug); return []; }
-        const blank: Record<string, string> = {};
-        if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
-        if (patch.isin && !cur.isin) blank.isin = patch.isin;
-        if (Object.keys(blank).length === 0) return [];
-        const exchange = scrip!.exchange ?? 'BSE';
-        const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, exchangeKeyFillWriteOptions(BSE_FILL_TOOL, exchange, scrip!.sourceUrl, readAt));
-        const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
-        for (const fieldName of stored) {
-          const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
-            ipoId: row.id, tableName: 'ipos', fieldName, source: exchange, confidence: 95, previousValue: null, incomingValue: blank[fieldName],
-            dataLineage: { tool: BSE_FILL_TOOL, method: exchange === 'NSE' ? 'NSE_EQUITY_LIST' : scrip!.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip!.name, od: exchange === 'NSE' ? 'OD-283' : 'OD-248' }, updatedBy: BSE_FILL_TOOL,
-          });
-          if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
-        }
-        return stored;
-      });
-      if (written.length === 0) continue;
-      out.filled.push({ slug: row.slug, fields: written });
-      if (redis) {
-        await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
-        await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
-      }
-    } catch (error) {
-      out.failed.push(`${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
-    }
+    await writeExchangeKeys(db, redis, row, scrip!, patch, readAt, out);
   }
   return out;
+}
+
+/** Writes the blank keys one exchange record proves, with provenance, under the row lock; admin holds win. */
+export async function writeExchangeKeys(
+  db: IdentityDb, redis: Redis | null, row: KeyRowLite, scrip: KeyScrip,
+  patch: { bseScripCode?: string; isin?: string }, readAt: Date, out: KeyFillResult
+): Promise<void> {
+  try {
+    const written = await db.transaction(async (tx) => {
+      // Blank means blank at write time, and one ISIN or scrip code belongs to one IPO row.
+      const cur = sqlRows<{ isin: string | null; code: string | null; taken: boolean }>(await tx.execute(sql`
+        SELECT isin, bse_scrip_code AS code,
+               EXISTS (SELECT 1 FROM ipos o WHERE o.id <> ${row.id} AND o.offering_type IN ${sql.raw(KEY_FILL_TYPES_SQL)} AND (o.isin = ${scrip.isin || null} OR o.bse_scrip_code = ${scrip.scripCode || null})) AS taken
+          FROM ipos WHERE id = ${row.id} FOR NO KEY UPDATE`))[0];
+      if (!cur) return [];
+      if (cur.taken) { out.refused.push(row.slug); return []; }
+      const blank: Record<string, string> = {};
+      if (patch.bseScripCode && !cur.code) blank.bseScripCode = patch.bseScripCode;
+      if (patch.isin && !cur.isin) blank.isin = patch.isin;
+      if (Object.keys(blank).length === 0) return [];
+      const exchange = scrip.exchange ?? 'BSE';
+      const { dropped } = await new IPORepository(tx, NO_CACHE).updateReportingHolds(row.id, blank as never, exchangeKeyFillWriteOptions(BSE_FILL_TOOL, exchange, scrip.sourceUrl, readAt));
+      const stored = Object.keys(blank).filter((f) => !dropped.includes(f));
+      for (const fieldName of stored) {
+        const stamped = await new FieldSourcesRepository(tx, NO_CACHE).trackFieldUpdate({
+          ipoId: row.id, tableName: 'ipos', fieldName, source: exchange, confidence: 95, previousValue: null, incomingValue: blank[fieldName],
+          dataLineage: { tool: BSE_FILL_TOOL, method: exchange === 'NSE' ? 'NSE_EQUITY_LIST' : scrip.sourceUrl ? 'BSE_BHAVCOPY' : 'BSE_SCRIP_MASTER', scripName: scrip.name, od: scrip.od ?? (exchange === 'NSE' ? 'OD-283' : 'OD-248') }, updatedBy: BSE_FILL_TOOL,
+        });
+        if (!stamped) throw new Error(`provenance row of ${row.slug} ${fieldName} was not written; nothing written`);
+      }
+      return stored;
+    });
+    if (written.length === 0) return;
+    out.filled.push({ slug: row.slug, fields: written });
+    if (redis) {
+      await new IPORepository(db, redis).invalidateIpoCache(row.id, row.slug);
+      await redis.del(`ipo:detail:${row.slug}`).catch(() => undefined);
+    }
+  } catch (error) {
+    out.failed.push(`${row.slug}: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 export interface LookupReaders {
@@ -262,7 +272,26 @@ export async function runKeyLookupShadow(db: IdentityDb, rules: IdentityRules, t
   return out;
 }
 
-export interface EarlyRecorderResult { recorded: string[]; binds: Array<{ pageId: string; slug: string; verdict: string; correct: boolean; twins: number }> }
+/**
+ * Did the join reach this page's own company? A likeness proves nothing: null (unproven) unless the record's row
+ * holds the page link or prints the same name. A join to any other page, a hold or a second page is not right.
+ */
+function rightJoin(join: EarlyJoin, record: Record<string, unknown>, page: EarlyRow): boolean | null {
+  const own = pageIdOfLink(record.verifierUrl as string | null) === page.id
+    || strictIdentityCompanyName(String(record.name)) === strictIdentityCompanyName(page.name);
+  if (join.verdict !== 'BIND' || join.id !== page.id) return false;
+  return own ? true : null;
+}
+
+const earlyFacts = (r: Record<string, unknown>): Omit<EarlyRow, 'id'> => ({
+  name: String(r.name), segment: (r.segment as string | null) ?? null, openDate: (r.openDate as string | null) ?? null,
+  closeDate: (r.closeDate as string | null) ?? null, priceMin: (r.priceMin as number | null) ?? null, priceMax: (r.priceMax as number | null) ?? null, status: (r.status as string | null) ?? null,
+});
+
+/** The requirement whose rule a stored verdict was judged by. */
+const EARLY_RULE = '1.18';
+
+export interface EarlyRecorderResult { recorded: string[]; binds: Array<{ pageId: string; slug: string; verdict: string; correct: boolean | null; twins: number }> }
 
 /**
  * P2.9 recorder (OD-255 is not approved to run): the next N new list pages, and what the early-row bind would do
@@ -273,7 +302,7 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
   const out: EarlyRecorderResult = { recorded: [], binds: [] };
   const rows = sqlRows<Record<string, unknown>>(await db.execute(sql`
     SELECT i.id::text AS id, i.slug, i.company_name AS name, i.segment::text AS segment, i.open_date::text AS "openDate",
-           i.price_range_min::float8 AS "priceMin", i.price_range_max::float8 AS "priceMax", i.issue_size::float8 AS "issueSize",
+           i.close_date::text AS "closeDate", i.price_range_min::float8 AS "priceMin", i.price_range_max::float8 AS "priceMax", i.status::text AS status,
            i.verifier_url AS "verifierUrl", (COALESCE(i.symbol, '') <> '' OR i.bse_ipo_no IS NOT NULL) AS "fromExchange"
       FROM ipos i WHERE i.offering_type = 'IPO' AND i.hidden_at IS NULL AND (i.open_date IS NULL OR i.open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`));
   const known = new Set(seen.map((s) => s.key));
@@ -287,22 +316,34 @@ export async function runEarlyRowRecorder(db: IdentityDb, rules: IdentityRules, 
     known.add(p.pageId);
     out.recorded.push(`${p.pageId}:${p.name}:${p.openDate}`);
   }
-  const bound = new Set(sqlRows<{ key: string }>(await db.execute(sql`SELECT claim_key AS key FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => r.key));
-  const early: EarlyRow[] = seen.map((s) => ({ id: s.key, name: String(s.payload.name), openDate: s.payload.openDate as string, issueSize: (s.payload.issueSize as number | null) ?? null }));
+  const judged = new Map(sqlRows<{ key: string; ipoId: string | null; verdict: string | null; rule: string | null; right: boolean | null }>(await db.execute(sql`
+    SELECT claim_key AS key, ipo_id::text AS "ipoId", payload->>'verdict' AS verdict, payload->>'rule' AS rule, payload->'correct' = 'true'::jsonb AS right FROM identity_observations WHERE kind = 'EARLY_BIND'`)).map((r) => [r.key, r]));
+  // The list prints no price band: a page's band and dates come from the row made from it, once there is one.
+  const early: EarlyRow[] = seen.map((s) => {
+    const own = rows.find((r) => r.fromExchange !== true && pageIdOfLink(r.verifierUrl as string | null) === s.key);
+    const listed: Omit<EarlyRow, 'id'> = { name: String(s.payload.name), openDate: s.payload.openDate as string, closeDate: (s.payload.closeDate as string | null) ?? null };
+    return { ...(own ? earlyFacts(own) : listed), name: listed.name, id: s.key };
+  });
   for (const e of early) {
-    if (bound.has(e.id)) continue;
-    // The exchange record of this issue: an exchange-identified row of the same name (or the row holding the page).
-    const record = rows.find((r) => r.fromExchange === true && (pageIdOfLink(r.verifierUrl as string | null) === e.id || nameSimilarity(String(r.name), e.name) >= rules['early.name_min']));
-    if (!record) continue;
-    const others: EarlyRow[] = rows.filter((r) => r.id !== record.id && pageIdOfLink(r.verifierUrl as string | null) !== e.id)
-      .map((r) => ({ id: `row:${String(r.id)}`, name: String(r.name), segment: r.segment as string | null, openDate: r.openDate as string | null }));
-    const bind = decideEarlyBind(
-      { name: String(record.name), segment: record.segment as string | null, openDate: record.openDate as string | null, priceMin: record.priceMin as number | null, priceMax: record.priceMax as number | null, issueSize: record.issueSize as number | null },
-      [...early, ...others], rules
-    );
+    // A verdict stored under an earlier rule says nothing about this one.
+    const before = judged.get(e.id)?.rule === EARLY_RULE ? judged.get(e.id) : undefined;
+    if (before?.right) continue;
+    // The exchange record of this issue: the row holding the page, else one the rule does not call another company.
+    const exchangeRows = rows.filter((r) => r.fromExchange === true);
+    const alike = exchangeRows.map((row) => ({ row, ...judgeEarlyPage(earlyFacts(row), e, rules) })).filter((c) => c.verdict !== 'NO');
+    const record = exchangeRows.find((r) => pageIdOfLink(r.verifierUrl as string | null) === e.id)
+      ?? (alike.find((c) => c.relation === 'SAME') ?? alike[0])?.row;
+    // A held page is judged again on every run; any other verdict not proven right when a different record appears.
+    if (!record || (before?.ipoId === String(record.id) && !before.verdict?.startsWith('HOLD'))) continue;
+    const pagesNow: JoinRow[] = early.map((p) => ({ ...p, early: true, unkeyed: true }));
+    const sampled = new Set(early.map((p) => p.id));
+    const others: JoinRow[] = rows.filter((r) => r.id !== record.id && !sampled.has(pageIdOfLink(r.verifierUrl as string | null) ?? ''))
+      .map((r) => ({ ...earlyFacts(r), id: `row:${String(r.id)}`, early: false, unkeyed: r.fromExchange !== true }));
+    const join = decideEarlyJoin(earlyFacts(record), [...pagesNow, ...others], rules);
     const twins = rows.filter((r) => r.id !== record.id && nameSimilarity(String(r.name), String(record.name)) >= SAME_NAME).length;
-    const result = { pageId: e.id, slug: String(record.slug), verdict: bind.verdict === 'BIND' ? `BIND ${bind.id}` : `HOLD ${bind.reason}`, correct: bind.verdict === 'BIND' && bind.id === e.id, twins };
-    await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name } });
+    if (judged.has(e.id)) await db.execute(sql`DELETE FROM identity_observations WHERE kind = 'EARLY_BIND' AND claim_key = ${e.id}`);
+    const result = { pageId: e.id, slug: String(record.slug), verdict: join.verdict === 'BIND' ? `BIND ${join.id}` : join.verdict === 'HOLD' ? `HOLD ${join.reason}` : 'OWN_PAGE', correct: rightJoin(join, record, e), twins };
+    await saveObservation(db, { kind: 'EARLY_BIND', claimKey: e.id, ipoId: String(record.id), observedOn: today, payload: { ...result, pageName: e.name, rule: EARLY_RULE } });
     out.binds.push(result);
   }
   return out;

@@ -17,7 +17,7 @@ const WHOLE_TABLES = [
 
 const EXTRA_COLUMNS: Readonly<Record<string, readonly string[]>> = {
   ipo_valuation: [
-    'mcap_at_cap', 'pe_at_cap', 'mcap_at_floor', 'pe_at_floor', 'ronw_weighted_3y', 'shares_at_floor', 'shares_at_cap',
+    'mcap_at_cap', 'pe_at_cap', 'holding_post_pct_at_floor', 'holding_post_pct_at_cap', 'mcap_at_floor', 'pe_at_floor', 'ronw_weighted_3y', 'shares_at_floor', 'shares_at_cap',
     'fresh_shares_at_floor', 'total_shares_at_floor', 'pe_not_ascertainable_reason',
   ],
   ipo_details: [

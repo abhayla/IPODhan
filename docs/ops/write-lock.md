@@ -20,7 +20,7 @@ Prove it on a disposable local database: `bash scripts/db/write-lock/proof-local
 
 Limits: if `ipodhan_app` owns a guarded table it can GRANT itself back, so the lock stops mistakes, not deliberate writes. `SET LOCAL ROLE` lasts to the end of the transaction, so switch only around the guarded statements. Apply runs a post-check and aborts if the app role can still write.
 
-## Admin-lock guard (OD-354)
+## Admin-lock guard (OD-395)
 
 A second, separate protection. The W12 lock above decides WHO may write a table; this decides which locked VALUES may not change. Trigger `admin_lock_guard` on the nine admin-editable tables, installed by the Drizzle migration, so it needs no paste. If the migrating role lacks TRIGGER rights the migration skips the triggers with a warning; the nightly check `d_lock_guard_installed` reports it, and `SELECT install_admin_lock_guard();` installs them after the grant.
 

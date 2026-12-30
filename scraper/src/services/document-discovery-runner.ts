@@ -36,6 +36,8 @@
  * all.
  */
 
+import { guardedFetch } from '../scrapers/nse-host-guard.js';
+import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import {
   parseBSEDocuments,
   parseNSEDocuments,
@@ -55,7 +57,13 @@ import {
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
-import { storeDocument, getStoreDir } from './document-store.js';
+import { storeDocument, getStoreDir, hasStoredFile } from './document-store.js';
+import {
+  isEarlierOfferDocument,
+  isUnchangedSinceStored,
+  notedServerDate,
+  noteServerDate,
+} from './earlier-offer-document.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
 import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
@@ -79,6 +87,8 @@ import {
   parseCompanyHostLinks,
   companyInvestorUrls,
   extractVerifierLinks,
+  extractThirdPartyCopyLinks,
+  thirdPartyCopyCoverIs,
   extractWebsiteFromCoverText,
   normalizeCompanyUrl,
   isStorableFromCompanyPage,
@@ -148,7 +158,7 @@ const BSE_HEADERS = {
 };
 
 /** SEBI serves plain HTML; it wants a browser UA but no exchange Referer. */
-const SEBI_HEADERS = {
+export const SEBI_HEADERS = {
   'User-Agent': BROWSER_UA,
   Accept: 'text/html,application/xhtml+xml',
 };
@@ -245,7 +255,7 @@ export function sourceOfDocumentUrl(url: string): DiscoveredDocument['source'] {
   }
   const on = (domain: string) => host === domain || host.endsWith(`.${domain}`);
   if (on('sebi.gov.in')) return 'SEBI';
-  if (on('bseindia.com')) return 'BSE';
+  if (on('bseindia.com') || on('bsesme.com')) return 'BSE';
   return 'NSE';
 }
 
@@ -513,13 +523,14 @@ export interface HttpResponse {
   body: Buffer;
   /** Post-redirect URL when the client knows it. */
   url: string;
+  lastModified?: string | null;
 }
 
 export type HttpFetcher = (
   url: string,
   /** `method`/`body` are optional (default GET) — added for W-27's SEBI
    * search POST; every existing GET-only caller is unaffected. */
-  init: { headers: Record<string, string>; timeoutMs: number; method?: 'GET' | 'POST'; body?: string }
+  init: { headers: Record<string, string>; timeoutMs: number; method?: 'GET' | 'POST' | 'HEAD'; body?: string }
 ) => Promise<HttpResponse>;
 
 /**
@@ -553,6 +564,8 @@ export interface DocumentSinkInput {
 
 export interface DocumentSink {
   upsertDocument(doc: DocumentSinkInput): Promise<{ id: string }>;
+  /** OD-375: what this IPO already holds, so a third-party copy is not downloaded again. */
+  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null; type?: string; createdAt?: Date | null }[]>;
   /**
    * Item 22 (OD-33): the document of THIS IPO already holding these bytes, in
    * any earlier run. `DocumentRepository` implements it; a zip member whose
@@ -687,6 +700,8 @@ export interface DiscoveryIpo {
    * trusting a plan that predates the demotion. Only ever set for LISTED candidates.
    */
   precomputedPlan?: CyclePlan;
+  /** OD-351: SEBI's final-prospectus list names this IPO this data slot. */
+  sebiListsFinal?: boolean;
 }
 
 export interface RunnerDeps {
@@ -833,7 +848,8 @@ export const defaultFetcher: HttpFetcher = async (url, init) => {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), init.timeoutMs);
   try {
-    const res = await fetch(url, {
+    // NSE addresses go through the host guard, which checks every redirect hop.
+    const res = await guardedFetch(url, {
       method: init.method ?? 'GET',
       headers: init.headers,
       body: init.body,
@@ -849,6 +865,7 @@ export const defaultFetcher: HttpFetcher = async (url, init) => {
         contentType: res.headers.get('content-type'),
         body,
         url: res.url || url,
+        lastModified: res.headers.get('last-modified'),
       };
     }
 
@@ -1183,7 +1200,7 @@ export class DocumentDiscoveryRunner {
     headers: Record<string, string>,
     ipoKey?: string,
     timeoutMs: number = FETCH_TIMEOUT_MS,
-    post?: { method: 'POST'; body: string }
+    post?: { method: 'POST'; body: string } | { method: 'HEAD' }
   ): Promise<HttpResponse> {
     // OD-37. Every rung reaches the network through here, so this is the one
     // place the resolved-address refusal has to live. PRIVATE_HOST_PATTERNS in
@@ -1524,8 +1541,10 @@ export class DocumentDiscoveryRunner {
     attempts: FetchAttempt[],
     seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
     viaVerifier = false,
-    requireCompanyCheck = false
+    requireCompanyCheck = false,
+    thirdPartyCopy = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
+    if (await this.isHeldEarlierDocument(candidate, ipo, docType, attempts)) return null;
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict) return null;
     if (requireCompanyCheck && !isVerifyFailure(verdict) && verdict.coverCheck !== 'passed') {
@@ -1558,6 +1577,7 @@ export class DocumentDiscoveryRunner {
         sha256: verdict.sha256,
       });
       await this.storeOtherZipMembers(candidate, ipo, verdict, alias.docType, attempts, seenBySha);
+      if (this.noteEarlierDocument(candidate.url, ipo.id, alias.docType, docType)) return null;
       return { documentId: alias.documentId, bytes: verdict.bytes, storedType: alias.docType };
     }
 
@@ -1596,6 +1616,12 @@ export class DocumentDiscoveryRunner {
     // PR #1464 fix round 1: a SEBI/company-rung document was matched by company NAME only. Before
     // it is stored (and outranks the RHP, OD-30), its cover CIN and filing date must bind it to
     // THIS IPO (OD-34 as amended by OD-89). Refused or unverifiable -> not stored, reason logged.
+    // OD-375: a copy's type comes from a page field name, so its own cover title must say the same; a zip is refused.
+    if (thirdPartyCopy && (verdict.zipMember || !thirdPartyCopyCoverIs(cover.usable ? (cover.text ?? '') : '', docType))) {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:copy_cover_title_differs', url: candidate.url, sha256: verdict.sha256 });
+      return null;
+    }
+
     const identity = verifyDocumentIdentity({
       source: candidate.source,
       docType: storedType,
@@ -1603,8 +1629,11 @@ export class DocumentDiscoveryRunner {
       coverText: cover.usable ? (cover.text ?? '') : '',
       filingDate: candidate.filingDate ?? null,
       viaVerifier,
+      thirdPartyCopy,
     });
     if (identity.verdict === 'refused') {
+      // Another company's CIN is final for these bytes; "unverified" or a date refusal can pass later.
+      if (identity.reason === 'identity_cin_mismatch') await this.rememberServerDate(ipo.id, candidate.url);
       attempts.push({
         source: candidate.source,
         http: 200,
@@ -1640,7 +1669,8 @@ export class DocumentDiscoveryRunner {
       type: storedType,
       title: candidate.title,
       url: candidate.url,
-      exchange: candidate.source,
+      // A third-party copy came from no exchange; it is filed under the board the IPO lists on.
+      exchange: !thirdPartyCopy ? candidate.source : ipo.listingExchanges?.includes('NSE') ? 'NSE' : 'BSE',
       mediaType: 'PDF',
       // #869: NOT unconditionally 'PENDING'. A type with no extractor admitted as
       // PENDING is a row that will be skipped on every pass and stay PENDING forever —
@@ -1653,6 +1683,9 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       ...(verdict.zipPosition ? { partNumber: verdict.zipPosition } : {}),
     });
+    // Only once the row holds this file: noted earlier, a failed save would hide it until it is re-dated.
+    await this.rememberServerDate(ipo.id, candidate.url);
+    if (thirdPartyCopy) noteThirdPartyCopy(doc.id);
     seenBySha.set(verdict.sha256, { documentId: doc.id, docType: storedType });
 
     // Lineage. `documents` has no metadata column, so the fetch kind, the chosen
@@ -1681,7 +1714,68 @@ export class DocumentDiscoveryRunner {
     // expansion pass never downloads it again (after the members, not before:
     // a throw above leaves it selected).
     if (verdict.wasZip) await this.deps.documents.markZipMembersChecked?.(doc.id);
+    if (this.noteEarlierDocument(candidate.url, ipo.id, storedType, docType)) return null;
     return { documentId: doc.id, bytes: verdict.bytes, storedType };
+  }
+
+  /** `ipo|asked type|url` for every address that answered with an earlier offer document. */
+  private readonly answeredEarlier = new Set<string>();
+
+  private noteEarlierDocument(url: string, ipoId: string, storedType: string, askedType: string): boolean {
+    if (!isEarlierOfferDocument(storedType, askedType)) return false;
+    this.answeredEarlier.add(`${ipoId}|${askedType}|${url}`);
+    return true;
+  }
+
+  /** `ipo|url` -> the date the server gave when it said a held address had changed. */
+  private readonly changedSince = new Map<string, string>();
+
+  private async rememberServerDate(ipoId: string, url: string): Promise<void> {
+    const lastModified = this.changedSince.get(`${ipoId}|${url}`);
+    if (!lastModified) return;
+    await noteServerDate(this.deps.storeDir ?? getStoreDir(), ipoId, url, lastModified);
+  }
+
+  /** An address already stored as an earlier offer document is asked for its date, not downloaded again. */
+  private async isHeldEarlierDocument(
+    candidate: DiscoveredDocument,
+    ipo: DiscoveryIpo,
+    docType: DocumentType,
+    attempts: FetchAttempt[]
+  ): Promise<boolean> {
+    const rows = (await this.deps.documents.findByIPO?.(ipo.id)) ?? [];
+    const storeDir = this.deps.storeDir ?? getStoreDir();
+    const held = rows.find(
+      (r) =>
+        r.url === candidate.url &&
+        !!r.type &&
+        !!r.sha256 &&
+        isEarlierOfferDocument(r.type, docType) &&
+        hasStoredFile(ipo.id, r.type, storeDir, r.sha256)
+    );
+    if (!held) return false;
+    const started = Date.now();
+    const head = await this.request(
+      encodeDocumentUrl(candidate.url),
+      downloadHeadersFor(candidate.source),
+      ipo.id,
+      FETCH_TIMEOUT_MS,
+      { method: 'HEAD' }
+    );
+    const knownAt = (await notedServerDate(storeDir, ipo.id, candidate.url)) ?? held.createdAt;
+    if (!isUnchangedSinceStored(head, knownAt)) {
+      if (head.lastModified) this.changedSince.set(`${ipo.id}|${candidate.url}`, head.lastModified);
+      return false;
+    }
+    attempts.push({
+      source: candidate.source,
+      http: head.status,
+      ms: Date.now() - started,
+      outcome: `held_as:${held.type}`,
+      url: candidate.url,
+    });
+    this.noteEarlierDocument(candidate.url, ipo.id, held.type as string, docType);
+    return true;
   }
 
   /**
@@ -2166,6 +2260,48 @@ export class DocumentDiscoveryRunner {
   }
 
   /**
+   * OD-375: the last resort for a final offer document. The page's own copy is stored so it can be read, but
+   * it never counts as found: the type stays open and an official copy is still searched for.
+   */
+  private async tryThirdPartyCopy(
+    ipo: DiscoveryIpo,
+    docType: DocumentType,
+    html: string,
+    pageUrl: string,
+    attempts: FetchAttempt[],
+    rungs: string[],
+    triedUrls: Set<string>,
+    seenBySha: Map<string, { documentId: string; docType: DocumentType }>
+  ): Promise<void> {
+    if (docType !== 'RHP' && docType !== 'PROSPECTUS') return;
+    const links = extractThirdPartyCopyLinks(html, pageUrl).filter((l) => l.docType === docType && !triedUrls.has(l.url));
+    if (links.length === 0) return;
+    const held = new Set((await this.deps.documents.findByIPO?.(ipo.id))?.filter((d) => d.sha256).map((d) => d.url) ?? []);
+    for (const link of links) {
+      triedUrls.add(link.url);
+      if (held.has(link.url)) {
+        rungs.push('VERIFIER:third_party_copy_held');
+        return;
+      }
+      const stored = await this.tryStoreCandidate(
+        { type: docType, url: link.url, source: 'UNKNOWN', title: docType === 'RHP' ? 'Red Herring Prospectus' : 'Prospectus' },
+        ipo,
+        docType,
+        attempts,
+        seenBySha,
+        false,
+        true,
+        true
+      );
+      if (stored) {
+        rungs.push('VERIFIER:third_party_copy_stored');
+        return;
+      }
+    }
+    rungs.push('VERIFIER:third_party_copy_refused');
+  }
+
+  /**
    * The verifier. Reads the links Chittorgarh displays and follows one ONLY when
    * it points at an exchange or SEBI and we have not tried that exact URL. A
    * document is never stored from Chittorgarh's own host (owner rule) — that
@@ -2261,6 +2397,7 @@ export class DocumentDiscoveryRunner {
       // filing exists; we could not fetch it.
       anyLinkFailed = true;
     }
+    await this.tryThirdPartyCopy(ipo, docType, page.html, verifierUrl, attempts, rungs, triedUrls, seenBySha);
     rungs.push(
       anyLinkFailed
         ? 'VERIFIER:failed:corrected_link_failed'
@@ -2485,7 +2622,12 @@ export class DocumentDiscoveryRunner {
         stage: ipo.stage,
         rows: existingRows,
         issue: ipo.issue,
-        options: { ...this.deps.cycleOptions, now, bseNumberHeld: ipo.bseIpoNo != null },
+        options: {
+          ...this.deps.cycleOptions,
+          now,
+          bseNumberHeld: ipo.bseIpoNo != null,
+          sebiListsFinal: ipo.sebiListsFinal,
+        },
       });
 
     const result: IpoRunResult = {
@@ -2814,6 +2956,11 @@ export class DocumentDiscoveryRunner {
           if (gained) await attemptCandidates(discovered.get(docType) ?? []);
         }
 
+        // The exchange answered with an earlier document: this type is not filed there yet, not an outage.
+        const onlyEarlier =
+          !stored && exchangesAnswered && triedUrls.size > 0 &&
+          [...triedUrls].every((u) => this.answeredEarlier.has(`${ipo.id}|${docType}|${u}`));
+        if (onlyEarlier) exchanges = 'no_link';
         if (stored) {
           documentId = stored.documentId;
           bytes = stored.bytes;
@@ -2828,7 +2975,9 @@ export class DocumentDiscoveryRunner {
             ? stored.storedType === docType
               ? 'EXCHANGES:found'
               : `EXCHANGES:FOUND_AS:${stored.storedType}`
-            : 'EXCHANGES:failed'
+            : onlyEarlier
+              ? 'EXCHANGES:no_link'
+              : 'EXCHANGES:failed'
         );
       }
 

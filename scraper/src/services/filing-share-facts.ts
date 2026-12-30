@@ -149,6 +149,9 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   if (on.shareCounts && !draft) {
     detail('shares_pre_issue', 'sharesPreIssue');
     detail('shares_post_issue', 'sharesPostIssue');
+    // The reader keeps the printed row only when it is the offer less the reservations the table prints.
+    const net = read('net_offer_shares');
+    if (net && total && net.value <= total.value) out.details.netOfferShares = net.value;
   }
   if (on.reservation && passed('reservation')) {
     out.reservation = rows.map(({ category, shares }) => ({ category, shares }));

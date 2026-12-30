@@ -52,6 +52,11 @@ describe('Structured Data (JSON-LD) Generation', () => {
       closeDate: '2025-01-17', // date type from Drizzle
     };
 
+    it('advertises no offer for a withdrawn IPO (OD-388)', () => {
+      const schema = generateFinancialProductSchema({ ...mockIPO, status: 'WITHDRAWN' } as IPO);
+      expect(schema.offers).toBeUndefined();
+    });
+
     it('should generate valid FinancialProduct schema', () => {
       const schema = generateFinancialProductSchema(mockIPO as IPO);
 

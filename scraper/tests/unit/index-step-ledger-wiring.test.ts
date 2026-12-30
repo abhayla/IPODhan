@@ -41,6 +41,9 @@ const shouldRunOnCatchUpCadenceMock = vi.fn().mockResolvedValue(true);
 const dbReturningMock = vi.fn().mockResolvedValue([]);
 const insertValuesMock = vi.fn().mockResolvedValue(undefined);
 const insertMock = vi.fn().mockReturnValue({ values: insertValuesMock });
+/** The step ledger rows; the `job:` run records (requirement 1.13) share the table. */
+const writtenRows = () => insertValuesMock.mock.calls.map((c) => c[0]);
+const stepRows = () => writtenRows().filter((r) => !r.step.startsWith('job:'));
 const evaluateFreshnessMock = vi.fn().mockResolvedValue([]);
 const checkCrossSourceDisagreementsMock = vi.fn().mockResolvedValue({ openIpoCount: 0, disagreements: [], highValueCount: 0, otherCount: 0 });
 const heartbeatMock = vi.fn();
@@ -59,7 +62,14 @@ vi.mock('../../src/services/registrar-reresolve.js', () => ({ reresolveRegistrar
 vi.mock('../../src/scheduler/jobs/duplicate-sweep-job.js', () => ({ runDuplicateSweepJob: runDuplicateSweepJobMock }));
 vi.mock('../../src/scheduler/jobs/stage-reconciler-job.js', () => ({ runStageReconcilerJob: runStageReconcilerJobMock }));
 vi.mock('../../src/scripts/backfill-primary-source-documents.js', () => ({ runPrimaryDocBackfill: runPrimaryDocBackfillMock }));
-vi.mock('../../src/scheduler/catch-up-cadence.js', () => ({ shouldRunOnCatchUpCadence: shouldRunOnCatchUpCadenceMock }));
+vi.mock('../../src/scheduler/catch-up-cadence.js', () => ({
+  shouldRunOnCatchUpCadence: shouldRunOnCatchUpCadenceMock,
+  isCatchUpCadenceDue: vi.fn().mockResolvedValue(true),
+  markCatchUpCadenceRan: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../../src/scheduler/jobs/withdrawal-job.js', () => ({
+  runWithdrawalJob: vi.fn().mockResolvedValue({ candidates: 0, withdrawn: [], lifted: [], held: [], failed: [], listsRead: true }),
+}));
 vi.mock('../../src/services/freshness-monitor.js', () => ({ evaluateFreshness: evaluateFreshnessMock }));
 vi.mock('../../src/services/deploy-drift-monitor.js', () => ({
   checkDeployDrift: vi.fn().mockResolvedValue([]),
@@ -88,7 +98,7 @@ vi.mock('@ipodhan/shared/db/schema', () => ({
 }));
 const alertHeldMock = vi.hoisted(() => vi.fn().mockResolvedValue(0));
 vi.mock('../../src/services/held-status-alert.js', () => ({ alertHeldStatusContradictions: alertHeldMock }));
-vi.mock('drizzle-orm', () => ({ lt: vi.fn() }));
+vi.mock('drizzle-orm', () => ({ lt: vi.fn(), sql: vi.fn(), eq: vi.fn() }));
 
 describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', () => {
   const originalArgv = process.argv;
@@ -116,7 +126,7 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
     exitSpy.mockRestore();
   });
 
-  it('hands the status-update result to the held-status alert (OD-354)', async () => {
+  it('hands the status-update result to the held-status alert (OD-395)', async () => {
     const data = { heldContradictions: [{ id: 'i1', slug: 'x-ltd', companyName: 'X Ltd', held: 'OPEN', byDates: 'CLOSED' }] };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data }) }));
     const { main } = await import('../../src/index.js');
@@ -127,13 +137,18 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
     expect(alertHeldMock).toHaveBeenCalledWith(data);
   });
 
+  it('requirement 1.13: the data job and the withdrawal read inside it each leave a run record', async () => {
+    const { main } = await import('../../src/index.js');
+    await main();
+    expect([...new Set(writtenRows().map((r) => r.step).filter((s) => s.startsWith('job:')))].sort()).toEqual(['job:data', 'job:withdrawal']);
+  });
+
   it('writes exactly one scraper_steps row per STEP_NAMES entry, all sharing one cycleId', async () => {
     const { main, STEP_NAMES } = await import('../../src/index.js');
 
     await main();
 
-    expect(insertValuesMock).toHaveBeenCalledTimes(STEP_NAMES.length);
-    const rows = insertValuesMock.mock.calls.map((c) => c[0]);
+    const rows = stepRows();
     const steps = rows.map((r) => r.step).sort();
     expect(steps).toEqual([...STEP_NAMES].sort());
 
@@ -160,7 +175,7 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
 
     await main();
 
-    const rows = insertValuesMock.mock.calls.map((c) => c[0]);
+    const rows = stepRows();
     const listingRow = rows.find((r) => r.step === 'listingPerformanceUpdate');
     expect(listingRow).toMatchObject({ status: 'skipped' });
     expect(listingRow.reason).toBeTruthy();
@@ -171,7 +186,7 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
 
     await main();
 
-    const rows = insertValuesMock.mock.calls.map((c) => c[0]);
+    const rows = stepRows();
     const dupRow = rows.find((r) => r.step === 'duplicateSweep');
     expect(dupRow).toMatchObject({ status: 'failed' });
     expect(dupRow.reason).toContain('duplicate sweep boom');
@@ -182,7 +197,7 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
 
     await main();
 
-    const rows = insertValuesMock.mock.calls.map((c) => c[0]);
+    const rows = stepRows();
     const heartbeatRow = rows.find((r) => r.step === 'heartbeat');
     expect(heartbeatRow).toMatchObject({ status: 'ok' });
   });
@@ -202,13 +217,15 @@ describe('scraper/src/index.ts one-shot --source=all path (T-340 step ledger)', 
 
     await main();
 
-    const rows = insertValuesMock.mock.calls.map((c) => c[0]);
+    const rows = stepRows();
     expect(rows).toHaveLength(STEP_NAMES.length);
     expect(rows.map((r) => r.trigger)).toEqual(STEP_NAMES.map(() => expected));
   });
 
   it('a ledger-write failure (DB down) never fails the cycle', async () => {
-    insertValuesMock.mockRejectedValue(new Error('DB unreachable'));
+    // Lazy, like a drizzle builder: it fails only when awaited.
+    const down = async () => { throw new Error('DB unreachable'); };
+    insertValuesMock.mockImplementation(() => ({ returning: down, then: (ok: never, no: (e: Error) => void) => down().then(ok, no) }));
     const { main } = await import('../../src/index.js');
 
     await main();

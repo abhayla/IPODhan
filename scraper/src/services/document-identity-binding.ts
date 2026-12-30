@@ -9,7 +9,8 @@
  *
  * THE RULE, in the spec's identity order (OD-34 as amended by OD-89: CIN first, then each source's
  * own record number and dates):
- *   (a) a CIN printed on the document's cover that is not the IPO's stored `ipos.cin` refuses it;
+ *   (a) a CIN printed on the document's cover that names another company than the IPO's stored
+ *       `ipos.cin` (`sameCinCompany`) refuses it;
  *   (b) a filing date (SEBI's listing date, else the cover's "dated <date>") outside the window
  *       around the IPO's own dates refuses it;
  *   (c) for the post-close publisher types (final Prospectus, basis-of-allotment ad), a document
@@ -21,6 +22,7 @@
  * Offering types are never excluded by name: an FPO has a Prospectus too; identity decides.
  */
 
+import { sameCinCompany } from '@ipodhan/shared/utils/cin';
 import type { DocumentType } from './document-types.js';
 
 /** Same pattern as `CIN_RX` in scraper/scripts/extract_filing.py (the extractor's CIN reader). */
@@ -78,7 +80,8 @@ export function parseFilingDate(text: string | null | undefined): Date | null {
   if (m && MONTHS[m[1].slice(0, 3).toLowerCase()] !== undefined) {
     return utcDate(Number(m[3]), MONTHS[m[1].slice(0, 3).toLowerCase()], Number(m[2]));
   }
-  m = s.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9}),?\s+(\d{4})\b/);
+  // PDF text puts a superscript ordinal apart from its day ("21 st December").
+  m = s.match(/\b(\d{1,2})(?:\s?(?:st|nd|rd|th))?\s+([A-Za-z]{3,9}),?\s+(\d{4})\b/);
   if (m && MONTHS[m[2].slice(0, 3).toLowerCase()] !== undefined) {
     return utcDate(Number(m[3]), MONTHS[m[2].slice(0, 3).toLowerCase()], Number(m[1]));
   }
@@ -136,19 +139,21 @@ export function verifyDocumentIdentity(params: {
    * CIN or date never refuses (exchange documents are not date-bound here), so no good document is lost.
    */
   viaVerifier?: boolean;
+  /** OD-375: a third-party hosted copy. Every type is bound strictly: a CIN match or a cover date in the window. */
+  thirdPartyCopy?: boolean;
 }): IdentityVerdict {
   const exchangeViaVerifier =
     params.viaVerifier === true && (params.source === 'NSE' || params.source === 'BSE');
-  if (params.source !== 'SEBI' && params.source !== 'COMPANY' && !exchangeViaVerifier) {
+  if (params.source !== 'SEBI' && params.source !== 'COMPANY' && !exchangeViaVerifier && !params.thirdPartyCopy) {
     return { verdict: 'not_checked' };
   }
-  const strict = !exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType);
+  const strict = params.thirdPartyCopy === true || (!exchangeViaVerifier && STRICT_IDENTITY_TYPES.includes(params.docType));
 
   const stored = String(params.ipo.cin ?? '').trim().toUpperCase();
   const printed = readCins(params.coverText);
   let cinMatch = false;
   if (stored !== '' && printed.length > 0) {
-    if (!printed.includes(stored)) {
+    if (!printed.some((c) => sameCinCompany(c, stored))) {
       return {
         verdict: 'refused',
         reason: 'identity_cin_mismatch',

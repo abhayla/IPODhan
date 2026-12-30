@@ -237,3 +237,73 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
     assert.ok(!/^zz-gate-probe/.test(f), f + ' is a leftover probe');
   }
 });
+
+test('paperwork is asked at merge only of PRs opened from 28 Dec', () => {
+  const C = { tier: '1', rank: 2, scriptOnly: false };
+  const at = (createdAt, b) => check(b, C, { createdAt, title: 'fix(scraper): x', filenames: ['scraper/src/a.ts'] }).errors.join('; ');
+  const bare = `Review tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}\nLive values: PASS @ ${SHA.slice(0, 12)}`;
+  assert.equal(at('2026-12-27T10:00:00Z', bare), '');
+  assert.match(at('2026-12-28T10:00:00Z', bare), /Self-check.*Fix kind/);
+  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSpec case: none - gate only\nSelf-check: n/a: gate only`), '');
+});
+
+// W13-01 (requirement 13.7, D179): the required check asks for the live values result, not only reads its format.
+const LV = body('Review tier: 1', 'Tracker row: W13-01', `Review: PASS @ ${SHA.slice(0, 9)}`);
+const READ = { filenames: ['scraper/src/services/save-step.ts'] };
+const lv = (extraLines, extra = READ) => check(body(LV, ...extraLines), C1, extra);
+
+test('live values: a read or save change is refused without a result for this head', () => {
+  for (const filenames of [['scraper/src/services/save-step.ts'], ['scraper/scripts/persist-filing.ts'],
+    ['scraper/scripts/reader/table.py'], ['packages/shared/src/write-path/gate.ts']]) {
+    const r = lv([], { filenames });
+    assert.equal(r.ok, false, filenames[0]);
+    assert.match(r.errors.join(' '), /live-value-check/);
+  }
+  assert.match(lv(['Live values: PASS @ abcdef999999']).errors.join(' '), /not the head/);
+  assert.equal(lv(['Live values: PARTIAL-PASS @ abcdef1']).ok, false);
+  assert.equal(lv(['Live values: CANNOT-JUDGE @ abcdef1']).ok, false);
+  assert.equal(lv([`Live values: PASS @ ${SHA.slice(0, 12)}`]).ok, true);
+});
+
+test('live values: a waiver must name every value', () => {
+  const at = SHA.slice(0, 12);
+  const head = [`Live values: WAIVED @ ${at} - 2 values, the reader now takes the newer figure coordinator (owner) 10:30 IST`,
+    `Live values run: @ ${at} 2 values need a waiver`];
+  const one = (name) => `Live value waived @ ${at}: ${name} :: the offer document prints the new figure, page 12 coordinator (owner) 10:31 IST`;
+  assert.equal(lv([...head, one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, true);
+  assert.equal(lv([...head, one('alpha lot size 100 -> 120')]).ok, false);
+  assert.equal(lv([head[0], one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, false);
+});
+
+test('live values: test-only, docs, web and group PRs are not stopped; a file moved out of the read path is', () => {
+  assert.equal(lv([], { filenames: ['scraper/src/services/save-step.test.ts', 'scraper/scripts/test_reader.py'] }).ok, true);
+  assert.equal(lv([], { filenames: ['docs/ops/notes.md'] }).ok, true);
+  assert.equal(lv([], { filenames: ['web/app/page.tsx', 'scripts/ci/review-mechanical.mjs'] }).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3'], { filenames: ['web/app/page.tsx'] }).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3', `Live values: PASS @ ${SHA.slice(0, 12)}`]).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3']).ok, false);
+  assert.equal(lv([], { filenames: ['web/lib/moved.ts'], previousFilenames: ['scraper/src/moved.ts'] }).ok, false);
+});
+
+test('body: backlog ids W<workflow>-<number> are read; unknown or badly written ones are refused', () => {
+  const mk = (id) => T1.replace('Tracker row: B26', `Tracker row: ${id}`).replace('D-B26-4', `D-${id}-4`);
+  for (const id of ['W5-01', 'W2A-07', 'W2B-01', 'W13-01', 'W14-12', 'W1-21', 'W9-100']) {
+    assert.equal(check(mk(id), C1).ok, true, id);
+    assert.equal(parseBody(mk(id)).lines['tracker row'].row, id);
+  }
+  assert.equal(parseBody('Tracker row: w13-01').lines['tracker row'].row, 'W13-01');
+  for (const id of ['W0-01', 'W15-01', 'W2-01', 'W2C-01', 'W13A-01', 'W13-1', 'W13-0001', 'W13-01x', 'W13', 'W-01', 'W13_01', 'X13-01']) {
+    const r = check(mk(id), C1);
+    assert.equal(r.ok, false, id);
+    assert.match(JSON.stringify(r), /Tracker row/, id);
+  }
+  assert.equal(check('Review tier: 1\nTracker row: W13-01', C1).ok, false, 'a review record is still required');
+});
+
+test('live values: a PR opened before the review rule is exempt from the review lines, not from the live values result', () => {
+  const old = { ...READ, createdAt: '2026-12-13T00:00:00Z' };
+  const without = check('', C1, old);
+  assert.equal(without.ok, false);
+  assert.match(without.errors.join(' '), /live-value-check/);
+  assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
+});

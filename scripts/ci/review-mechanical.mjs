@@ -1,11 +1,16 @@
 // Mechanical review facts (rule .claude/rules/independent-review.md R3: mechanical items never use an Opus round).
 // Pure functions plus a tiny CLI so a script or a Haiku run reads them; a reviewer only cites the output.
 // Builtins only.
+// `dispatch <n> --row=<file>` is the paperwork gate before any AI review (row E-paperwork-before-review): the reviewer
+// runs it first and returns NOT DISPATCHABLE, never a BLOCK record, when it fails.
+import { readFile } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { liveValueErrors, paperworkErrors, parseBody } from './require-review-lines.mjs';
+import { RANK, classifyFiles } from './review-tiers.mjs';
 
-export const CUT_GAP_MS = 2 * 60 * 60 * 1000;
+export { liveValueErrors };
 
 // CI reading: names every check that is not green; a bare count is never printed (signal-ownership R1).
 export function latestPerName(checkRuns) {
@@ -23,7 +28,11 @@ export function latestPerName(checkRuns) {
 // check is expected red and never makes a review undispatchable; every other check is read as before.
 export const DRAFT_EXPECTED_RED = 'Review lines';
 export function ciReading(allRuns, required = [], { draft = false } = {}) {
-  const checkRuns = latestPerName(allRuns);
+  const latest = latestPerName(allRuns);
+  // A matrix job cancelled before it expands keeps the literal "${{ ... }}" in its name, so no later run supersedes it.
+  const expanded = (c) => c.name.includes('${{') && c.conclusion === 'cancelled'
+    && latest.some((o) => !o.name.includes('${{') && o.name.startsWith(c.name.split('${{')[0]) && o.conclusion === 'success');
+  const checkRuns = latest.filter((c) => !expanded(c));
   const bad = [];
   // A conflicting PR gets no checks at all (CLAUDE.md CI traps): zero runs is a failure, not a pass.
   if (checkRuns.length === 0) bad.push('no check runs at all: rebase or merge main, then re-read');
@@ -31,6 +40,11 @@ export function ciReading(allRuns, required = [], { draft = false } = {}) {
   for (const c of checkRuns) {
     seen.add(c.name);
     if (draft && c.name === DRAFT_EXPECTED_RED) continue;
+    // pr-gate.yml skips this job only on a draft, and a skipped job reads as success on GitHub: nothing was tested.
+    if (c.name === PR_GATE_CHECK && c.conclusion === 'skipped') {
+      bad.push(`${c.name}: not run (skipped on a draft; mark the PR ready and wait for PR Gate)`);
+      continue;
+    }
     const ok = c.status === 'completed' && ['success', 'skipped', 'neutral'].includes(c.conclusion);
     if (!ok) bad.push(`${c.name}: ${c.status === 'completed' ? c.conclusion : c.status}`);
   }
@@ -78,6 +92,37 @@ export function statusReading(statuses = []) {
   return { ok: bad.length === 0, bad };
 }
 
+// The review line itself cannot exist before the review, so the gate that asks for it is never read here.
+export const GATE_CHECK = DRAFT_EXPECTED_RED;
+
+// row is the tracker row document (db_get), either flat or under `data`; GitHub cannot read the tracker.
+export function paperworkReading({ pr, filenames, previousFilenames = [], computed, row, checkRuns, statuses, required }) {
+  if (computed.rank === 0) return { review: false, why: 'exempt: docs only, no review to dispatch', bad: [] };
+  if (computed.scriptOnly) return { review: false, why: `script-only: no AI review; carry 'Review: SCRIPT @ ${pr.head.sha.slice(0, 12)}' once CI is green`, bad: [] };
+  const bad = [];
+  const { lines, error, errors = [] } = parseBody(pr.body);
+  if (error) bad.push(error);
+  bad.push(...errors);
+  const tier = lines['review tier'];
+  if (!tier || tier.bad !== undefined) bad.push("missing line 'Review tier: 1 | 2'");
+  else if (RANK[tier.tier] < computed.rank) bad.push(`declared tier ${tier.tier} is less strict than the computed tier ${computed.tier}`);
+  const id = lines['tracker row'];
+  if (!id || id.bad !== undefined) bad.push("missing line 'Tracker row: <ID>'");
+  const fields = row?.data ?? row;
+  if (!fields) bad.push('tracker row not read: pass --row=<file holding the db_get result>');
+  else {
+    if (fields.id && id?.row && String(fields.id).toUpperCase() !== id.row) bad.push(`row file is ${fields.id}, the PR body says ${id.row}`);
+    if (!String(fields.author_model ?? '').trim()) bad.push('tracker row has no author_model');
+  }
+  bad.push(...paperworkErrors({ body: pr.body, title: pr.title, filenames, createdAt: pr.created_at }, computed));
+  bad.push(...liveValueErrors({ lines, filenames: [...filenames, ...previousFilenames], headSha: pr.head.sha, body: pr.body }));
+  if (pr.mergeable === false) bad.push('merge conflict: merge main into the branch');
+  else if (pr.mergeable !== true) bad.push('GitHub has not worked out whether the PR conflicts: run again');
+  const own = (checks) => checks.filter((c) => c !== GATE_CHECK);
+  bad.push(...ciReading(checkRuns.filter((c) => c.name !== GATE_CHECK), own(required)).bad, ...statusReading(statuses).bad);
+  return { review: true, bad };
+}
+
 // check-runs and statuses are paged (100 max per page); a PR with more must not read as green from page 1 alone.
 export async function readAllPages(fetchPage, key, perPage = 100, maxPages = 20) {
   const all = [];
@@ -96,7 +141,7 @@ export function shaMatches(pinned, head) {
 }
 
 // B39: an ISO time MUST carry Z or a +hh:mm / -hh:mm offset. Date.parse reads a zoneless time in the host's zone
-// (UTC on a runner, IST on a PC), so the same text passed the 2 h gate on one and failed it on the other. A zoneless,
+// (UTC on a runner, IST on a PC), so the same text passed a time gate on one and failed it on the other. A zoneless,
 // date-only or non-ISO value is unmeasured, never guessed (the rule's times are IST, but the script does not assume it).
 const ISO_WITH_ZONE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})$/i;
 export function parseZoned(v) {
@@ -104,18 +149,21 @@ export function parseZoned(v) {
   return Date.parse(v.trim().replace(' ', 'T'));
 }
 
-// OD-200 timing: the release review starts at least 2 h before the cut, unless the row carries a HOTFIX claim.
-export function cutTiming({ started, plannedCut, branchCreated, hotfix = false }) {
-  if (hotfix) return { ok: true, why: 'HOTFIX claim on the row' };
-  const zoneHint = 'need an explicit zone: Z or an offset such as +05:30';
-  const s = parseZoned(started);
-  if (Number.isNaN(s)) return { ok: false, why: `unmeasured: started time missing or has no zone (${zoneHint})` };
-  const cuts = [plannedCut, branchCreated].filter(Boolean).map(parseZoned);
-  if (cuts.length === 0 || cuts.some(Number.isNaN)) return { ok: false, why: `unmeasured: planned_cut or branch time missing or has no zone (${zoneHint})` };
-  const worst = Math.min(...cuts);
-  return worst - s >= CUT_GAP_MS
-    ? { ok: true, why: `review started ${Math.round((worst - s) / 60000)} min before the cut` }
-    : { ok: false, why: `BLOCK: cut before review (${Math.round((worst - s) / 60000)} min, need 120)` };
+// D260 (29 Dec 2026): the release review has no minimum gap before the cut, and no HOTFIX skip of this check. What protects the release is a result: the GO is on the
+// exact candidate sha, it was recorded after the last staging proof and audit finished, and no blocker is open.
+// Every input must be stated; a missing one is unmeasured and fails.
+export function goTiming({ candidate, goSha, goAt, proofDone, auditDone, blockers }) {
+  if (!/^[0-9a-f]{40}$/i.test(candidate ?? '')) return { ok: false, why: 'unmeasured: --candidate must be the full 40-hex sha' };
+  if ((goSha ?? '').length < 12 || !shaMatches(goSha, candidate)) {
+    return { ok: false, why: `the GO is on ${goSha || 'no sha'}, not on the candidate ${candidate.slice(0, 12)} (12+ hex needed)` };
+  }
+  const times = { 'go-at': parseZoned(goAt), 'proof-done': parseZoned(proofDone), 'audit-done': parseZoned(auditDone) };
+  const unread = Object.keys(times).filter((k) => Number.isNaN(times[k]));
+  if (unread.length) return { ok: false, why: `unmeasured: ${unread.join(', ')} missing or has no zone (need Z or an offset such as +05:30)` };
+  if (times['go-at'] <= times['proof-done']) return { ok: false, why: 'the GO was recorded before the last staging proof finished: run the closing review again' };
+  if (times['go-at'] <= times['audit-done']) return { ok: false, why: 'the GO was recorded before the last audit finished: run the closing review again' };
+  if (blockers !== 'none') return { ok: false, why: blockers ? `open blocker(s): ${blockers}` : "unmeasured: --blockers must be 'none' or the open finding ids" };
+  return { ok: true, why: 'GO on the candidate sha, after the last proof and audit, no open blocker' };
 }
 
 // R5 waiver wording: WAIVED: <finding id> <reason> coordinator (owner) <IST time>
@@ -131,25 +179,43 @@ async function gh(path) {
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
-  if (cmd === 'pr') {
+  if (cmd === 'pr' || cmd === 'dispatch') {
     const n = rest[0];
-    if (!/^\d+$/.test(n ?? '')) throw new Error('usage: review-mechanical.mjs pr <number>');
+    if (!/^\d+$/.test(n ?? '')) throw new Error(`usage: review-mechanical.mjs ${cmd} <number>`);
     const repo = process.env.REPO || 'abhayla/IPODhan';
-    const pr = await gh(`repos/${repo}/pulls/${n}`);
+    let pr = await gh(`repos/${repo}/pulls/${n}`);
+    for (let i = 0; cmd === 'dispatch' && pr.mergeable === null && i < 3; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      pr = await gh(`repos/${repo}/pulls/${n}`);
+    }
     const runs = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/check-runs?per_page=100&page=${pg}`), 'check_runs');
     const statuses = await readAllPages((pg) => gh(`repos/${repo}/commits/${pr.head.sha}/status?per_page=100&page=${pg}`), 'statuses');
     const files = await readAllPages((pg) => gh(`repos/${repo}/pulls/${n}/files?per_page=100&page=${pg}`), null);
-    const gateText = (await gh(`repos/${repo}/contents/.github/workflows/pr-gate.yml?ref=${pr.base.sha}`).then((c) => Buffer.from(c.content, 'base64').toString()));
-    const gateApplies = prGateRuns(files.map((f) => f.filename), prGatePatterns(gateText));
-    const r = ciReading(runs, gateApplies ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK), { draft: pr.draft === true });
-    const st = statusReading(statuses);
-    const bad = [...r.bad, ...st.bad];
+    const raw = (path, ref) => gh(`repos/${repo}/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${ref}`)
+      .then((c) => Buffer.from(c.content, 'base64').toString(), (e) => { if (/HTTP 404|Not Found/.test(`${e.stderr ?? e.message}`)) return null; throw e; });
+    const gateText = await raw('.github/workflows/pr-gate.yml', pr.base.sha);
+    const filenames = files.map((f) => f.filename);
+    const required = prGateRuns(filenames, prGatePatterns(gateText)) ? REQUIRED_PR_CHECKS : REQUIRED_PR_CHECKS.filter((c) => c !== PR_GATE_CHECK);
     console.log(`HEAD ${pr.head.sha}`);
-    console.log(bad.length === 0 ? 'CI: all checks green' : `CI: ${bad.join('; ')}`);
-    process.exit(bad.length === 0 ? 0 : 1);
+    if (cmd === 'pr') {
+      const bad = [...ciReading(runs, required, { draft: pr.draft === true }).bad, ...statusReading(statuses).bad];
+      console.log(bad.length === 0 ? 'CI: all checks green' : `CI: ${bad.join('; ')}`);
+      process.exit(bad.length === 0 ? 0 : 1);
+    }
+    const rowFile = rest.find((x) => x.startsWith('--row='))?.slice(6);
+    const row = rowFile ? JSON.parse(await readFile(rowFile, 'utf8')) : null;
+    const computed = await classifyFiles(
+      files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
+      { readBase: (p) => raw(p, pr.base.sha), readHead: (p) => raw(p, pr.head.sha) }, { changedFiles: pr.changed_files },
+    );
+    const previousFilenames = files.map((f) => f.previous_filename).filter(Boolean);
+    const r = paperworkReading({ pr, filenames, previousFilenames, computed, row, checkRuns: runs, statuses, required });
+    if (!r.review) { console.log(`PAPERWORK: NO REVIEW: ${r.why}`); process.exit(3); }
+    console.log(r.bad.length === 0 ? `PAPERWORK: PASS @ ${pr.head.sha.slice(0, 12)} tier ${computed.tier}` : `PAPERWORK: FAIL (NOT DISPATCHABLE, not a review BLOCK): ${r.bad.join('; ')}`);
+    process.exit(r.bad.length === 0 ? 0 : 1);
   } else if (cmd === 'timing') {
     const a = Object.fromEntries(rest.map((x) => x.replace(/^--/, '').split('=')));
-    const r = cutTiming({ started: a.started, plannedCut: a.cut, branchCreated: a.branch, hotfix: a.hotfix === 'true' });
+    const r = goTiming({ candidate: a.candidate, goSha: a['go-sha'], goAt: a['go-at'], proofDone: a['proof-done'], auditDone: a['audit-done'], blockers: a.blockers });
     console.log(`TIMING: ${r.ok ? 'ok' : 'FAIL'}: ${r.why}`);
     process.exit(r.ok ? 0 : 1);
   } else if (cmd === 'waiver') {
@@ -157,7 +223,7 @@ async function main(argv) {
     console.log(`WAIVER: ${ok ? 'ok' : 'FAIL: wording is not "WAIVED: <id> <reason> coordinator (owner) <IST time>"'}`);
     process.exit(ok ? 0 : 1);
   } else {
-    throw new Error('commands: pr <n> | timing --started=<iso+zone> --cut=<iso+zone> [--branch=<iso+zone>] [--hotfix=true] | waiver <line>');
+    throw new Error('commands: pr <n> | dispatch <n> --row=<file> | timing --candidate=<sha> --go-sha=<sha> --go-at=<iso+zone> --proof-done=<iso+zone> --audit-done=<iso+zone> --blockers=none|<ids> | waiver <line>');
   }
 }
 

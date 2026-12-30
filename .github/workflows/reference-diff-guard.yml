@@ -1,7 +1,7 @@
 name: Reference comparison guard (baseline)
 
-# OD-187 guard: the 400-day comparison of a slot against the reference list, compared with the
-# last accepted run of the same slot. Anything failing now that was not failing then is NEW and
+# OD-187 guard: the comparison of a slot's open, upcoming and closed-within-7-days IPOs (D223) against
+# the reference list, compared with the last accepted run of the same slot. Anything failing now that was not failing then is NEW and
 # fails the run, each item named (IPO and field). READ-ONLY: public API of the slot and the
 # reference list only; no database, no write to the site.
 #
@@ -71,11 +71,12 @@ jobs:
           SCRIPT="$RELEASE/scripts/audit-reference-diff.mjs"
           [ -f "$SCRIPT" ] || { echo "REFUSED: $SCRIPT not found in the release staging serves"; exit 1; }
           grep -q -- '--baseline' "$SCRIPT" || { echo "REFUSED: the release staging serves has no baseline support yet (deploy main to staging first)"; exit 1; }
+          grep -q 'CLOSED_WITHIN_DAYS' "$SCRIPT" || { echo "REFUSED: the release staging serves still compares the old 400-day window (deploy main to staging first)"; exit 1; }
           STATE="$HOME/ipodhan-reference-diff"
           mkdir -p "$STATE"
           CURRENT="$STATE/$SLOT-current.json"
           BASELINE="$STATE/$SLOT-baseline.json"
-          ARGS=(--base "$BASE" --since-days 400 --json "$CURRENT")
+          ARGS=(--base "$BASE" --json "$CURRENT")
           if [ -f "$BASELINE" ]; then
             ARGS+=(--baseline "$BASELINE")
           elif [ "$ACCEPT_NEW" = "true" ]; then

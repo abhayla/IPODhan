@@ -19,7 +19,9 @@ import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import { parseBseParties } from '../services/bse-party-parser.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
-import { parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
+import { parseDdMmmYyyy, parseIsoDatePrefix, parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
+import { reportUnreadBseNotice } from '../services/unread-pull-notice.js';
+import { bseFetch } from './nse-host-guard.js';
 
 const BSE_API_BASE = 'https://api.bseindia.com/BseIndiaAPI/api/';
 const BSE_HEADERS = {
@@ -102,11 +104,9 @@ export function parsePriceBand(
   return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
 }
 
-/** "2026-06-11T00:00:00" → "2026-06-11"; ""/invalid → null. */
+/** "2026-06-11T00:00:00" → "2026-06-11"; blank, unreadable or impossible → null, never another day. */
 export function parseBSEDate(s: string): string | null {
-  if (!s) return null;
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : null;
+  return s ? parseIsoDatePrefix(s) : null;
 }
 
 /**
@@ -184,51 +184,78 @@ const KNOWN_BSE_STATUS_CODES = new Set(['L', 'F']);
 const loggedUnknownBSEStatusCodes = new Set<string>();
 
 /**
- * Conservative free-text classifier for BSE's `Notes` / `Remarks` /
- * `Public_Notices`. It deliberately requires the wording to attach to the ISSUE
- * — "the issue has been withdrawn" — and never fires on the many benign uses of
- * the same verbs in IPO notes ("withdrawal of bids by retail investors is
- * permitted until…"), which would wrongly kill a live IPO.
- * Returns null when nothing clearly says the issue was pulled.
+ * The same words, but for two neighbouring letters swapped in ONE word of 5 or more. BSE's record 7794 is named
+ * "Dhanwel Hybird Seeds" while its own note says "Hybrid". A changed, added or dropped letter is NOT accepted:
+ * "Rajesh"/"Ramesh" and "II"/"III" are different companies.
  */
+function isSameNameWithOneSwap(a: string, b: string): boolean {
+  const words = (s: string) => s.split(/\s+/).map((w) => foldCompanyIdentity(w)).filter(Boolean);
+  const x = words(a);
+  const y = words(b);
+  if (x.length !== y.length) return false;
+  const differing = x.map((w, i) => [w, y[i]]).filter(([w, v]) => w !== v);
+  if (differing.length !== 1) return false;
+  const [w, v] = differing[0];
+  if (w.length < 5 || w.length !== v.length) return false;
+  let i = 0;
+  while (w[i] === v[i]) i++;
+  return w[i] === v[i + 1] && w[i + 1] === v[i] && w.slice(i + 2) === v.slice(i + 2);
+}
+
+/**
+ * Requirement 1.9, whole-note rule (coordinator ruling on row E-notice-wording-missed): BSE's `Notes` / `Remarks` /
+ * `Public_Notices` state a pull only when the WHOLE note is one of the sentences below. Any other wording, a condition
+ * included, changes no status; `unread-pull-notice.ts` shows it to the admin. Add a sentence here only as a whole one.
+ */
+const LEAD_IN = String.raw`(?:(?:kindly|please) note that,? |due to market conditions, )?`;
+const NAME = String.raw`(?<name>.{1,120}? (?:ltd\.?|limited))`;
+const VERB = String.raw`(?<verb>withdrawn|postponed)`;
+const IS = String.raw`(?:has been|is|stands)`;
+const BY_COMPANY = String.raw`(?: by the company)?`;
+const LISTED_SENTENCES: RegExp[] = [
+  // BSE's own wording, recorded 29 Dec 2026 (IPO_NO 7698, 7794, 7799).
+  String.raw`as informed by company the issues? has been ${VERB}`,
+  String.raw`as informed by company (?:mentioned )?issue of ${NAME} has been ${VERB}`,
+  // Plain statements.
+  String.raw`the (?:public )?(?:issue|ipo) ${IS} ${VERB}${BY_COMPANY}`,
+  String.raw`the (?:issue|ipo) of ${NAME} ${IS} ${VERB}${BY_COMPANY}`,
+].map((sentence) => new RegExp(`^${LEAD_IN}${sentence}$`));
+
+/** Letter case, double spaces and a final full stop are not part of a note's wording. Nothing else is trimmed. */
+export function normalizeNoticeText(text: string): string {
+  return text.replace(/\s+/g, ' ').trim().replace(/\.$/, '').toLowerCase();
+}
+
+/** True when `named` is one of this record's own company names. */
+export function isRecordName(named: string, recordNames: readonly (string | null | undefined)[]): boolean {
+  const folded = foldCompanyIdentity(named);
+  return recordNames.some((n) => !!n && (foldCompanyIdentity(n) === folded || isSameNameWithOneSwap(n, named)));
+}
+
 export function classifyWithdrawalText(
   text: string | null | undefined,
   recordNames: readonly (string | null | undefined)[] = [],
 ): 'WITHDRAWN' | 'POSTPONED' | null {
   if (!text) return null;
-  const t = text.replace(/\s+/g, ' ');
-  const subject = String.raw`(?:public\s+)?(?:issue|ipo|offer|offering)`;
-  // BSE names the company between the noun and the verb (IPO_NO 7794, verbatim: "As informed by
-  // company mentioned issue of Dhanwel Hybrid Seeds Limited has been postponed", F-127 / OD-83).
-  // The "of <...> Ltd|Limited" phrase is CAPTURED and must fold to THIS record's own company name
-  // (foldCompanyIdentity: Ltd/Limited/punctuation ignored). "The issue of bonus shares by XYZ
-  // Limited has been postponed" names a different object, so it does not fire.
-  const ofCompany = String.raw`(?:\s+of\s+([^.;|,]{1,120}?\b(?:ltd|limited)\.?))?`;
-  // "The issue of X Limited, which was postponed, has been withdrawn" -> WITHDRAWN.
-  const priorClause = String.raw`(?:\s*,\s*which\s+(?:was|had\s+been)\s+(?:postponed|deferred|rescheduled)\s*,)?`;
-  const withdrawn = new RegExp(
-    String.raw`(?:${subject}${ofCompany}${priorClause}\s+(?:has\s+been\s+|is\s+|stands\s+)?withdrawn)` +
-      String.raw`|(?:withdrawal\s+of\s+(?:the\s+)?${subject})`,
-    'gi',
-  );
-  const postponed = new RegExp(
-    String.raw`(?:${subject}${ofCompany}\s+(?:has\s+been\s+|is\s+|stands\s+)?(?:postponed|deferred|rescheduled))` +
-      String.raw`|(?:(?:postponement|deferment)\s+of\s+(?:the\s+)?${subject})`,
-    'gi',
-  );
-  const own = new Set(recordNames.map((n) => foldCompanyIdentity(n)).filter((f) => f.length > 0));
-  const fires = (re: RegExp): boolean => {
-    for (const m of t.matchAll(re)) {
-      const named = m[1];
-      if (named === undefined) return true;
-      if (own.has(foldCompanyIdentity(named))) return true;
-    }
-    return false;
-  };
-  // Withdrawn wins: an issue that is both postponed and later withdrawn is dead.
-  if (fires(withdrawn)) return 'WITHDRAWN';
-  if (fires(postponed)) return 'POSTPONED';
+  const note = normalizeNoticeText(text);
+  for (const sentence of LISTED_SENTENCES) {
+    const groups = sentence.exec(note)?.groups;
+    if (!groups) continue;
+    if (groups.name !== undefined && !isRecordName(groups.name, recordNames)) continue;
+    return groups.verb === 'withdrawn' ? 'WITHDRAWN' : 'POSTPONED';
+  }
   return null;
+}
+
+/**
+ * Withdrawn wins across a record's three note fields: an issue that is both postponed and later withdrawn is dead.
+ */
+export function classifyRecordNotes(
+  notes: readonly (string | null | undefined)[],
+  recordNames: readonly (string | null | undefined)[],
+): 'WITHDRAWN' | 'POSTPONED' | null {
+  const stated = notes.map((n) => classifyWithdrawalText(n, recordNames));
+  return stated.includes('WITHDRAWN') ? 'WITHDRAWN' : stated.includes('POSTPONED') ? 'POSTPONED' : null;
 }
 
 /**
@@ -250,10 +277,8 @@ export function deriveBSEStatus(
   },
 ): BSEDerivedStatus {
   if (signal) {
-    for (const note of signal.notes ?? []) {
-      const terminal = classifyWithdrawalText(note, signal.companyNames ?? []);
-      if (terminal) return terminal;
-    }
+    const terminal = classifyRecordNotes(signal.notes ?? [], signal.companyNames ?? []);
+    if (terminal) return terminal;
     const code = (signal.statusCode || '').trim().toUpperCase();
     if (code && !KNOWN_BSE_STATUS_CODES.has(code) && !loggedUnknownBSEStatusCodes.has(code)) {
       loggedUnknownBSEStatusCodes.add(code);
@@ -276,16 +301,9 @@ export function deriveBSEStatus(
  * path, where there is no list row to supply Start_Dt/End_Dt.
  */
 export function parseIssuePeriod(period: string): { open: string | null; close: string | null } {
-  const MONTHS: Record<string, string> = {
-    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
-  };
   const toIso = (d: string): string | null => {
     const m = d.trim().match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/);
-    if (!m) return null;
-    const mon = MONTHS[m[2].toLowerCase()];
-    if (!mon) return null;
-    return `${m[3]}-${mon}-${m[1].padStart(2, '0')}`;
+    return m ? parseDdMmmYyyy(`${m[1]} ${m[2]} ${m[3]}`) : null;
   };
   if (!period) return { open: null, close: null };
   const cleaned = period.split('|')[0];
@@ -310,8 +328,13 @@ function buildScrapedIPO(
   const registrar = parseBSERegistrar(detail.Registrar);
   const leads = parseLeadManagers(detail.Book_Running_Lead_Manager, detail.Co_Book_Running_Lead_Manager);
   const today = istDateIso(new Date());
+  const notes = [detail.Notes, detail.Remarks, detail.Public_Notices];
+  const companyNames = [companyName, detail.ScripName];
+  const derived = deriveBSEStatus(openDate, closeDate, today, { statusCode: listStatusCode ?? null, notes, companyNames });
+  // Without both dates the record says nothing about status unless BSE states a pull: send none.
+  const status = (openDate && closeDate) || classifyRecordNotes(notes, companyNames) ? derived : undefined;
 
-  return {
+  const ipo = {
     companyName,
     // Item 14 (#728): the sentinel 0 stops HERE. `computeBSEIssueSize` returns
     // 0 when its inputs are missing or unparseable, which is "BSE did not say",
@@ -324,14 +347,10 @@ function buildScrapedIPO(
     issueSize: computeBSEIssueSize(shares, band.min) || undefined,
     priceRangeMin: band.min,
     priceRangeMax: band.max,
-    openDate: openDate || today,
-    closeDate: closeDate || today,
+    openDate: openDate ?? undefined,
+    closeDate: closeDate ?? undefined,
     listingExchange: 'BSE',
-    status: deriveBSEStatus(openDate, closeDate, today, {
-      statusCode: listStatusCode ?? null,
-      notes: [detail.Notes, detail.Remarks, detail.Public_Notices],
-      companyNames: [companyName, detail.ScripName],
-    }),
+    ...(status ? { status } : {}),
     // BSE's JSON API exposes no segment field (the old HTML scraper read a
     // `platform` column that no longer exists). The IR_flag=IPO board carries
     // both SME and mainboard IPOs, so asserting a segment here mislabels them
@@ -346,6 +365,8 @@ function buildScrapedIPO(
     symbol: detail.Symbol?.trim() || null,
     sourceKeys: bseSourceKeys(detail, shares, band, openDate, closeDate, today, listStatusCode, companyName),
   };
+  // Only BSE's validator accepts the missing status (validateBSEIPOData).
+  return ipo as ScrapedIPO;
 }
 
 /**
@@ -549,10 +570,22 @@ export function mapBSESubscription(
   };
 }
 
+/**
+ * One BSE API answer, from BSE's own address only. Every endpoint we read answers with a list, empty
+ * when BSE has nothing, so an answer without one is a failed read: `asArray` would turn it into [].
+ */
 export async function fetchBSEJson<T>(path: string): Promise<T> {
-  const res = await fetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
+  const res = await bseFetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
   if (!res.ok) throw new Error(`BSE API HTTP ${res.status} for ${path}`);
-  return (await res.json()) as T;
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch (error) {
+    throw new Error(`BSE API answered ${path} with no JSON`, { cause: error });
+  }
+  const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+  if (!hasList) throw new Error(`BSE API answered ${path} with no list`);
+  return json as T;
 }
 
 export function asArray<T>(j: unknown): T[] {
@@ -740,57 +773,54 @@ export async function fetchBSESubscription(
   return marketMakerShares ? { ...reading, marketMakerShares } : reading;
 }
 
-/** Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API. */
+/**
+ * Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API.
+ * A failed board read throws, so the run is recorded as failed and never as a day with no IPOs.
+ */
 export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
   const result: BSEApiScrapeResult = { ipos: [], subscriptions: [], errors: [] };
-  try {
-    const listJson = await retryWithExponentialBackoff(
-      () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
-      3,
-      1000,
-    );
-    const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
-    logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
+  const listJson = await retryWithExponentialBackoff(
+    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    3,
+    1000,
+  );
+  const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
+  logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
 
-    for (const row of rows) {
-      try {
-        const detailJson = await retryWithExponentialBackoff(
-          () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
-          3,
-          1000,
-        );
-        const detail = asArray<BSEDetailRow>(detailJson)[0];
-        if (!detail) {
-          logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
-          continue;
-        }
-        const ipo = mapBSEToScrapedIPO(row, detail);
-        result.ipos.push(ipo);
-
-        // Stage C: best-effort subscription capture (a failure must not drop the IPO).
-        try {
-          const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
-          if (sub) result.subscriptions.push(sub);
-        } catch (subErr) {
-          const msg = subErr instanceof Error ? subErr.message : String(subErr);
-          logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
-          result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
-        }
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
-        result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
+  for (const row of rows) {
+    try {
+      const detailJson = await retryWithExponentialBackoff(
+        () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
+        3,
+        1000,
+      );
+      const detail = asArray<BSEDetailRow>(detailJson)[0];
+      if (!detail) {
+        logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
+        continue;
       }
+      const ipo = mapBSEToScrapedIPO(row, detail);
+      result.ipos.push(ipo);
+      await reportUnreadBseNotice(ipo, detail);
+
+      // Stage C: best-effort subscription capture (a failure must not drop the IPO).
+      try {
+        const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
+        if (sub) result.subscriptions.push(sub);
+      } catch (subErr) {
+        const msg = subErr instanceof Error ? subErr.message : String(subErr);
+        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
+        result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
+      result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
     }
-    logger.info(
-      { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
-      'BSE API scrape completed',
-    );
-    return result;
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    logger.error({ error: msg }, 'BSE API scrape failed');
-    result.errors.push(`scrape: ${msg}`);
-    return result;
   }
+  logger.info(
+    { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
+    'BSE API scrape completed',
+  );
+  return result;
 }

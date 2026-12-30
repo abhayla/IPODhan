@@ -40,6 +40,7 @@ async function main(): Promise<number> {
   for (const w of outcome.writes) {
     console.log(`${env('SLUG')} ${w.tableName}.${w.fieldName} before=${outcome.before[w.fieldName] ?? 'blank'} after=${w.value ?? 'blank'}`);
   }
+  console.log(`undo: field=${outcome.undo.field} expected=${outcome.undo.expected} value=${outcome.undo.value}`);
   console.log(`db=${dbName} ${outcome.kind} evidence=${env('EVIDENCE')}`);
   if (outcome.kind === 'WRITTEN') await invalidateIPOCaches(getRedisClient(), outcome.ipoId, env('SLUG'));
   return 0;

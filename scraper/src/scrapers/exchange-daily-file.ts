@@ -6,6 +6,7 @@
 import { inflateRawSync } from 'node:zlib';
 import { parseDailyFile, type DailyFileRead, type Exchange } from '../services/listing-day-price.js';
 import { bseBhavcopyUrl } from './bse-trust-units.js';
+import { guardedFetch } from './nse-host-guard.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)';
 
@@ -46,7 +47,7 @@ export function unzipMember(zip: Buffer, wanted: (name: string) => boolean = () 
 
 type Get = (url: string, init?: RequestInit) => Promise<Response>;
 
-export async function fetchDailyFile(exchange: Exchange, isoDay: string, get: Get = fetch): Promise<DailyFileRead> {
+export async function fetchDailyFile(exchange: Exchange, isoDay: string, get: Get = guardedFetch): Promise<DailyFileRead> {
   const current = await readDailyFile(exchange, dailyFileUrl(exchange, isoDay), get);
   if (current.state !== 'absent' || isoDay >= OLD_FILES_BEFORE) return current;
   return readDailyFile(exchange, oldDailyFileUrl(exchange, isoDay), get);
