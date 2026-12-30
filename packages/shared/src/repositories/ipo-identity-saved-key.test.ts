@@ -50,3 +50,63 @@ describe('saved exchange key', () => {
     expect(flag).not.toHaveBeenCalled();
   });
 });
+
+describe('saved exchange key, a Shree / Shri / Sri spelling (requirement 3.2)', () => {
+  const page = { ...ROW, companyName: 'Shree Oswal Cables Limited', openDate: '2026-12-28', priceRangeMin: 100, priceRangeMax: 105 };
+  const terms = { openDate: '2026-12-28', closeDate: '2026-12-30', priceRangeMin: 100, priceRangeMax: 105 };
+  const boards: ReadonlyArray<readonly [string, string, string, string]> = [['MAINBOARD', 'NSE', 'NSE_ISSUE', 'KWAL|EQ'], ['SME', 'NSE', 'NSE_ISSUE', 'KWAL|SME'], ['SME', 'BSE', 'BSE_IPO_NO', '7001']];
+
+  const send = (board: (typeof boards)[number], over: Partial<IpoIdentity>, stored: object = page) => {
+    const [segment, source, keyType, keyValue] = board;
+    const flag = vi.fn(async () => {});
+    const repo = { findByIdUncached: async () => stored, findAllBySymbol: async () => [], sourceKeyDb: () => keyDb, recordAliasIdentityHold: flag };
+    const identity = {
+      companyName: 'Shri Oswal Cables Limited', normalizedName: 'shri oswal cables', slug: 'shri-oswal-cables-limited',
+      symbol: 'KWAL', offeringType: 'IPO', segment, sourceKeys: [{ source, keyType, keyValue }], ...terms, ...over,
+    } as IpoIdentity;
+    return { flag, bound: resolveIpoRow(repo as unknown as IPORepository, identity) };
+  };
+
+  it.each(boards)('%s %s: binds Shri and Sri records to the Shree page', async (...board) => {
+    for (const companyName of ['Shri Oswal Cables Limited', 'Sri Oswal Cables Ltd']) {
+      const { flag, bound } = send(board, { companyName });
+      await expect(bound).resolves.toMatchObject({ id: 'ipo-1' });
+      expect(flag).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
+    ['a postponed open date', { openDate: '2026-12-30', closeDate: '2027-01-01' }],
+    ['a raised upper band', { priceRangeMax: 110 }],
+  ])('binds its own record with %s', async (_what, over) => {
+    for (const board of boards) {
+      for (const symbol of ['KWAL', null]) {
+        const { flag, bound } = send(board, { ...over, symbol });
+        await expect(bound).resolves.toMatchObject({ id: 'ipo-1' });
+        expect(flag).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it.each([
+    ['another rest of the name', { companyName: 'Shri Oswal Wires Limited' }],
+    ['another symbol', { symbol: 'SOWL' }],
+  ])('holds a record with %s', async (_what, over) => {
+    for (const board of boards) {
+      const { flag, bound } = send(board, over);
+      await expect(bound).rejects.toMatchObject({ name: 'IdentityHeldForReviewError' });
+      expect(flag).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('binds when the page states no symbol, date or band', async () => {
+    const thin = { ...page, symbol: null, openDate: null, priceRangeMin: null, priceRangeMax: null };
+    await expect(send(boards[0], {}, thin).bound).resolves.toMatchObject({ id: 'ipo-1' });
+  });
+
+  it('the exact spelling is not held for a moved date or band', async () => {
+    const { flag, bound } = send(boards[0], { companyName: 'Shree Oswal Cables Limited', openDate: '2026-12-29', priceRangeMin: 90 });
+    await expect(bound).resolves.toMatchObject({ id: 'ipo-1' });
+    expect(flag).not.toHaveBeenCalled();
+  });
+});
