@@ -318,6 +318,7 @@ export class DataConsolidationOrchestrator {
             // guards identity — see BaseScraperOrchestrator.ts for the
             // full rationale.
             offeringType: (scrapedIPO as any).offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;

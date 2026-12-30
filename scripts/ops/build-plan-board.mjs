@@ -63,7 +63,7 @@ const OUT = join(REPO_ROOT, 'docs/design/board/plan-sections.generated.html');
 // Owner decisions have NO exact count here (row E-ci-runner-queue): every PR adding an OD row had to bump it, two PRs
 // bumping it to the same number merged cleanly and left main red. parseDecisions refuses a duplicate or unreadable row;
 // the floor only catches a truncated spec and is never bumped.
-export const EXPECT = { items: 40, fields: 174 };
+export const EXPECT = { items: 40, fields: 176 };
 export const DECISIONS_FLOOR = 277;
 
 // ---------------------------------------------------------------- formatting
