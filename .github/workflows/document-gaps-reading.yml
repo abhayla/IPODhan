@@ -12,9 +12,14 @@ on:
         type: choice
         options: [staging, prod]
         default: prod
+      report:
+        description: 'gaps = the document value list; store-size = size of the document store (read-only, no deletes)'
+        type: choice
+        options: [gaps, store-size]
+        default: gaps
 
 concurrency:
-  group: deploy-linux-${{ inputs.slot || 'prod' }}
+  group: ${{ inputs.report == 'store-size' && 'document-store-size' || format('deploy-linux-{0}', inputs.slot || 'prod') }}
   cancel-in-progress: false
 
 permissions:
@@ -25,6 +30,7 @@ jobs:
     name: Document gaps (${{ inputs.slot || 'prod' }})
     runs-on: [self-hosted, linux, ipodhan]
     timeout-minutes: 5
+    if: ${{ inputs.report != 'store-size' }}
     steps:
       - name: List refused, missed and unread document values
         shell: bash
@@ -52,4 +58,43 @@ jobs:
             db="$(node -e "const c=new (require('pg').Client)({connectionString:process.env.DATABASE_URL});c.connect().then(()=>c.query('SELECT current_database() AS db')).then((r)=>{console.log(r.rows[0].db);return c.end()}).catch((e)=>{console.error('database check failed: '+(e.code||'')+' '+e.message);process.exit(1)})")" || { echo "REFUSED: the database could not be asked its name"; exit 1; }
             [ "$db" = "$EXPECT_DB" ] || { echo "REFUSED: expected database $EXPECT_DB, connected to $db"; exit 1; }
             node "$SCRIPT"
+          )
+
+  # The store's size is read with the script from the dispatched ref; only listing, stat and one SELECT.
+  store-size:
+    name: Document store size (${{ inputs.slot || 'prod' }})
+    if: ${{ inputs.report == 'store-size' }}
+    runs-on: [self-hosted, linux, ipodhan]
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Read the document store size
+        shell: bash
+        env:
+          SLOT: ${{ inputs.slot || 'prod' }}
+          ROOT: /var/www/ipodhan
+        run: |
+          set -uo pipefail
+          case "$SLOT" in
+            prod) LINK="$ROOT/current"; EXPECT_DB="ipodhan" ;;
+            staging) LINK="$ROOT/current-staging"; EXPECT_DB="ipodhan_staging" ;;
+            *) echo "REFUSED: unknown slot"; exit 1 ;;
+          esac
+          RELEASE="$(readlink -f "$LINK")"
+          SCRIPT="$GITHUB_WORKSPACE/scripts/audit-document-store-size.mjs"
+          cd "$RELEASE"
+          (
+            # Only the store settings are read from the scraper env file.
+            for name in PROSPECTUS_STORE_DIR PROSPECTUS_STORE_MAX_GB PROSPECTUS_RETENTION_DAYS PROSPECTUS_MAX_RETENTION_DAYS; do
+              value="$(grep -E "^$name=" "$ROOT/shared/env/$SLOT/scraper.env" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '"'"'" || true)"
+              [ -z "$value" ] || export "$name=$value"
+            done
+            set -a
+            . "$RELEASE/web/.env.local" || exit 1
+            set +a
+            db="$(node -e "const c=new (require('pg').Client)({connectionString:process.env.DATABASE_URL});c.connect().then(()=>c.query('SELECT current_database() AS db')).then((r)=>{console.log(r.rows[0].db);return c.end()}).catch((e)=>{console.error('database check failed: '+(e.code||'')+' '+e.message);process.exit(1)})")" || { echo "REFUSED: the database could not be asked its name"; exit 1; }
+            [ "$db" = "$EXPECT_DB" ] || { echo "REFUSED: expected database $EXPECT_DB, connected to $db"; exit 1; }
+            STORE_DIR="${PROSPECTUS_STORE_DIR:-$ROOT/shared/prospectus/$SLOT}" RELEASE="$RELEASE" node "$SCRIPT"
           )
