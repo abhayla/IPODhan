@@ -553,7 +553,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   // A known CIN or ISIN that differs proves another company (OD-69): that page is neither joined nor waited for.
   const isin = normalizeSourceKeyValue(identity.isin);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin));
-  const decision = decideEarlyJoin(earlyRecord(identity), candidates, rules);
+  const decision = decideEarlyJoin(earlyRecord(identity), await withVariantSymbols(repo, identity.companyName, candidates), rules);
   if (decision.verdict === 'NONE') return null;
   if (decision.verdict === 'BIND') {
     const row = await ipoRepository.findByIdUncached(decision.id);
@@ -609,8 +609,19 @@ const earlyRecord = (identity: IpoIdentity) => {
     closeDate: oneDay ? null : close,
     priceMin: Number(identity.priceRangeMin) || null,
     priceMax: Number(identity.priceRangeMax) || null,
+    symbol: identity.symbol ?? null,
   };
 };
+
+/** The early rows carry no symbol; it is read where the spelling makes it decide (requirement 3.2). */
+function withVariantSymbols<T extends { id: string; name: string }>(
+  repo: Pick<IPORepository, 'findByIdUncached'>,
+  name: string,
+  rows: T[]
+): Promise<Array<T & { symbol?: string | null }>> {
+  return Promise.all(rows.map(async (r) =>
+    differsOnlyInShriSpelling(r.name, name) ? { ...r, symbol: (await repo.findByIdUncached(r.id))?.symbol ?? null } : r));
+}
 
 /** The symbol is not used: rule 1.18 would not join its page to this record. */
 interface KeyRefused { refusedPageId: string }
@@ -638,6 +649,7 @@ async function ownPageOverKey(
     name: keyPage.companyName, status: keyPage.status, offeringType: keyPage.offeringType, segment: keyPage.segment,
     openDate: day(keyPage.openDate), closeDate: day(keyPage.closeDate), listingDate: day(keyPage.listingDate),
     priceMin: Number(keyPage.priceRangeMin) || null, priceMax: Number(keyPage.priceRangeMax) || null,
+    symbol: keyPage.symbol,
   };
   const record = earlyRecord(identity);
   const typed = { ...record, offeringType: identity.offeringType };
@@ -658,7 +670,7 @@ async function ownPageOverKey(
   const rivals = symbolJoins
     ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME' && !differsOnlyInShriSpelling(r.name, record.name))
     : others;
-  const decision = decideEarlyJoin(record, rivals, rules);
+  const decision = decideEarlyJoin(record, await withVariantSymbols(repo, record.name, rivals), rules);
   if (decision.verdict === 'HOLD') {
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', decision.ids.map((id) => others.find((r) => r.id === id)!), decision.reason);
   }

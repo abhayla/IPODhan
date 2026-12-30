@@ -16,6 +16,7 @@ export interface EarlyRow {
   priceMin?: number | null;
   priceMax?: number | null;
   status?: string | null;
+  symbol?: string | null;
 }
 
 const SHORT_FORMS: Record<string, string> = {
@@ -111,12 +112,37 @@ const SETTLED = new Set(['CLOSED', 'LISTED']);
 export const isSettledPage = (page: { status?: string | null }) => SETTLED.has(page.status ?? '');
 
 const differs = (a: unknown, b: unknown) => Boolean(a && b && a !== b);
+const symbolOf = (symbol: string | null | undefined) => symbol?.trim().toUpperCase() || null;
 
 /**
  * JOIN: it is this page. WAIT: cannot be told yet, so nothing is created. HELD: it disagrees with a settled page,
  * so it joins nothing, makes nothing and changes nothing (OD-68). NO: another company.
  */
-export interface PageJudgement { relation: NameRelation; verdict: 'JOIN' | 'WAIT' | 'HELD' | 'NO' }
+export interface PageJudgement {
+  relation: NameRelation;
+  verdict: 'JOIN' | 'WAIT' | 'HELD' | 'NO';
+  /** HELD because a Shree / Shri / Sri variant is not proven to be this page. */
+  unproven?: true;
+}
+
+/**
+ * A variant spelling is this page when the symbols agree. Otherwise the other facts decide: two symbols that
+ * differ, or an opening one day off with no symbol to settle it, are held (neither written nor made again).
+ * Null: nothing speaks against the name.
+ */
+function judgeShriVariant(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow, 'id'>): PageJudgement | null {
+  const incoming = symbolOf(record.symbol);
+  const stored = symbolOf(page.symbol);
+  if (incoming && incoming === stored) return null;
+  const opened = record.openDate ?? record.openedOn;
+  const dayDiffers = differs(opened, page.openDate);
+  const bandDiffers = differs(record.priceMin, page.priceMin) || differs(record.priceMax, page.priceMax);
+  const held: PageJudgement = { relation: 'SAME', verdict: 'HELD', unproven: true };
+  const another: PageJudgement = { relation: 'DIFFERENT', verdict: 'NO' };
+  if (!dayDiffers && !bandDiffers) return incoming && stored ? held : null;
+  const oneDayOff = Math.abs(daysBetweenIso(opened, page.openDate) ?? 0) === 1;
+  return !(incoming && stored) && oneDayOff && !bandDiffers ? held : another;
+}
 
 export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow, 'id'>, r: IdentityRules): PageJudgement {
   const relation = companyNameRelation(page.name, record.name);
@@ -126,8 +152,8 @@ export function judgeEarlyPage(record: Omit<EarlyRow, 'id'>, page: Omit<EarlyRow
   const shift = daysBetweenIso(record.openDate ?? record.openedOn, page.openDate ?? page.closeDate ?? page.listingDate);
   if (shift !== null && Math.abs(shift) > r['early.window_days']) return no;
   const bandDiffers = differs(record.priceMin, page.priceMin) || differs(record.priceMax, page.priceMax);
-  const dayDiffers = differs(record.openDate ?? record.openedOn, page.openDate);
-  if ((dayDiffers || bandDiffers) && differsOnlyInShriSpelling(page.name, record.name)) return { relation: 'DIFFERENT', verdict: 'NO' };
+  const variant = differsOnlyInShriSpelling(page.name, record.name) ? judgeShriVariant(record, page) : null;
+  if (variant) return variant;
   if (relation === 'SAME') {
     return { relation, verdict: isSettledPage(page) && bandDiffers ? 'HELD' : 'JOIN' };
   }
@@ -151,7 +177,7 @@ export interface JoinRow extends EarlyRow {
 export type EarlyJoin =
   | { verdict: 'NONE' }
   | { verdict: 'BIND'; id: string }
-  | { verdict: 'HOLD'; reason: 'TWO_PAGES' | 'DATA_MISSING' | 'SETTLED_PAGE'; ids: string[] };
+  | { verdict: 'HOLD'; reason: 'TWO_PAGES' | 'DATA_MISSING' | 'SETTLED_PAGE' | 'NAME_VARIANT'; ids: string[] };
 
 /** Written into the reason of every early-page hold, so a later join by any step can close it. */
 export const EARLY_HOLD_MARK = ' may be the early page ';
@@ -168,7 +194,10 @@ export function decideEarlyJoin(record: Omit<EarlyRow, 'id'>, rows: readonly Joi
   const best = sameName.length ? sameName : joins;
   // A settled page that disagrees outranks a weaker name's join, and holds whether or not it has this exchange's key.
   const held = judged.filter((j) => j.verdict === 'HELD');
-  if (!sameName.length && held.length) return { verdict: 'HOLD', reason: 'SETTLED_PAGE', ids: held.map((j) => j.row.id) };
+  if (!sameName.length && held.length) {
+    const reason = held.every((j) => j.unproven) ? 'NAME_VARIANT' : 'SETTLED_PAGE';
+    return { verdict: 'HOLD', reason, ids: held.map((j) => j.row.id) };
+  }
   if (best.length === 1) return best[0].row.early ? { verdict: 'BIND', id: best[0].row.id } : { verdict: 'NONE' };
   const open = best.length ? best : judged.filter((j) => j.verdict === 'WAIT');
   if (!open.some((j) => j.row.early)) return { verdict: 'NONE' };

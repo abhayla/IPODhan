@@ -192,12 +192,25 @@ describe('Shree, Shri and Sri are one word (requirement 3.2)', () => {
   });
 
   it.each([
-    ['open date', { openDate: day(1) }],
+    ['open date', { openDate: day(2) }],
     ['lower band', { priceMin: 90 }],
     ['upper band', { priceMax: 110 }],
   ])('another company when the %s differs: not joined, not held on the name', (_what, over) => {
     expect(decide({ name: 'Shri Oswal Cables Limited' }, [row('p', page, over)])).toEqual(NONE);
     expect(decide({ name: 'Shri Oswal Cables Limited' }, [row('p', page, { ...over, status: 'LISTED' })])).toEqual(NONE);
+  });
+
+  it.each(['MAINBOARD', 'SME'])('%s: opening one day off with nothing else to go by is held, not made twice', (segment) => {
+    for (const openDate of [day(1), day(-1)]) {
+      expect(decide({ name: 'Shri Oswal Cables Limited', segment }, [row('p', page, { segment, openDate })])).toMatchObject({ verdict: 'HOLD', reason: 'NAME_VARIANT', ids: ['p'] });
+    }
+  });
+
+  it('two different symbols are held; the same symbol joins whatever the dates and band', () => {
+    const rows = [row('p', page, { symbol: 'PXS' })];
+    expect(decide({ name: 'Shri Oswal Cables Limited', symbol: 'ZZQ' }, rows)).toMatchObject({ verdict: 'HOLD', reason: 'NAME_VARIANT' });
+    expect(decide({ name: 'Shri Oswal Cables Limited', symbol: ' pxs ', openDate: day(12), priceMin: 90 }, rows)).toEqual(BIND);
+    expect(decide({ name: 'Shri Oswal Cables Limited', symbol: 'ZZQ', openDate: day(12) }, rows)).toEqual(NONE);
   });
 
   it('the page of the very same spelling outranks the other spelling', () => {
