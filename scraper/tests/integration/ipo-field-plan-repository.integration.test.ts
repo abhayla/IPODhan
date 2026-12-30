@@ -1189,6 +1189,24 @@ describe.skipIf(!DATABASE_URL)(`ipo_field_plan repository (${RUN_LABEL})`, () =>
     expect(persisted.chosenConfirmedAt).toBeNull();
   });
 
+  it('requirement 1.16: a row held open over a written value stamps the read date of the source shown', async () => {
+    const id = await seedRow();
+    const claimed = await repo.claimNextDueField({ ipoId: IPO_ID });
+    const readAt = new Date('2026-09-21T05:00:00.000Z');
+    await repo.recordOutcome({
+      planRowId: id,
+      claimToken: claimed!.claimToken!,
+      writeHappened: true,
+      state: 'CHECK_FAILED',
+      chosen: { source: 'BSE', rank: 2 },
+      chosenShown: true,
+      now: readAt,
+    });
+    const persisted = await readRow(id);
+    expect(persisted.chosenSource).toBe('BSE');
+    expect(persisted.chosenConfirmedAt!.toISOString()).toBe(readAt.toISOString());
+  });
+
   // ------------------------------------------- releaseClaimUnrecorded ---
   //
   // F2 (Tier A review): this method was added by item 6 AFTER this repository

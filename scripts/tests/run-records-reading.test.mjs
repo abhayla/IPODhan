@@ -1,7 +1,11 @@
 // The run records reader (rows W1-01, W1-03): the log summary and the join counts, and the messages it depends on.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createLogSummary, joinCounts, parseDays, sinceMs, cut } from '../ops/run-records-reading.mjs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
@@ -70,8 +74,11 @@ test('join counts separate right, wrong, held and double pages', () => {
     { verdict: 'BIND a', correct: true, twins: 0 },
     { verdict: 'BIND b', correct: false, twins: 1 },
     { verdict: 'HOLD two_candidates', correct: false, twins: 0 },
+    { verdict: 'BIND c', correct: null, twins: 0 },
+    { verdict: 'OWN_PAGE', correct: false, twins: 0 },
+    { verdict: 'OWN_PAGE', correct: null, twins: 0 },
   ]);
-  assert.deepEqual(counts, { total: 3, right: 1, wrong: 1, held: 1, double: 1 });
+  assert.deepEqual(counts, { total: 6, right: 1, wrong: 1, unproven: 1, held: 3, double: 2 });
 });
 
 test('a connection string in an error is not printed', () => {
@@ -86,4 +93,57 @@ test('every message the workflow greps for is still logged by the code', () => {
   for (const m of ['wake-starting: job=', 'wake-skipped: job=', 'wake-complete:', 'wake-failed:', 'ceiling-tripped:']) assert.ok(read('scripts/scraper-wake.sh').includes(`log "${m}`), m);
   const recorder = read('scraper/src/services/identity-daily.ts');
   for (const m of ["kind: 'EARLY_ROW'", "kind: 'EARLY_BIND'", 'correct:', 'twins']) assert.ok(recorder.includes(m), m);
+});
+
+test('the database reading prints one RUN line per discovery and job run, oldest first (W1-21 judges J1, J4, J14, 1.13)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'run-records-'));
+  mkdirSync(join(dir, 'node_modules/pg'), { recursive: true });
+  writeFileSync(join(dir, 'package.json'), '{}');
+  // A stand-in pg: rows only for the run query, newest first as the SQL orders them.
+  writeFileSync(join(dir, 'node_modules/pg/index.js'), `
+    exports.Client = class {
+      async connect() {} async end() {}
+      async query(sql) {
+        if (sql.includes('current_database')) return { rows: [{ db: 'ipodhan_staging' }] };
+        if (sql.includes("step LIKE 'job:%'")) return { rows: [
+          { at: '2026-12-29 14:00:05', step: 'job:data', status: 'ok', duration_ms: 900, reason: '' },
+          { at: '2026-12-29 08:00:04', step: 'primarySourceDiscovery', status: 'failed', duration_ms: 12, reason: 'BSE did not answer' },
+        ] };
+        return { rows: [] };
+      }
+    };`);
+  try {
+    const out = execFileSync(process.execPath, [fileURLToPath(new URL('../ops/run-records-reading.mjs', import.meta.url)), 'db'], {
+      encoding: 'utf8',
+      env: { ...process.env, PG_FROM: join(dir, 'package.json'), EXPECT_DB: 'ipodhan_staging', DATABASE_URL: 'postgresql://x/y', DAYS: '2' },
+    });
+    assert.deepEqual(out.split('\n').filter((l) => l.startsWith('RUN ')), [
+      'RUN 2026-12-29 08:00:04 primarySourceDiscovery failed 12 BSE did not answer',
+      'RUN 2026-12-29 14:00:05 job:data ok 900 ',
+    ]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the two refused-date counters are counted and named by IPO', () => {
+  const line = (time) => app(time, 'one-day window refused: stored dates and status kept', { counter: 'one_day_window_refused', slug: 'x-ltd', source: 'BSE' });
+  const out = run([line('2026-12-29T05:00:00Z'), line('2026-12-29T05:30:00Z')]);
+  assert.ok(out.some((l) => /^COUNT 2026-12-29 counter one_day_window_refused n=2 /.test(l)));
+  assert.equal(out.filter((l) => l.startsWith('GUARD ') && l.includes('x-ltd')).length, 1);
+});
+
+test('a website status refused against the stored dates is counted and printed with what was refused', () => {
+  const out = run([app('2026-12-29T05:00:00Z', 'website status refused: the stored bidding dates do not support it', { counter: 'website_status_ahead_of_dates', ipoId: 7, from: 'UPCOMING', to: 'CLOSED', source: 'CHITTORGARH', openDate: '2026-12-30', closeDate: '2027-01-02' })]);
+  assert.ok(out.some((l) => /^COUNT 2026-12-29 counter website_status_ahead_of_dates n=1 /.test(l)));
+  assert.match(out.find((l) => l.startsWith('GUARD ')), /"ipoId":7.*"from":"UPCOMING","to":"CLOSED".*"closeDate":"2027-01-02"/);
+});
+
+test('the KPI fill summary line is printed with its counts, and the workflow selects every line the reader handles', () => {
+  const out = run([app('2026-12-29T18:31:00Z', 'kpi period fill complete', { candidates: 3, read: 2, stamped: 1, replaced: [{ slug: 'a-ltd', fields: ['roe'] }], unproven: 1, failed: ['b-ltd: timeout'], deferred: 1, systemicFailure: false })]);
+  assert.match(out.join('\n'), /^KPI_FILL 2026-12-30 00:01 candidates=3 read=2 stamped=1 replaced=1 unproven=1 failed=1 deferred=1 systemic=false failures=\["b-ltd: timeout"\]$/m);
+  assert.ok(read('scraper/src/services/kpi-period-fill.ts').includes("'kpi period fill complete'"));
+  const pattern = new RegExp(/PATTERN='(.*)'$/m.exec(read('.github/workflows/run-records-readings.yml'))[1].replace('[[:space:]]', '\\s'));
+  for (const c of ['one_day_window_refused', 'website_close_before_stored_open', 'website_status_ahead_of_dates']) assert.match(`{"counter":"${c}"}`, pattern);
+  assert.match('{"msg":"kpi period fill complete"}', pattern);
 });

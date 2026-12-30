@@ -1,7 +1,8 @@
 /**
- * E-roe-tile-blank on the real database (ipodhan_test only): a return is proven only by a receipt of a
- * COMPLETED, active document read at the reader version that refuses pro forma tables, and a re-read
- * that no longer prints it removes the older receipt.
+ * E-roe-tile-blank on the real database (ipodhan_test only): a return is proven only by a receipt of an
+ * active document of a type read at the reader version that refuses pro forma tables, and a re-read
+ * that no longer prints it removes the older receipt. E-reread-blanks-ratios: a re-read that fails, or
+ * that reads a second copy of the type, does not take the proof away.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { sql } from 'drizzle-orm';
@@ -64,5 +65,48 @@ describe.skipIf(!DATABASE_URL)('return proofs (ipodhan_test)', () => {
     expect(await repo.listReturnProofs(IPO)).toEqual([]);
     const left = rows(await db.execute(sql`SELECT field_name FROM document_field_receipts WHERE document_id = ${DOC}::uuid`));
     expect(left.map((r) => r.field_name)).toEqual(['pat']);
+  });
+
+  const PROOF = { rowKey: '2026:RESTATED', fieldName: 'roe', value: '3.46' };
+  const read = async () => {
+    const { FinancialStatementsRepository } = await import('@ipodhan/shared/repositories/financial-statements-repository');
+    return new FinancialStatementsRepository(db as never, {} as never).listReturnProofs(IPO);
+  };
+  /** One passed read on DOC, the fetch state pointing at it. */
+  const passedRead = async (receiptOn: string) => {
+    await db.execute(sql`DELETE FROM document_field_receipts WHERE document_id IN (${DOC}::uuid, ${COPY}::uuid)`);
+    await db.execute(sql`UPDATE documents SET extraction_status = 'COMPLETED', extraction_error = NULL, is_active = true
+                          WHERE ipo_id = ${IPO}::uuid`);
+    await db.execute(sql`
+      INSERT INTO document_field_receipts (document_id, table_name, row_key, field_name, value)
+      VALUES (${receiptOn}::uuid, 'financial_statements', '2026:RESTATED', 'roe', '3.46')`);
+  };
+  const setStatus = (status: string, error: string | null) =>
+    db.execute(sql`UPDATE documents SET extraction_status = ${status}, extraction_error = ${error} WHERE id = ${DOC}::uuid`);
+
+  it('counts the receipt of the copy that was read last, though the fetch state points at the other copy', async () => {
+    await passedRead(COPY);
+    expect(await read()).toEqual([PROOF]);
+  });
+
+  it.each([
+    ['FAILED', 'w45_disagreement: PRICE_BAND_AD has no parseable unit @failed-at:extract_filing.py@2026-12-27a'],
+    ['IN_PROGRESS', null],
+    ['MANUAL_REVIEW', 'extractor: timed out'],
+  ])('keeps the proof of the passed read while a later read of the same document is %s', async (status, error) => {
+    await passedRead(DOC);
+    await setStatus(status, error);
+    expect(await read()).toEqual([PROOF]);
+  });
+
+  it('drops the proof of a document proven to be another IPO, a document queued as never read, and an inactive one', async () => {
+    await passedRead(DOC);
+    await setStatus('FAILED', 'PERSIST_FAILURE:1: persist: document_belongs_to_another_ipo: RHP document prints CIN X');
+    expect(await read()).toEqual([]);
+    await setStatus('PENDING', null);
+    expect(await read()).toEqual([]);
+    await setStatus('COMPLETED', null);
+    await db.execute(sql`UPDATE documents SET is_active = false WHERE id = ${DOC}::uuid`);
+    expect(await read()).toEqual([]);
   });
 });

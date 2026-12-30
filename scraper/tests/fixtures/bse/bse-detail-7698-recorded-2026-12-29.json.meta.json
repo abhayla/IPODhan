@@ -1,0 +1,7 @@
+{
+  "sourceUrl": "https://api.bseindia.com/BseIndiaAPI/api/GetMkt_ISSUE_BBS_IPO/w?IPO_NO=7698",
+  "method": "Node fetch with the scraper BSE headers, body saved as answered",
+  "capturedAt": "2026-12-29",
+  "ipoId": "bse-7698",
+  "company": "Leapfrog Engineering Services Limited"
+}

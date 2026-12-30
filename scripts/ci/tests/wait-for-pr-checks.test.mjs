@@ -128,3 +128,37 @@ test('a run cancelled after the earlier one had finished still fails', () => {
   const earlier = lean(1, 'success', '2026-12-23T15:00:00Z');
   assert.equal(evaluate([...without, earlier, lean(2, 'cancelled', '2026-12-23T15:30:00Z')]).state, 'fail');
 });
+
+// Row E-github-checks-queued: PR Gate skips its heavy jobs on a draft. A skipped job reads as success on GitHub, so
+// these prove a draft's run can never let a PR merge: the gate waits until the ready_for_review run has passed.
+const prGate = readFileSync(new URL('../../../.github/workflows/pr-gate.yml', import.meta.url), 'utf8').replace(/\r/g, '');
+const HEAVY = ['gate', 'python-tests', 'scraper-document-integration', 'web-integration', 'deploy-script-tests', 'web-build', 'test-first'];
+const LIGHT = ['changes', 'detection-change-gate', 'integration-coverage-gate'];
+const jobBlocks = () => {
+  const parts = prGate.slice(prGate.indexOf('\njobs:\n')).split(/\n  ([a-z0-9-]+):\n/).slice(1);
+  return new Map(parts.flatMap((p, i) => (i % 2 ? [] : [[p, parts[i + 1]]])));
+};
+const prGateRun = (id, over) => ({ id, workflow_id: 2, name: 'PR Gate', path: '.github/workflows/pr-gate.yml', status: 'completed', conclusion: 'success', updated_at: `2026-12-29T10:0${id}:00Z`, display_title: 'fix: x', ...over });
+const scan = { id: 1, workflow_id: 1, name: 'Secret Scan', path: '.github/workflows/secret-scan.yml', status: 'completed', conclusion: 'success', updated_at: '2026-12-29T10:00:00Z' };
+const draftRun = prGateRun(2, { display_title: `fix: x ${DRAFT_SKIP_MARK}` });
+
+test('PR Gate: every heavy job skips a draft, and every job is classed heavy or light', () => {
+  const jobs = jobBlocks();
+  assert.deepEqual([...jobs.keys()].sort(), [...HEAVY, ...LIGHT].sort());
+  for (const j of HEAVY) assert.match(jobs.get(j), /\n    if: \$\{\{[^\n]*!github\.event\.pull_request\.draft/, j);
+});
+
+test('PR Gate: ready_for_review starts a run, and a draft run carries the exact skip mark', () => {
+  assert.match(prGate, /\n    types: \[opened, synchronize, reopened, ready_for_review\]\n/);
+  const runName = prGate.match(/\nrun-name: (.*)\n/)[1];
+  assert.ok(runName.includes('github.event.pull_request.draft'));
+  assert.ok(runName.includes(DRAFT_SKIP_MARK));
+});
+
+test('a draft PR Gate run, green with everything skipped, never passes the merge gate', () => {
+  assert.equal(evaluate([scan, draftRun]).state, 'wait');
+  // the PR was just marked ready: the new run is not finished yet
+  assert.equal(evaluate([scan, draftRun, prGateRun(3, { status: 'queued', conclusion: null })]).state, 'wait');
+  assert.equal(evaluate([scan, draftRun, prGateRun(3, { conclusion: 'failure' })]).state, 'fail');
+  assert.equal(evaluate([scan, draftRun, prGateRun(3, {})]).state, 'pass');
+});

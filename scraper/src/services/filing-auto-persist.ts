@@ -93,6 +93,7 @@
  * ceiling can answer "the same fault ten times, or ten different faults?".
  */
 
+import { dropForeignReturns, refusedReturns, writeReturnReceipts, type ReturnReceipt } from './return-receipt-settle.js';
 import { isThirdPartySiteUrl } from '@ipodhan/shared/utils/third-party-hosts';
 import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
@@ -1763,6 +1764,11 @@ export interface AutoPersistDeps {
     refusedReceipts?: Array<{ tableName: string; rowKey: string | null; fieldName: string | null }>;
     /** OD-358: every field's answer state, kept on COMPLETED only. */
     fieldAnswers?: DocumentFieldAnswers;
+    /**
+     * A read that saved its values and still ended unpassed. `whole` = every page was read, so a
+     * return it did not print is gone; otherwise only a return it refused is.
+     */
+    savedRead?: { whole: boolean; receiptFields: ReturnReceipt[]; refusedReceipts: ReturnReceipt[] };
   }) => Promise<void>;
   /** Stamp `document_fetch_state.extracted_at` + `extractor_version`. */
   setFetchStateExtracted: (args: {
@@ -1834,6 +1840,16 @@ export interface AutoPersistDeps {
    * `undefined` = unbounded (existing callers/tests are unaffected).
    */
   attemptedDocumentIds?: Set<string>;
+}
+
+/** What a saved but unpassed read says about the returns. Unread pages make it partial. */
+function savedRead(extraction: unknown, summary: PersistFilingSummary) {
+  const unread = (extraction as { unread_pages?: unknown }).unread_pages;
+  return {
+    whole: !(Array.isArray(unread) && unread.length > 0),
+    receiptFields: summary.receipt_fields ?? [],
+    refusedReceipts: summary.refused_receipts ?? [],
+  };
 }
 
 /**
@@ -2038,7 +2054,7 @@ export function buildAutoPersistDeps(
     persistFiling: persistFilingExtraction,
     relaunchClearBeforePersist: (ipoId, doc, extraction) => relaunchClearBeforePersist(db as never, ipoId, doc, extraction, persisterDeps),
     persisterDeps,
-    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts, fieldAnswers }) {
+    async setDocumentExtractionState({ documentId, status, error, retryCount, updatedAt, pageRows, receiptFields, refusedReceipts, fieldAnswers, savedRead }) {
       // Round 4: the REAL writer. It does not compute the patch itself — it
       // hands `buildExtractionStatePatch` (the ONE pure function every status
       // write goes through) the same args the caller already decided, and
@@ -2078,6 +2094,14 @@ export function buildAutoPersistDeps(
       // after the write (counted at the IN_PROGRESS stamp), read back with RETURNING.
       const recordsAttempt = buildExtractionAttemptRow(documentId, status as ExtractionStatus, error, 0) !== null;
       let relaunchCleared: RelaunchClearSummary | null = null;
+      if (status !== 'COMPLETED') await dropForeignReturns(db as never, documentId, error);
+      if (savedRead) {
+        await db.transaction(async (tx) => {
+          if (savedRead.whole) await dropReturnReceipts(tx as never, documentId);
+          await dropRefusedReceipts(tx as never, documentId, refusedReturns(savedRead.refusedReceipts));
+          if (savedRead.whole) await writeReturnReceipts(tx as never, documentId, savedRead.receiptFields);
+        });
+      }
       const rows = recordsAttempt
         ? await writeStatusWithAttempt(db as never, documentId, status as ExtractionStatus, error, patch)
         : withReceipt
@@ -3397,6 +3421,7 @@ async function readPendingFilings(
           status: classifiedClear.status,
           error: classifiedClear.error.slice(0, 1000),
           ...(classifiedClear.status === 'MANUAL_REVIEW' ? { retryCount: doc.retryCount } : {}),
+          savedRead: savedRead(extraction, summary),
         })
         .catch(logStatusWriteFailure(doc.id, classifiedClear.status));
       continue;
@@ -3491,6 +3516,7 @@ async function readPendingFilings(
           status: classifiedIncomplete.status,
           error: classifiedIncomplete.error.slice(0, 1000),
           ...(classifiedIncomplete.status === 'MANUAL_REVIEW' ? { retryCount: doc.retryCount } : {}),
+          savedRead: savedRead(extraction, summary),
           pageRows: pageRowsFromExtraction(doc.id, extraction as never),
         })
         .catch(logStatusWriteFailure(doc.id, classifiedIncomplete.status));
@@ -3503,7 +3529,9 @@ async function readPendingFilings(
     // (e.g. after a future EXTRACTOR_VERSION bump).
     const answers = fieldAnswersFromExtraction(extraction as never);
     (result.completedDocumentIds ??= []).push(doc.id);
-    await deps
+    // A read whose COMPLETED write failed gets no version stamp: the stamp would vouch for receipts
+    // this read never replaced.
+    const completed = await deps
       .setDocumentExtractionState({
         documentId: doc.id,
         status: 'COMPLETED',
@@ -3517,9 +3545,13 @@ async function readPendingFilings(
         // therefore never delete its PDF.
         pageRows: pageRowsFromExtraction(doc.id, extraction as never),
       })
-      .catch(logStatusWriteFailure(doc.id, 'COMPLETED'));
+      .then(() => true)
+      .catch((error) => {
+        logStatusWriteFailure(doc.id, 'COMPLETED')(error);
+        return false;
+      });
     const stateId = stateIdByDocType.get(docType) ?? stateIdByDocType.get(storeType(doc));
-    if (stateId && !heldTypes.has(docType)) {
+    if (completed && stateId && !heldTypes.has(docType)) {
       await deps
         .setFetchStateExtracted({ stateId, extractedAt: now, extractorVersion: version, readSwitches: switchesReadWith(docType) })
         .catch(() => undefined);

@@ -275,7 +275,7 @@ test('conditions: a step-level continue-on-error is refused (it would pass in CI
 });
 
 test('conditions: a job-level if on a CI-only job is listed, not an error (it never runs here)', () => {
-  withMutatedWorkflow((y) => y.replace('\n  test-first:\n', "\n  test-first:\n    if: github.event_name == 'push'\n"), (p) => {
+  withMutatedWorkflow((y) => y.replace('    if: ${{ !github.event.pull_request.draft }}\n', "    if: github.event_name == 'push'\n"), (p) => {
     assert.deepEqual(errorsOf(p), []);
   });
 });
@@ -416,7 +416,6 @@ const ON_MAIN = {
   'the deploy script': { run: 'bash scripts/deploy-linux.sh' },
   'the DB tunnel script': { run: 'bash scripts/ops/db-tunnel.sh start' },
   'the deploy-and-watch script': { run: 'bash scripts/ops/deploy-and-watch.sh staging' },
-  'the staging window deploy script': { run: 'sh scripts/ops/staging-window-deploy.sh' },
   'a vps-*.sh script': { run: 'bash scripts/vps-disk-hygiene.sh' },
 };
 const stepYamlOf = ({ run, env, wd }) => [

@@ -37,6 +37,7 @@ import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim, type OmitKeptValues } from '@ipodhan/shared/repositories';
 import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
+import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 
@@ -956,7 +957,9 @@ async function guardFirstTouchHardDates(
   let rowHasAnyTrackedProvenance: boolean;
   try {
     rowHasAnyTrackedProvenance = typeof (fieldSourcesRepo as any).findByIPOId === 'function'
-      ? (await fieldSourcesRepo.findByIPOId(ipoId)).length > 0
+      // A row only this source has ever written is no better known for it: its own earlier dateless
+      // record must not stop its later window (the other write door stores it).
+      ? (await fieldSourcesRepo.findByIPOId(ipoId)).some((row: { source?: string }) => row.source !== ctx.source)
       : true; // no way to tell -> assume tracked (the guard stays active)
   } catch (e) {
     failClosed(candidates, e);
@@ -1770,6 +1773,7 @@ async function upsertIPOInScope(
             isin: scrapedIPO.isin,
             symbol: scrapedIPO.symbol,
             openDate: scrapedIPO.openDate ?? null,
+            closeDate: scrapedIPO.closeDate ?? null,
             priceRangeMin: scrapedIPO.priceRangeMin ?? null,
             priceRangeMax: scrapedIPO.priceRangeMax ?? null,
             segment: scrapedIPO.segment ?? null,
@@ -1782,8 +1786,17 @@ async function upsertIPOInScope(
       // Every merge, guard and write below builds on the row as stored now, never on a cached copy.
       existingIPO = await freshIpoRow(ipoRepository, existingIPO);
       if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
-        reportRefusedWindow(source as 'NSE' | 'BSE', scrapedIPO, existingIPO!);
-        scrapedIPO = withoutRefusedWindow(scrapedIPO);
+        reportRefusedWindow(source, scrapedIPO, existingIPO);
+        scrapedIPO = withoutRefusedWindow(scrapedIPO, existingIPO);
+      }
+      // E-persister-blanks-open-date: kept, this close date makes the merged dates incoherent and the
+      // sanitizer below blanks the stored open date too. Same rule as consolidatedUpsertIPO.
+      if (websiteCloseBeforeStoredOpen(source, scrapedIPO.closeDate, existingIPO?.openDate)) {
+        logger.warn(
+          { counter: 'website_close_before_stored_open', ipoId: existingIPO?.id, source, refusedClose: scrapedIPO.closeDate, storedOpen: existingIPO?.openDate },
+          'website close date refused: before the stored open date'
+        );
+        scrapedIPO = { ...scrapedIPO, closeDate: undefined };
       }
 
       if (existingIPO && normalizeCompanyNameForMatching(existingIPO.companyName) === normalizedName) {
@@ -2013,7 +2026,7 @@ async function upsertIPOInScope(
       // consolidation's existing field-priority/conflict logic, which already
       // has prior field_sources history to arbitrate against.
       if (!existingIPO) {
-        // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+        // OD-202: a CHITTORGARH row with a whole, plausible date window keeps its open and close date.
         const keep = hardDatesToKeepOnCreate(source, ipoData as any, istDayIso(new Date()));
         if (!keep.openDate) delete (ipoData as any).openDate;
         if (!keep.closeDate) delete (ipoData as any).closeDate;

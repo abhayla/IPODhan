@@ -407,17 +407,24 @@ describe('upsertIPO create path, hard dates (OD-202)', () => {
     expect(fields.map((f: any) => f.fieldName)).not.toContain('listingDate');
   });
 
-  it('CHITTORGARH, UPCOMING: all three dates dropped', async () => {
+  it('CHITTORGARH, UPCOMING: stores open and close date with lineage from the first read, never the listing date', async () => {
+    // IST calendar days from now, so the window never falls into the past.
+    const day = (offset: number) => new Date(Date.now() + 330 * 60_000 + offset * 86_400_000).toISOString().slice(0, 10);
     const ipoRepository = makeIpoRepository({ id: 'new-ipo-id', slug: 'mopshop-distribution-ltd' });
     await upsertIPO(
       ipoRepository,
-      makeScrapedIPO({ openDate: '2027-01-20', closeDate: '2027-01-24', listingDate: '2027-01-28', status: 'UPCOMING' }),
+      makeScrapedIPO({ openDate: day(3), closeDate: day(7), listingDate: day(11), status: 'UPCOMING' }),
       'CHITTORGARH'
     );
     const created = ipoRepository.create.mock.calls[0][0];
-    expect(created.openDate).toBeUndefined();
-    expect(created.closeDate).toBeUndefined();
+    expect(String(created.openDate).slice(0, 10)).toBe(day(3));
+    expect(String(created.closeDate).slice(0, 10)).toBe(day(7));
     expect(created.listingDate).toBeUndefined();
+    const [, , fields] = bulkTrackFieldUpdatesMock.mock.calls[0];
+    for (const name of ['openDate', 'closeDate']) {
+      expect(fields.find((f: any) => f.fieldName === name)?.source).toBe('CHITTORGARH');
+    }
+    expect(fields.map((f: any) => f.fieldName)).not.toContain('listingDate');
   });
 });
 

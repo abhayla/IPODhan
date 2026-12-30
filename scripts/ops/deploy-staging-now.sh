@@ -3,8 +3,8 @@
 # "staging deploys in windows, not per merge"). Run from a laptop/dev
 # machine with `gh` authenticated against this repo.
 #
-# Staging now deploys only on two daily cron windows
-# (scripts/ops/staging-window-deploy.sh) plus this manual button, capped at
+# Staging takes main by itself after a merge (.github/workflows/staging-auto.yml);
+# this manual button is capped at
 # TWO dispatches per calendar day so an impatient "just deploy it" loop
 # cannot recreate the per-push load this change removed. A THIRD dispatch
 # the same day is refused (with the first two reasons printed) unless

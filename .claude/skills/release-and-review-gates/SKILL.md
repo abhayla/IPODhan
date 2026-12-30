@@ -12,6 +12,9 @@ These four rules stay in `.claude/rules/` because CI scripts and tests read or n
 - `.claude/rules/owner-status-artifact.md`: the board is rendered from data, never hand-edited. Loads under `docs/design/board/**`.
 - `.claude/rules/recurrence-detection-gate.md`: scraper write-path PRs change a detection check or declare `No detection change: <reason>`. Loads under scraper write paths.
 
+A release candidate deployed to staging holds the test site by itself; going live ends the hold. If you give a candidate
+up, deploy the head of main to staging (or close its `staging-hold` issue). `.claude/rules/staging-deploy-cadence.md` R3.
+
 ## Plain-document PRs (owner 2026-12-26, row E-docs-only-checks)
 
 A PR whose every changed file is a plain document merges on "Review lines" alone, which runs the secret scan, decision-number
@@ -35,7 +38,7 @@ A PR touching the read or save path (`scraper/src`, reader scripts, `persist-fil
 machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
 
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
-2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head>` and paste its last line.
+2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head> --report <file>` and paste its last lines.
 
 A document that cannot be downloaded from this machine is taken from the server's stored copy by the read-only
 `document-copies-read.yml` (checked against its sha256); do not waive an IPO for a failed download.
@@ -49,6 +52,19 @@ What blocks: a value readers see that changes or goes blank, a child row the pub
 and anything the script could not read ("not checked", which includes a field added to a row readers already see, and a
 row with no name to look for). What does not block, and is listed for the reviewer: a blank that becomes filled, a new date,
 ISIN or symbol that every stored NSE/BSE answer matches, and a child row readers do not see.
+
+**Files neither step runs** (night jobs, identity jobs, the scheduler) do not change the verdict and need no waiver. The run
+prints `Live values tester must run @ <head>: <file>` for each. The separate tester runs it and the PR body carries
+`Tester ran @ <head>: <file> :: <what was run and what it showed>`; the required "Review lines" check fails without it.
+
+**A later commit:** `python3 scripts/ci/live-value-check.py carry --report <file from --report> --head <new head>` prints the
+lines for the new head when nothing the run can execute has changed (tests, docs, web pages, unimported jobs), and refuses
+otherwise. Add `--body-file <PR body>` to restamp waiver lines. The script decides; never restamp a line by hand. An older
+tester line is void after any later change to code under `scraper/`, `scripts/` or `packages/` (tests and docs excepted).
+A deleted or renamed code file needs its tester line too. So always run with `--report`.
+
+**Time:** reader outputs are kept in `/mnt/project-files/live-read-cache/`, so a document is read again only when the reader,
+its switches, its packages or the file changes.
 
 Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
 all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>

@@ -10,7 +10,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { readerVisibleSubscription } from '../utils/subscription-book';
 import type Redis from 'ioredis';
 import { identityRulesFrom, type IdentityRules } from '../write-path/identity/rules';
-import type { JoinRow } from '../write-path/identity/early-row';
+import { EARLY_HOLD_MARK, type JoinRow } from '../write-path/identity/early-row';
 import { BaseRepository } from './base-repository';
 import {
   ipos,
@@ -474,6 +474,9 @@ function hintClaim(patch: Partial<IPOInsert>, claim?: WriteClaim): WriteClaim | 
 
 /** A writer's filter for the values it only kept from the row it read, run just before the SET. */
 export type OmitKeptValues = (patch: Record<string, unknown>) => Record<string, unknown>;
+
+/** The `ipos` price and the time it was read at: one reading. */
+const CURRENT_PRICE_WITH_TIME: readonly string[] = ['currentPrice', 'currentPriceUpdatedAt'];
 
 export class IPORepository extends BaseRepository implements IIPORepository {
   constructor(db: NodePgDatabase<typeof schema>, redis: Redis) {
@@ -1081,22 +1084,23 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   }
 
   /** OD-255: the rows an arriving exchange record is judged against, and the admin-editable limits. */
-  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; status: string }>; rules: IdentityRules }> {
+  async loadEarlyJoinInput(exchange: 'NSE' | 'BSE'): Promise<{ rows: Array<JoinRow & { slug: string; cin: string | null; isin: string | null; status: string }>; rules: IdentityRules }> {
     const stored = await this.db.execute(sql`SELECT rule_key AS "ruleKey", value FROM identity_rules`);
     const rules = identityRulesFrom((stored as unknown as { rows: Array<{ ruleKey: string; value: string }> }).rows);
     const found = await this.db.execute(sql`
-      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin,
-             open_date::text AS "openDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
+      SELECT id::text AS id, slug, company_name AS name, segment::text AS segment, status::text AS status, cin, isin,
+             open_date::text AS "openDate", close_date::text AS "closeDate", price_range_min::float8 AS "priceMin", price_range_max::float8 AS "priceMax",
              COALESCE(symbol, '') <> '' AS "nseKey",
              (bse_ipo_no IS NOT NULL OR COALESCE(bse_scrip_code, '') <> '') AS "bseKey"
         FROM ipos
        WHERE offering_type = 'IPO' AND hidden_at IS NULL AND status <> 'WITHDRAWN'
-         AND (open_date IS NULL OR open_date >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
-    type Stored = JoinRow & { slug: string; cin: string | null; status: string; nseKey: boolean; bseKey: boolean };
+         AND (COALESCE(open_date, close_date, listing_date) IS NULL
+              OR COALESCE(open_date, close_date, listing_date) >= current_date - ${Math.ceil(rules['early.window_days'])}::int)`);
+    type Stored = JoinRow & { slug: string; cin: string | null; isin: string | null; status: string; nseKey: boolean; bseKey: boolean };
     const rows = (found as unknown as { rows: Stored[] }).rows.map(({ nseKey, bseKey, ...row }) => ({
       ...row,
-      // A page the other exchange already keys is joinable only while it is still upcoming or open.
-      early: !(exchange === 'NSE' ? nseKey : bseKey) && row.status !== 'LISTED' && ((!nseKey && !bseKey) || row.status === 'UPCOMING' || row.status === 'OPEN'),
+      // Any status: the second exchange may send its record after the page has closed or listed.
+      early: !(exchange === 'NSE' ? nseKey : bseKey),
       unkeyed: !nseKey && !bseKey,
     }));
     return { rows, rules };
@@ -1116,7 +1120,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
   async closeEarlyJoinHolds(slug: string): Promise<void> {
     await this.db.execute(sql`
       UPDATE identity_holds SET state = 'RESOLVED', closed_at = now()
-       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE '% may be the early page %'`);
+       WHERE state = 'OPEN' AND incoming_slug = ${slug} AND reason LIKE ${`%${EARLY_HOLD_MARK}%`}`);
   }
 
   async findByCin(cin: string | null | undefined): Promise<IPO[]> {
@@ -1467,6 +1471,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         priceRangeMin: ipos.priceRangeMin,
         status: ipos.status,
         cin: ipos.cin,
+        isin: ipos.isin,
       })
       .from(ipos)
       .where(sql`${ipos.offeringType} = ${offeringType} AND ${ipos.segment} = ${data.segment} AND ${ipos.status} <> 'WITHDRAWN'`);
@@ -1481,8 +1486,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const incomingPrice = toPrice(data.priceRangeMin);
     const WINDOW_DAYS = 180;
     const incomingCin = normalizeCin(data.cin ?? null);
+    const incomingIsin = data.isin?.trim().toUpperCase() || null;
     const candidates = rows.filter((row) => {
       if (strictIdentityCompanyName(row.companyName) !== fold) return false;
+      // Two known ISINs that differ are two companies: the hold ends by itself, nobody confirms (D254).
+      if (incomingIsin && row.isin && row.isin.trim().toUpperCase() !== incomingIsin) return false;
       // OD-69: a known CIN that differs proves another company - nothing to hold for.
       const rowCin = normalizeCin(row.cin ?? null);
       if (incomingCin && rowCin && incomingCin !== rowCin) return false;
@@ -1956,10 +1964,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           });
         }
         const patch = filtered.patch as Record<string, unknown>;
-        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all.
-        const together = doorOption?.writeTogether ?? [];
+        // Columns that describe one reading (a price and its as-of time): a hold on any of them keeps all,
+        // whichever save path sends them (requirement 1.29).
         const heldFields = filtered.hold.protectedFields;
-        if (together.some((c) => heldFields.has(c))) {
+        for (const together of [CURRENT_PRICE_WITH_TIME, doorOption?.writeTogether ?? []]) {
+          if (!together.some((c) => heldFields.has(c))) continue;
           for (const column of together) {
             if (!(column in patch)) continue;
             delete patch[column];

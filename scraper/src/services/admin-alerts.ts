@@ -35,7 +35,7 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
@@ -43,6 +43,9 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'newer-document-disagrees': 'Newer document disagrees with an admin value',
   'relaunch-cleared': 'Relaunch cleared admin values',
   'listing-price-unconfirmed': 'Listing price not confirmed after 2 trading days',
+  'sme-category-blank': 'Category subscription blank with no reason',
+  'sme-category-not-proven': 'Category blank on purpose, not proven',
+  'sme-nii-market-maker': "NII still counts the market maker's shares",
 };
 
 /**
@@ -283,6 +286,41 @@ export async function sendAdminInstant(
   }
 }
 
+/** Rows named in a wrong-close alert; the job's log line holds the full list. */
+export const WRONG_CLOSE_ALERT_MAX_ROWS = 10;
+
+/**
+ * Requirement 1.16: the closed-IPO job found fields marked as filled that should not be. One alert with
+ * the count per environment and job night, claimed only once accepted (OD-93). Never throws.
+ */
+export async function sendAdminWrongCloses(
+  report: { wrong: number; rows: ReadonlyArray<{ slug: string; field: string; reason: string }> },
+  night: string,
+  deps?: Pick<AdminAlertDeps, 'env' | 'isClaimed' | 'claim' | 'send'>
+): Promise<void> {
+  if (report.wrong <= 0) return;
+  try {
+    const d = deps ?? (await defaultDeps());
+    const env = d.env ?? process.env.DEPLOY_SLOT ?? 'unknown-env';
+    const key = `admin-wrong-close:${env}:${night}`;
+    if (await d.isClaimed(key)) return;
+    const lines = report.rows.slice(0, WRONG_CLOSE_ALERT_MAX_ROWS).map((r) => `${r.slug} ${r.field} ${r.reason} ${editorLink(r.slug)}`);
+    const rest = report.wrong - lines.length;
+    const out = await d.send('P2', `[${env}] Closed IPO fields wrongly marked as filled: ${report.wrong}`, {
+      body: [...lines, ...(rest > 0 ? [`and ${rest} more (closed-IPO job log)`] : [])].join('\n'),
+      type: 'admin-wrong-close',
+      dedupeKey: key,
+    });
+    if (!out.sent) {
+      logger.warn({ key, reason: out.reason ?? 'unknown' }, 'Admin wrong-close alert NOT sent - will retry on the next job run');
+      return;
+    }
+    await d.claim(key);
+  } catch (err) {
+    logger.warn({ reason: err instanceof Error ? err.message : String(err) }, 'Admin wrong-close alert failed (non-fatal)');
+  }
+}
+
 // ---------------------------------------------------------------- digest
 
 /** One IPO's open admin-queue counts. */
@@ -321,6 +359,10 @@ export interface AdminDigestDeps {
   sentAuditIds?(): Promise<Set<string>>;
   /** Records the audit ids this digest listed, after the Notifier accepted it. */
   markSentAuditIds?(ids: string[]): Promise<void>;
+  /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
+  loadJobFailureLines?(since: Date): Promise<string[]>;
+  /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
+  loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
   lastSentAt?(): Promise<Date | null>;
   markSent?(at: Date): Promise<void>;
@@ -338,6 +380,40 @@ export interface AdminDigestResult {
 
 /** Max IPO blocks in one message (a Telegram message is capped at 4096 characters). */
 export const DIGEST_MAX_IPOS = 25;
+
+/** A message is one Telegram message; the job lines and the SME part are kept inside it. */
+export const DIGEST_MAX_CHARS = 4096;
+/** Room for the title, the IPO list's first line and its closing "more IPO(s)" line. */
+const DIGEST_FIXED_CHARS = 500;
+
+export interface DigestSmeEntry {
+  line: string;
+  /** Saves the findings on this line as reported. Called only after an accepted message held the line. */
+  accepted(): Promise<void>;
+}
+
+export interface DigestSmePart {
+  /** Set when the check did not finish. */
+  failure: string | null;
+  entries: DigestSmeEntry[];
+}
+
+/** The SME lines that fit in `room` characters; an entry left out is not saved, so it comes again. */
+function fitSmePart(part: DigestSmePart | null, room: number): { lines: string[]; listed: DigestSmeEntry[] } {
+  if (!part || (!part.failure && part.entries.length === 0)) return { lines: [], listed: [] };
+  const lines = ['SME category figures:', ...(part.failure ? [part.failure] : [])];
+  const listed: DigestSmeEntry[] = [];
+  let used = lines.join('\n').length;
+  for (const entry of part.entries) {
+    if (used + entry.line.length + 1 > room) break;
+    used += entry.line.length + 1;
+    lines.push(entry.line);
+    listed.push(entry);
+  }
+  const rest = part.entries.length - listed.length;
+  if (rest > 0) lines.push(`... and ${rest} more SME IPO(s), in the next message`);
+  return { lines, listed };
+}
 
 interface IpoBlock {
   slug: string;
@@ -363,7 +439,7 @@ export function eventDay(at: string): string {
 export function buildAdminDigest(
   counts: QueueCountRow[],
   events: RecordedAdminEvent[],
-  opts: { env: string; day: string; windowLabel?: string }
+  opts: { env: string; day: string; windowLabel?: string; maxListChars?: number }
 ): { title: string; body: string; ipos: number } {
   const blocks = new Map<string, IpoBlock>();
   const blockFor = (slug: string, companyName: string, status: string, nearest: string | null): IpoBlock => {
@@ -415,15 +491,21 @@ export function buildAdminDigest(
   const lines: string[] = [
     `${ordered.length} IPO(s) need attention (${liveCount} live): ${totalDis} disagreement(s), ${totalMiss} missing value(s), ${totalEvents} event(s) ${opts.windowLabel ?? 'in the last 24 h'}.`,
   ];
+  let listChars = 0;
+  let shown = 0;
   for (const b of ordered.slice(0, DIGEST_MAX_IPOS)) {
     const parts: string[] = [];
     if (b.disagreements) parts.push(`${b.disagreements} disagreement(s)`);
     if (b.missing) parts.push(`${b.missing} missing`);
     for (const [label, n] of b.events) parts.push(`${label} x${n}`);
-    lines.push(`- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`);
+    const line = `- ${b.companyName} (${b.status}): ${parts.join('; ')} - ${editorLink(b.slug)}`;
+    listChars += line.length + 1;
+    if (opts.maxListChars !== undefined && listChars > opts.maxListChars) break;
+    lines.push(line);
+    shown++;
   }
-  if (ordered.length > DIGEST_MAX_IPOS) {
-    const rest = ordered.slice(DIGEST_MAX_IPOS);
+  if (ordered.length > shown) {
+    const rest = ordered.slice(shown);
     lines.push(`... and ${rest.length} more IPO(s); full list: ${publicBaseUrl()}/admin/conflicts`);
   }
   return {
@@ -470,12 +552,24 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     return true;
   });
   const events = [...storeEvents, ...freshAudit];
+  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
+  const sme = fitSmePart(
+    deps.loadSmePart ? await deps.loadSmePart(now) : null,
+    DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length
+  );
+  const before = [...jobPart, ...sme.lines].join('\n');
   const digest = buildAdminDigest(counts, events, {
     env,
     day,
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
+    // A message the channel refuses would lose findings already saved as reported (requirement 1.30).
+    maxListChars: sme.listed.length ? DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - before.length : undefined,
   });
-  const out = await deps.send('P2', digest.title, { body: digest.body, type: 'admin-digest', dedupeKey: key });
+  // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
+  const body = [...jobPart, ...sme.lines, digest.body].join('\n');
+  const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
+  const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
   if (!out.sent) {
     logger.warn({ key, reason: out.reason }, 'Admin digest NOT sent - will retry on the next data wake');
     return { ...base, due: true, ipos: digest.ipos, reason: out.reason ?? 'unknown' };
@@ -486,6 +580,13 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen]);
   } catch (err) {
     logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'Admin digest sent, but its claim / last-sent write FAILED - the Notifier dedupeKey guards a repeat');
+  }
+  for (const entry of sme.listed) {
+    try {
+      await entry.accepted();
+    } catch (err) {
+      logger.warn({ key, reason: err instanceof Error ? err.message : String(err) }, 'SME category finding sent, but not saved as reported - it will be sent again');
+    }
   }
   logger.info({ key, ipos: digest.ipos }, 'Admin digest sent (OD-112)');
   return { ...base, due: true, sent: true, ipos: digest.ipos };

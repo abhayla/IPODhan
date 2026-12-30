@@ -1,5 +1,10 @@
 name: PR Gate
 
+# Row E-github-checks-queued: a draft PR skips the heavy jobs; "Ready for review" runs them. A skipped job reads as
+# success on GitHub, so the run name below tells scripts/ci/wait-for-pr-checks.mjs that a draft run proves nothing.
+# The mark must stay exactly that script's DRAFT_SKIP_MARK (its test checks this).
+run-name: "${{ github.event.pull_request.draft && format('[draft: reader shards not run] {0}', github.event.pull_request.title) || '' }}"
+
 # Minimal, always-on check for every PR into main. Deliberately narrow (lint +
 # type-check + unit tests only, no E2E/Lighthouse) so it stays fast and cheap
 # on GitHub-hosted minutes — ci.yml/test.yml run the full suite but are
@@ -11,6 +16,7 @@ name: PR Gate
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
     # Docs-only PRs don't need lint/type-check/unit tests to burn Actions minutes.
     # Checked for runtime coupling first (T-190): grepped web/tests, scraper/tests,
     # scraper/src/tests for any readFileSync/fs.readFile/require of a docs/*.md
@@ -90,7 +96,7 @@ jobs:
   gate:
     name: Lint, Type-check & Unit Tests
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
 
     steps:
@@ -157,7 +163,7 @@ jobs:
         run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
 
       - name: "Live values check (row E-live-values-before-review)"
         run: python3 -m unittest scripts/ci/tests/test_live_value_check.py
@@ -196,6 +202,8 @@ jobs:
         run: node --test scripts/tests/field-trace-reading.test.mjs
       - name: "Run records reading self-test (rows W1-01, W1-03)"
         run: node --test scripts/tests/run-records-reading.test.mjs
+      - name: "Full-day test tools: planted-fault network block (row E-full-day-test-tools)"
+        run: node --test scripts/tests/job-fault-block-network.test.mjs scripts/tests/staging-test-tools.test.mjs scripts/tests/replay-exchange.test.mjs
       - name: Subscription exchange comparison self-test (row E-sub-compare-exchange)
         run: node --test scripts/tests/subscription-exchange-reading.test.mjs
       - name: Provenance clear reading classifier and read-only guard (E-fl-lm-repair)
@@ -1299,7 +1307,7 @@ jobs:
   python-tests:
     name: Scraper Python Extractor Tests (W-159)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.reader != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.reader != 'false' }}
     runs-on: ubuntu-latest
     # W-159: the scraper's python extractor guards (scraper/scripts/test_*.py,
     # ~110 tests covering the DRHP/RHP financial extraction path — memory
@@ -1409,7 +1417,7 @@ jobs:
   scraper-document-integration:
     name: Scraper Document Integration (T-403)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.reader != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.reader != 'false' }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -1568,6 +1576,7 @@ jobs:
           REDIS_URL: redis://localhost:6379
         run: >-
           npx vitest run -c vitest.integration.config.ts
+          tests/integration/outdated-returns.integration.test.ts
           tests/integration/bse-document-scraper.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/group22-reader-fields-save.integration.test.ts
@@ -1618,6 +1627,7 @@ jobs:
           tests/integration/closed-ipo-reader-change-selection.integration.test.ts
           tests/integration/closed-ipo-plan-reconcile.integration.test.ts
           tests/integration/closed-ipo-window-and-reopen.integration.test.ts
+          tests/integration/closed-ipo-held-rows.integration.test.ts
           tests/integration/consolidation-dedup.integration.test.ts
           tests/integration/normalizer-sql-agreement.integration.test.ts
           tests/integration/derived-key-recompute-guard.integration.test.ts
@@ -1734,6 +1744,7 @@ jobs:
           tests/integration/newer-document-suggestions.integration.test.ts
           tests/integration/admin-write-database-clock.integration.test.ts
           tests/integration/admin-alerts-loaders.integration.test.ts
+          tests/integration/job-failure-alerts.integration.test.ts
           tests/integration/identifier-aliases-item26.integration.test.ts
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
@@ -1742,6 +1753,7 @@ jobs:
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
           tests/integration/listing-day-quote.integration.test.ts
+          tests/integration/admin-price-own-time.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
           tests/integration/chittorgarh-offer-fill.integration.test.ts tests/integration/chittorgarh-sme-category-fill.integration.test.ts
@@ -1749,6 +1761,9 @@ jobs:
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts
           tests/integration/one-day-exchange-window.integration.test.ts
+          tests/integration/cg-new-row-dates.integration.test.ts
+          tests/integration/hard-date-source-order.integration.test.ts
+          tests/integration/exchange-pull-notice.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
       # consolidation ON (the file's default). Production runs it OFF, so run it OFF too.
       - name: Document peer persist proof with child consolidation OFF (production mode, #1166)
@@ -1767,7 +1782,7 @@ jobs:
   web-integration:
     name: Web integration tests (Postgres + Redis)
     needs: changes
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -1863,7 +1878,7 @@ jobs:
   deploy-script-tests:
     name: Deploy Script Tests (W-136/W-136b/W-169)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.deploy != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.deploy != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -1948,7 +1963,7 @@ jobs:
       # triggers, the manual button that replaced "just dispatch it", and the
       # deploy-linux.sh cron-install idempotency they both depend on. Named
       # explicitly, same as every other suite in this job - pr-gate never globs.
-      - name: Run staging window cron install test suite (deploy-linux.sh)
+      - name: Run old staging window cron removal test suite (deploy-linux.sh)
         run: bash scripts/tests/staging-window-cron.test.sh
 
       # #348: a merged change to vps-data-audit-cron.sh used to take effect
@@ -1960,9 +1975,6 @@ jobs:
       # a WARN line naming the cause.
       - name: Run VPS data-audit cron self-reexec test suite (#348)
         run: bash scripts/tests/vps-cron-reexec.test.sh
-
-      - name: Run staging window deploy script test suite (VPS cron payload)
-        run: bash scripts/tests/staging-window-deploy.test.sh
 
       - name: Run staging-now manual button test suite (capped 2/day)
         run: bash scripts/tests/deploy-staging-now.test.sh
@@ -2040,6 +2052,10 @@ jobs:
       # once, and all seven turned this suite red.
       - name: Run scraper wake-wrapper test suite (lock-skip + 2h ceiling)
         run: bash scripts/tests/scraper-wake.test.sh
+      - name: "Planted job faults are honoured only on the test site, once (row E-full-day-test-tools)"
+        run: bash scripts/tests/test-fault.test.sh
+      - name: "A replayed exchange answer reaches the test site only, and the row is put back (row E-replay-exchange-answers)"
+        run: bash scripts/tests/test-replay.test.sh
 
   # Recurrence loop, part 1 (2026-09-06): the "share count stored as issue
   # size" class was fixed on one write path in August and recurred on
@@ -2126,7 +2142,7 @@ jobs:
   web-build:
     name: Web production build (next build)
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.web != 'false' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.web != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -2169,6 +2185,7 @@ jobs:
 
   test-first:
     name: Changed tests fail without the change
+    if: ${{ !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     # Rule .claude/rules/tdd-rule.md. Runs only the unit tests the PR adds or changes: once as is, once

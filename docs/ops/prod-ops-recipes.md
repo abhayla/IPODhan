@@ -75,7 +75,7 @@ Rollback = the same command with `-f ref=<previous sha>` (must be an ancestor on
 or `scripts/ops/deploy-and-watch.sh <date> <sha> --rollback-to <prev-sha>` to control which sha the
 printed rollback command names.
 The deploy log IS the Actions run log (`scripts/deploy-linux.sh` prints `==> ...` lines); nothing is written on the box.
-NEVER push a non-md file straight to `main`: the write-ratchet (`scripts/check-write-ratchet.mjs`) scans the whole tree incl. docs/, and a raw-SQL template pushed to main on 2026-09-06 turned every open PR gate red. Code-like files go through a PR. Staging no longer auto-deploys on push at all — see §14 for the current cadence (windows at 13:30/21:30 IST, plus a manual button capped 2/day).
+NEVER push a non-md file straight to `main`: the write-ratchet (`scripts/check-write-ratchet.mjs`) scans the whole tree incl. docs/, and a raw-SQL template pushed to main on 2026-09-06 turned every open PR gate red. Code-like files go through a PR. Staging no longer auto-deploys on push at all — see §14 for the current cadence (after each merge, plus a manual button capped 2/day).
 Tag after verification: `git tag -a prod-<date> <sha> -m "..." && git push origin prod-<date>` (a tag push does not deploy).
 
 ## 4. Post-deploy verification
@@ -1000,22 +1000,10 @@ alone), then on a GitHub `schedule` poll that was measured to NEVER actually fir
 Actions setup (29 `push` runs, 1 `workflow_dispatch`, 0 `schedule` runs — see the header of
 `.github/workflows/deploy-linux.yml`). Both automatic triggers are gone. `deploy-linux.yml` has no
 automatic trigger at all now — only `workflow_dispatch`, with a `mode` input (`manual` default,
-or `window`). The reliable timer is the box's own root crontab, the same mechanism the scraper
-wake already uses.
-
-**The two windows.** 13:30 and 21:30 IST, installed by `scripts/deploy-linux.sh`'s
-`install_staging_window_cron` (staging slot only — a prod deploy never installs or touches this
-line), idempotent and marker-scoped exactly like the scraper wake line:
-
-```
-30 13,21 * * * /var/www/ipodhan/current-staging/scripts/ops/staging-window-deploy.sh >> /var/log/ipodhan-staging-window.log 2>&1 # ipodhan-staging-window
-```
-
-The payload, `scripts/ops/staging-window-deploy.sh`, runs `gh workflow run deploy-linux.yml -f
-slot=staging -f mode=window` and gets out of the way — it never waits for the run. A `mode=window`
-dispatch still runs the served-vs-head + docs-only skip gate (same logic that used to run only on
-`schedule`), so a window with nothing new to deploy correctly no-ops rather than rebuilding
-unchanged code.
+or `window`). 
+**Who starts it (29 Dec 2026).** `.github/workflows/staging-auto.yml`, after a merge to main. No server timer and no
+`gh` login on the box; a staging deploy removes the old crontab line marked `# ipodhan-staging-window`. Rules and holds:
+`.claude/rules/staging-deploy-cadence.md`. Check the hold answer any time: `node scripts/deploy/staging-due.mjs --guard-only`.
 
 **The manual button.** `scripts/ops/deploy-staging-now.sh --reason "<text>"`, run from a laptop
 with `gh` authenticated. Dispatches with `mode=manual` (always deploys unconditionally, same as
@@ -1028,10 +1016,10 @@ without dispatching or counting.
 **Reading a window run:**
 
 ```bash
-tail -50 /var/log/ipodhan-staging-window.log            # did the cron fire, did gh accept the dispatch?
-gh run list --workflow deploy-linux.yml --limit 5        # the runs themselves — look for mode=window
-gh run view <run-id> --log | grep -A3 'Decide whether a window staging deploy is needed'
-crontab -l | grep ipodhan-staging-window                 # is the window actually scheduled?
+gh run list --workflow staging-auto.yml --limit 5        # the run summary says DISPATCH / WAIT / HELD: <reason>
+gh run list --workflow deploy-linux.yml --limit 5        # the deploys — look for mode=window
+gh issue list --label staging-hold                       # what holds the site
+gh issue list --label staging-missed-update              # the alert, if any
 ```
 
 A run whose `decide` job printed `no deploy this tick` (served already matches head, or the only
@@ -1291,3 +1279,23 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
   an older waiting one.
 - `-f shadow=true` starts nothing: it reads the pre-flight, comparison and audit runs the release already made and
   says "would be GO-READY / NOT-READY". Use it to compare with a release run by hand.
+
+## Skip or fail one job once on the test site
+
+Workflow `staging-test-fault.yml` (manual, test site only; requirements 1.7, 1.14, 1.15).
+
+- `action=skip` or `fail` with a job: the NEXT scheduled run of that job on the test site is skipped, or fails, once.
+  Unused after 26 h it expires. `clear` removes it, `status` shows what waits.
+- **A release holds the test site:** run `action=hold` with a note when the release takes the test site, `action=lift`
+  when it is live or stopped. While held, waiting faults are removed and new ones refused. Nothing sets it by itself.
+
+### Replay a saved exchange answer (same workflow)
+
+- `action=replay` with a case and an IPO slug of the test site: the NEXT scheduled live-figures run (:20 / :50) reads
+  the case's answer for that IPO, once. Every other address goes to the real site.
+- Cases: `postponed-7794`, `postponed-7698`, `withdrawn-7799` (OPEN IPO with a BSE number); `date-moved`,
+  `closes-later`, `missing-from-list` (OPEN, BSE only); `lower-final-total` (CLOSED, BSE only; a lower total is stored
+  only when it is seen on two days, so plant it on two days, outside 10:00-18:30 IST).
+- The IPO's rows are saved before the run. A failed run is put back at once; a finished run stays visible for 20
+  minutes and the next wake puts it back. `action=restore` does it now; `action=hold` does it too.
+- `action=status` shows what the last replay did. Page caches are not cleared: a restored value shows when they expire.

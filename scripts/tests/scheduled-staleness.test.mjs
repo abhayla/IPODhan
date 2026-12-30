@@ -77,3 +77,7 @@ test('--now that cannot be parsed exits 2 instead of reading every workflow as f
   assert.equal(r.status, 2);
   assert.match(r.stderr, /--now must be an ISO instant/);
 });
+
+test('the test-site update workflow is watched for staleness', () => {
+  assert.equal(WATCHED.find((w) => w.file === 'staging-auto.yml')?.maxAgeHours, 26);
+});

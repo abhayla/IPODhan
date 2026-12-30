@@ -58,7 +58,7 @@ import { dataConflicts, documentFieldReceipts } from '@ipodhan/shared/db/schema'
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import type { DocAdminListing } from './field-plan-walk.js';
 import { makeChildColumnCounter } from './field-plan-walk-child-rows-reader.js';
-import { makeStoredValueReader, makeColumnValuesRead, makeStoredDocumentsRead, STORED_VALUE_TABLES } from './field-plan-walk-stored-values.js';
+import { makeStoredValueReader, makeColumnValuesRead, makeStoredDocumentsRead, columnProvenance, STORED_VALUE_TABLES } from './field-plan-walk-stored-values.js';
 import { FieldExtractionFailuresRepository, findSourceKeysForIpo } from '@ipodhan/shared/repositories';
 import { fetchNSEIPODetailPayload } from '../scrapers/nse-api-client.js';
 import { protectionTableName } from '@ipodhan/shared/services/field-hold';
@@ -533,9 +533,7 @@ export function buildFieldPlanWalkReopenDeps(
     storedValueReader: makeStoredValueReader({
       columnValues: makeColumnValuesRead(db),
       provenance: async (ipoId, tableName, camelFieldName) =>
-        (await fieldSources.findByTable(ipoId, tableName))
-          .filter((r) => r.fieldName === camelFieldName)
-          .map((r) => ({ source: r.source, documentId: (r.dataLineage as { documentId?: string } | null)?.documentId ?? null })),
+        columnProvenance(await fieldSources.findByTable(ipoId, tableName), camelFieldName),
       documents: makeStoredDocumentsRead(db),
       manifestDocumentType: (tableName, fieldName) => manifestFieldEntry(tableName, fieldName)?.documentType,
     }),
