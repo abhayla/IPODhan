@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from '../../../src/services/bse-circular-decision.js';
@@ -141,6 +141,24 @@ describe('runBseCircularCheck', () => {
     const body = (d.send.mock.calls as unknown as Array<[string, string, { body: string }]>)[0][2].body;
     expect(body).toContain('BSE circular 20261224-50');
     expect(body).toContain(`earlier circular 20261224-47 announces the postponement: "${UTAZZO_TITLE}"`);
+  });
+
+  // Coordinator ruling 30 Dec 12:26: nothing may switch the automatic Postponed on by itself.
+  it('no setting or path in the scraper can write a status from a circular', () => {
+    const src = join(__dirname, '../../../src');
+    const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts'));
+    const mentions = (word: string) => files.flatMap((f) =>
+      readFileSync(join(src, f), 'utf8').split('\n').filter((l) => l.includes(word)).map((l) => `${f}: ${l.trim()}`));
+    const step = 'services/bse-circular-step.ts';
+    // The only caller is the live job's wiring, and the only value it gives is the literal false: no env, flag or argument.
+    expect([...new Set(mentions('runBseCircularCheck').map((m) => m.split(':')[0]))].sort()).toEqual(['scheduler/live-dates-wiring.ts', step]);
+    expect(mentions('autoPostpone').filter((m) => !m.startsWith(step))).toEqual(['scheduler/live-dates-wiring.ts: autoPostpone: false,']);
+    // Inside the step, the one status write sits after the switched-off guard and nothing assigns the switch.
+    const code = readFileSync(join(src, step), 'utf8');
+    expect(code.match(/writeStatus\(/g)).toHaveLength(1);
+    expect(code.indexOf("verdict.kind !== 'status' || !deps.autoPostpone")).toBeGreaterThan(-1);
+    expect(code.indexOf("verdict.kind !== 'status' || !deps.autoPostpone")).toBeLessThan(code.indexOf('deps.writeStatus('));
+    expect(code).not.toMatch(/autoPostpone\s*=(?!=)/);
   });
 
   describe('alert only (the live setting)', () => {
