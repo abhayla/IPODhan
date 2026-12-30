@@ -125,6 +125,7 @@ vi.mock('@ipodhan/shared', () => ({
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
+  lockedWriteAttempts: {},
   scraperSteps: {},
   ipoStatusEnum: ipoStatusEnumMock,
 }));
