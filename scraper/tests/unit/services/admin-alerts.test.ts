@@ -229,13 +229,34 @@ describe('runAdminDigest (OD-112 digest at 09:00 IST, no new cron)', () => {
     expect(r3).toMatchObject({ alreadySent: true, sent: false });
     expect(received).toHaveLength(1);
     expect(received[0].body.dedupeKey).toBe('admin-digest:staging:2026-09-29');
-    expect(received[0].body.severity).toBe('P2');
     // The next IST day (00:01 IST is still before 09:00, so not due; 09:00 sends day 2).
     const r4 = await runAdminDigest(digestDeps(new Date('2026-09-29T18:31:00Z'), claims));
     expect(r4.due).toBe(false);
     const r5 = await runAdminDigest(digestDeps(new Date('2026-09-30T03:30:00Z'), claims));
     expect(r5).toMatchObject({ sent: true, day: '2026-09-30' });
     expect(received).toHaveLength(2);
+  });
+
+  // The Notifier queues P2 into its own digest, which prints titles only; and it keeps the channels a
+  // `type` was first seen with, so a typed event stays in that queue even at a higher level.
+  it('is sent at P1 with no type, so the Notifier delivers the text itself', async () => {
+    await runAdminDigest(digestDeps(new Date('2026-09-29T03:30:00Z')));
+    expect(received[0].body.severity).toBe('P1');
+    expect(received[0].body).not.toHaveProperty('type');
+    expect(String(received[0].body.body)).toContain('IPO(s) need attention');
+  });
+
+  it('many failed jobs never push the message past one Telegram message or crowd out the rest', async () => {
+    const jobs = Array.from({ length: 60 }, (_, i) => `- Job number ${i} failed once, last on 29 Sep 2026, 08:00 IST: ${'x'.repeat(80)}`);
+    await runAdminDigest({ ...digestDeps(new Date('2026-09-29T03:30:00Z')), loadJobFailureLines: async () => jobs });
+    const { title, body } = received[0].body as { title: string; body: string };
+    // What the Notifier sends to Telegram: "<badge> [<project>] <title>\n<body>".
+    expect(`🟠 P1 [ipodhan-staging] ${title}\n${body}`.length).toBeLessThanOrEqual(4096);
+    const shown = body.split('\n').filter((l) => l.startsWith('- Job number')).length;
+    expect(shown).toBeGreaterThan(0);
+    expect(body).toContain(`... and ${60 - shown} more failed job line(s)`);
+    expect(body).toContain('IPO(s) need attention');
+    expect(title).toContain('60 job(s) failed');
   });
 
   it('a 500 leaves the day unclaimed and the next wake sends it', async () => {

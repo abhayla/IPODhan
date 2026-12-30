@@ -130,7 +130,7 @@ export interface RecordedAdminEvent {
 }
 
 type Send = (
-  severity: 'P2',
+  severity: 'P1' | 'P2',
   title: string,
   opts: { body?: string; type?: string; dedupeKey?: string }
 ) => Promise<OwnerAlertResult>;
@@ -397,6 +397,23 @@ export const DIGEST_MAX_CHARS = 4096;
 const DIGEST_FIXED_CHARS = 500;
 /** The title and the line break under it. */
 const DIGEST_TITLE_CHARS = 120;
+/** The most the failed-job lines take, so the rest of the digest always has room. */
+const DIGEST_MAX_JOB_CHARS = 1500;
+
+/** The failed-job lines that fit; the ones left out are counted, never silently cut by the channel. */
+function fitJobPart(jobLines: string[]): string[] {
+  if (jobLines.length === 0) return [];
+  const lines = ['Jobs that failed:'];
+  let used = lines[0].length;
+  for (const line of jobLines) {
+    if (used + line.length + 1 > DIGEST_MAX_JOB_CHARS) break;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  const rest = jobLines.length - (lines.length - 1);
+  if (rest > 0) lines.push(`... and ${rest} more failed job line(s), see the scraper log`);
+  return lines;
+}
 
 export interface DigestSmeEntry {
   line: string;
@@ -662,7 +679,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
-  const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
+  const jobPart = fitJobPart(jobLines);
   const room = DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length;
   const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room);
   const sme = fitSmePart(deps.loadSmePart ? await deps.loadSmePart(now) : null, room - earlier.lines.join('\n').length);
@@ -678,7 +695,9 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
   const body = [...jobPart, ...earlier.lines, ...sme.lines, digest.body].join('\n');
   const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
-  const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
+  // P1 and no `type`: the Notifier queues P2 into its own digest, which prints titles only, and it keeps the
+  // channels a type was first seen with. It answers before Telegram does, so a later refusal is not seen here.
+  const out = await deps.send('P1', title, { body, dedupeKey: key });
   if (!out.sent) {
     logger.warn({ key, reason: out.reason }, 'Admin digest NOT sent - will retry on the next data wake');
     return { ...base, due: true, ipos: digest.ipos, reason: out.reason ?? 'unknown' };
