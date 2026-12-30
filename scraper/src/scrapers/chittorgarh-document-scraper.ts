@@ -39,7 +39,8 @@ export interface ChittorgarhProspectusRow {
 }
 
 const CHITTORGARH_API_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
-const PROSPECTUS_REPORT_IDS = ['20', '29']; // 20 = mainboard+SME prospectus list; 29 = SME variant
+// Mainboard and SME. Report 29 (the old SME variant) answers "No data found." for every year since at least 30 Dec 2026.
+const PROSPECTUS_REPORT_IDS = ['20'];
 
 /**
  * Extract the first `href` from an HTML anchor cell, but ONLY if it points at a real PDF.

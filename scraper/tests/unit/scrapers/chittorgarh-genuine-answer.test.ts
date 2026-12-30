@@ -144,16 +144,22 @@ describe('Chittorgarh reports', () => {
     expect((failure as ChittorgarhPartialReadError<unknown>).rows.length).toBeGreaterThan(0);
   });
 
-  it('prospectus: a blocked report raises a failure that carries the other report\'s rows', async () => {
+  it('prospectus: a blocked year raises a failure that carries the other year\'s rows', async () => {
     const row = {
       Company: '<a href="https://www.chittorgarh.com/ipo/a-ipo/1/">A Ltd IPO</a>',
       'Issuer Company': 'A Ltd',
       'Prospectus (pdf)': '<a href="https://www.sebi.gov.in/a.pdf">Prospectus</a>',
     };
-    serve((url) => answer(url.includes('/data-read/29/') ? BLOCK_PAGE : table([row])));
-    const failure = await fetchChittorgarhProspectusRows(FY).catch((e: unknown) => e);
+    serve((url) => answer(url.includes('/2025-26/') ? BLOCK_PAGE : table([row])));
+    const failure = await fetchChittorgarhProspectusRows([...FY, { year: 2025, range: '2025-26' }]).catch((e: unknown) => e);
     expect(failure).toBeInstanceOf(ChittorgarhPartialReadError);
     expect((failure as Error).message).toMatch(/prospectus report read failed/);
+  });
+
+  it('prospectus: does not ask report 29, which answers "No data found." for every year', async () => {
+    const seen = serve((url) => answer(url.includes('/data-read/29/') ? NO_TABLE : table([])));
+    await expect(fetchChittorgarhProspectusRows(FY)).resolves.toEqual([]);
+    expect(seen.every((url) => url.includes('/data-read/20/'))).toBe(true);
   });
 
   it.each(['BSE, NSE', 'NSE SME', 'BSE SME'])('scrapes the saved %s row', async (listingAt) => {
