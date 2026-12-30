@@ -71,6 +71,7 @@ jobs:
           if [ -n "$COUNT_FIELDS" ]; then
             printf '%s' "$COUNT_TABLE" | grep -Eq '^[A-Za-z0-9_]{1,60}$' || { echo "REFUSED: count_table must be letters, digits, underscore"; exit 1; }
             printf '%s' "$COUNT_FIELDS" | grep -Eq '^[A-Za-z0-9_]{1,60}(,[A-Za-z0-9_]{1,60}){0,3}$' || { echo "REFUSED: count_fields must be 1 to 4 comma-separated names of letters, digits, underscore"; exit 1; }
+            if printf '%s,%s' "$COUNT_TABLE" "$COUNT_FIELDS" | grep -qi 'gmp'; then echo "REFUSED: gmp is retired from every output (OD-172)"; exit 1; fi
             SLUGS="count-mode"
           fi
           if ! printf '%s' "$SLUGS" | grep -Eq '^[a-z0-9-]+(,[a-z0-9-]+){0,7}$'; then
