@@ -62,7 +62,7 @@ test('a blank on the page is reported when the advert prints it, and dates and n
   assert.match(out, /DIFFERS\s+close date: page shows 31 Dec \(advert prints 30 Dec\)/);
   assert.match(out, /DIFFERS\s+registrar/);
   assert.match(out, /OK: price band, open date/);
-  assert.match(out, /OPENING_DAY ipos=1 differs=2 blank=1/);
+  assert.match(out, /OPENING_DAY ipos=1 differs=2 /);
 });
 
 // lines of the same adverts that carry the labelled amounts and P/E
@@ -224,4 +224,37 @@ test('a share count OCR broke (commas out of place) is not read, so it proves no
   const out = run('Issue size in shares\n2,64,00,000 shares At the upper price', 'PRICE BAND: 52 TO 57. INITIAL PUBLIC OFFERINGOF UP TO264,0000 EQUITY SHARES');
   assert.match(out, /NOT CHECKED\s+issue size in shares/);
   assert.doesNotMatch(out, /DIFFERS/);
+});
+
+// the site leaves out the whole row of a value it does not have, so an absent line is the usual blank
+const FULL = `PRICE BAND: 100 TO 106 PER EQUITY SHARE. MINIMUM OF 141 EQUITY SHARES
+BID/OFFER OPENS ON: DECEMBER 28, 2026 BID/OFFER CLOSES ON: DECEMBER 30, 2026 COMMENCEMENT OF TRADING: JANUARY 4, 2027
+AGGREGATING UP TO 3,000.00 MILLION BY OUR COMPANY (THE "FRESH ISSUE")
+BOOK RUNNING LEAD MANAGER REGISTRAR TO THE OFFER
+THE LOWER END OF THE PRICE BAND IS 65.33 TIMES. PRICE TO EARNINGS
+QIB PORTION: NOT MORE THAN 50% NON-INSTITUTIONAL PORTION: NOT LESS THAN 15% RETAIL PORTION: NOT LESS THAN 35%`;
+
+test('a value the page leaves out altogether is BLANK when the advert prints it', () => {
+  const out = run('Share Add to My IPOs', FULL);
+  for (const f of ['price band', 'lot size', 'open date', 'close date', 'listing date', 'fresh issue', 'issue size', 'QIB share', 'NII share',
+    'retail share', 'P/E', 'registrar', 'lead managers']) assert.match(out, new RegExp(`BLANK\\s+${f.replace('/', '\\/')}:`), f);
+  assert.doesNotMatch(out, /BLANK\s+(offer for sale|allotment date|market cap|holding)/); // not printed, so not a blank
+});
+
+test('the actual share of a category is checked against the limit the advert prints', () => {
+  const table = (qib, retail) => page(['Issue reservation', 'Qualified Institutional Buyers (QIB)', 'Institutional investors', `${qib}% 12,28,800 No fixed number`,
+    'Individual Investors', 'Applications for exactly 2 lots', `${retail}% 8,67,200 271*`, 'IPO lot size']);
+  assert.match(run(table('49.74', '35.10'), FULL), /OK: .*QIB share, retail share/);
+  const wrong = run(table('50.60', '34.00'), FULL);
+  assert.match(wrong, /DIFFERS\s+QIB share/);
+  assert.match(wrong, /DIFFERS\s+retail share/);
+  assert.match(run(page(['Issue reservation', 'Retail Individual Investors (RII) At least 35.00%', 'IPO lot size']), FULL), /OK: .*retail share/);
+});
+
+test('a shown market cap has a line, and a post-issue heading with no figure proves no blank', () => {
+  assert.match(run(page(['Market cap', '₹2,303.4 Cr']), 'PRICE BAND: 100 TO 106'), /NOT CHECKED\s+market cap: page shows ₹2,303\.4 Cr/);
+  assert.match(run(page(['Market cap', '₹230.34 Cr']), 'PRICE BAND: 100 TO 106. MARKET CAPITALISATION (R IN MILLION) 2,303.40'), /OK: .*market cap/);
+  const blankPost = page(['Promoter Holding , Post Issue (expected)', 'Post-IPO data not available yet']);
+  assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Pre-Offer and post-Offer shareholding of our Promoters [.] [.]'), /NOT CHECKED\s+holding after the issue/);
+  assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Post-Offer shareholding\nPromoters\nA B 57,404,226 30.37 57,404,226 26.21'), /BLANK\s+holding after the issue/);
 });

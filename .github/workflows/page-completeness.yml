@@ -138,6 +138,7 @@ jobs:
           pip install -q -r scraper/scripts/requirements.txt
           TZ=Asia/Kolkata python3 scripts/ops/opening-day-check.py --base "$base" --out opening.json
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: page-check-opening
           path: opening.json

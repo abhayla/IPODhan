@@ -224,19 +224,30 @@ def check(page, advert_source):
             add(field, any(abs(c - value) <= 0.005 + 1e-9 for c in candidates), shown,
                 "advert prints " + ", ".join(f"{c:g}" for c in sorted({round(c, 2) for c in candidates})[:3]))
 
-    def value(field, label, printed=None):
-        """The page line under a label; records BLANK or NOT CHECKED itself and returns None then."""
+    def missing(field, printed, why):
+        """The site leaves out the row of a value it does not have: a blank when the advert prints it."""
+        if printed:
+            out.append((field, "BLANK", "-", "the advert prints it and the page does not show it"))
+        else:
+            unchecked(field, None, why)
+
+    def value(field, label, printed=None, stated=False):
+        """The page line under a label; records BLANK or NOT CHECKED itself and returns None then.
+        printed: whether the advert prints the value (None: cannot tell); stated: it surely does when True."""
         shown = after(lines, label)
         if shown is None:
-            unchecked(field, None, "not found on the page")
+            missing(field, stated or printed, "not found on the page")
         elif blank.search(shown):
-            if printed is None or re.search(printed, a.tight):
+            if printed is None or printed:
                 out.append((field, "BLANK", shown, "the advert may print it"))
             else:
                 unchecked(field, shown, "the advert does not print it either")
         else:
             return shown
         return None
+
+    def says(pattern):
+        return bool(re.search(pattern, a.tight))
 
     fixed = after(lines, "Price band") is None and after(lines, "Issue price") is not None
     single = value("issue price", "Issue price") if fixed else None
@@ -246,11 +257,11 @@ def check(page, advert_source):
             labelled("issue price", float(n[1].replace(",", "")), sorted(a.issue_prices()), single)
         else:
             unchecked("issue price", single, "not a rupee price")
-    band = None if fixed else value("price band", "Price band")
+    band = None if fixed else value("price band", "Price band", stated=says(r"PRICEBAND[^0-9]{0,15}\d+TO"))
     if band:
         n = [x.replace(",", "") for x in re.findall(r"₹\s*([\d,]+)", band)]
         add("price band", len(n) == 2 and re.search(rf"(?<!\d){n[0]}(\.00)?TO[^0-9]{{0,4}}{n[1]}(?!\d)", a.tight), band)
-    lot = value("lot size", "Lot size")
+    lot = value("lot size", "Lot size", stated=says(r"(?:MINIMUMOF|MULTIPLESOF)[\d,]*\dEQUITY"))
     if lot and re.match(r"[\d,]+", lot):
         n = re.match(r"[\d,]+", lot)[0]
         printed = {x.replace(",", "") for x in re.findall(r"(?:MINIMUMOF|MULTIPLESOF)([\d,]+\d)EQUITY", a.tight)}
@@ -267,26 +278,18 @@ def check(page, advert_source):
                                  ("credit date", "Shares credited", r"CREDITOF"),
                                  ("listing date", "Listing", r"COMMENCEMENTOFTRADING")):
         m = re.search(rf"^{prefix} \w{{3}} (\d{{1,2}}) (\w{{3}})", joined, re.M)
+        printed = a.dates_after(label)
         if not m:
-            unchecked(field, None, "no date on the page")
+            missing(field, printed, "no date on the page")
             continue
         month = next((i for i, name in enumerate(MONTHS, 1) if name.startswith(m[2].upper())), 0)
-        printed = a.dates_after(label)
         if not printed:
             unchecked(field, f"{m[1]} {m[2]}", "no date found beside its label in the advert")
         else:
             add(field, (int(m[1]), month) in printed, f"{m[1]} {m[2]}",
                 "advert prints " + ", ".join(f"{d} {MONTHS[mo - 1].title()[:3]}" for d, mo in sorted(printed)))
 
-    amounts = {}
     for field, label in (("fresh issue", "Fresh issue"), ("offer for sale", "Offer for sale"), ("issue size", "Issue size")):
-        shown = value(field, label)
-        m = shown and re.fullmatch(r"₹\s*([\d,.]+) Cr", shown)
-        if not m:
-            if shown:
-                unchecked(field, shown, "not a crore amount")
-            continue
-        v = amounts[field] = float(m[1].replace(",", ""))
         printed = a.amounts(field)
         if field == "issue size" and not printed:
             # no total row: the whole issue is its one part, or the sum of the two
@@ -295,8 +298,15 @@ def check(page, advert_source):
             elif re.search(r"NOOFFERFORSALE|ENTIRE(?:ISSUE|OFFER)CONSTITUTESFRESHISSUE", a.tight):
                 printed = a.amounts("fresh issue")
             else:
-                printed = [f + o for f in a.amounts("fresh issue") for o in a.amounts("offer for sale")]
-        labelled(field, v, printed, shown)
+                fresh, sale = a.amounts("fresh issue"), a.amounts("offer for sale")
+                printed = [f + o for f in fresh for o in sale] or fresh or sale
+        shown = value(field, label, printed=True if printed else None, stated=bool(printed))
+        m = shown and re.fullmatch(r"₹\s*([\d,.]+) Cr", shown)
+        if not m:
+            if shown:
+                unchecked(field, shown, "not a crore amount")
+            continue
+        labelled(field, float(m[1].replace(",", "")), printed, shown)
 
     def counted(field, count, printed, shown):
         if not printed:
@@ -324,15 +334,28 @@ def check(page, advert_source):
     reservation = reservation[1] if reservation else ""
     for field, row, word in (("QIB share", r"Qualified Institutional Buyers \(QIB\)", "QIB"),
                              ("NII share", r"Non-Institutional Investors \(NII\)", "NON-?INSTITUTIONAL"),
-                             ("retail share", r"Retail Individual Investors \(RII\)", "RETAIL")):
-        m = re.search(row + r"[^\n%]*?([\d.]+)%", reservation)
-        printed = {float(x) for x in re.findall(word + r"[A-Z()]{0,40}(?:PORTION|CATEGORY):?(?:[A-Z]{0,20})?NOT(?:MORE|LESS)THAN(\d+(?:\.\d+)?)%", a.tight)}
+                             ("retail share", r"(?<![\w-])(?:Retail )?Individual Investors(?: \(RII\))?", "(?:RETAIL|INDIVIDUAL)")):
+        limit = re.search(r"^" + row + r" (?:At least|Up to|Not (?:more|less) than) ([\d.]+) ?%", reservation, re.M | re.I)
+        actual = re.search(r"^" + row + r"\n(?:[^\n%]*\n)?([\d.]+) ?%", reservation, re.M) or \
+            re.search(r"^" + row + r" ([\d.]+) ?%", reservation, re.M)
+        m = limit or actual
+        printed = {(way, float(x)) for way, x in re.findall(
+            word + r"[A-Z()]{0,40}(?:PORTION|CATEGORY):?(?:[A-Z]{0,20})?NOT(MORE|LESS)THAN(\d+(?:\.\d+)?)%", a.tight)}
         if not m:
-            unchecked(field, None, "no percentage on the page")
-        elif not printed:
-            unchecked(field, m[1] + "%", "category share not found in the advert")
+            missing(field, printed, "no percentage on the page")
+            continue
+        share, shown = float(m[1]), m[1] + "%"
+        note = "advert prints " + ", ".join(f"not {way.lower()} than {x:g}%" for way, x in sorted(printed))
+        if not printed:
+            unchecked(field, shown, "category share not found in the advert")
+        elif limit:
+            add(field, share in {x for _, x in printed}, shown, note)
+        elif all(share <= x + 0.01 if way == "MORE" else share >= x - 0.01 for way, x in printed):
+            add(field, True, shown)
+        elif "EMPLOYEERESERVATIONPORTION" in a.tight and share < max(x for _, x in printed):
+            unchecked(field, shown, "a share of the whole issue, the advert's limit is of the issue less the employee portion")
         else:
-            add(field, float(m[1]) in printed, m[1] + "%", f"advert prints {sorted(printed)}")
+            add(field, False, shown, note)
     if "EMPLOYEERESERVATIONPORTION" in a.tight:
         add("employee reservation", re.search(r"employee", reservation, re.I), "listed" if re.search(r"employee", reservation, re.I) else "not listed",
             "the advert has an employee reservation portion")
@@ -346,26 +369,28 @@ def check(page, advert_source):
             # two figures side by side are floor then cap, as the page prints the price band
             for i, r in enumerate(shown):
                 ratios[r, (("floor", "cap")[i],) if len(shown) == 2 else lone] = None
-    if not ratios:
-        unchecked("P/E", None, "no P/E on the page")
     by_end = a.pe()
+    if not ratios:
+        missing("P/E", by_end["floor"] | by_end["cap"], "no P/E on the page")
     for r, ends in ratios:
         labelled("P/E", float(r), sorted(set().union(*(by_end[e] for e in ends))), r + "x")
 
-    registrar = value("registrar", "Registrar to the issue")
+    registrar = value("registrar", "Registrar to the issue", stated=says(r"REGISTRARTOTHE(?:OFFER|ISSUE)"))
     registrar = registrar and re.sub(r"^M/s\.? *| · SEBI reg.*$", "", registrar)
     if registrar:
         add("registrar", a.name(registrar), registrar)
     managers = re.search(r"\nMerchant bankers managing the IPO process\n(.*?)\n\d+ Lead Managers? appointed", joined, re.S)
     names = [x for x in (managers[1].split("\n") if managers else []) if not re.fullmatch(r"\d+|Track record.*", x)]
     if not names:
-        unchecked("lead managers", None, "none on the page")
+        missing("lead managers", says(r"LEADMANAGER"), "none on the page")
     for name in names:
         add("lead manager", a.name(name), name)
 
     for field, label in (("holding before the issue", r"Promoter and Promoter Group , Pre Issue|Promoter Holding , Pre Issue"),
                          ("holding after the issue", r"Promoter Holding , Post Issue \(expected\)")):
-        shown = value(field, label, printed=r"POST-?(OFFER|ISSUE)SHAREHOLDING")
+        # a promoter row with a share count and a percentage under the post-issue table, not its heading alone
+        table = bool(re.search(r"POST-? ?(?:OFFER|ISSUE):? ?SHARE ?HOLDING[\s\S]{0,1500}?PROMOTER[\s\S]{0,400}?\d,\d{3} ?\d{1,2}\.\d{2}", a.text))
+        shown = value(field, label, printed=table)
         m = shown and re.match(r"([\d.]+) ?%", shown)
         if m:
             # an advert is full of percentages, so a different one proves nothing about this one
@@ -373,7 +398,16 @@ def check(page, advert_source):
                 add(field, True, shown)
             else:
                 unchecked(field, shown, "the advert does not print this figure")
-    value("market cap", "Market cap", printed=r"MARKETCAPITALI[SZ]ATION")
+    at = [m.end() for m in re.finditer(r"MARKETCAPITALI[SZ]ATION", a.tight)]
+    cap = value("market cap", "Market cap", printed=bool(at))
+    m = cap and re.match(r"₹\s*([\d,.]+) Cr", cap)
+    if cap:
+        near = {float(n.replace(",", "")) for i in at for n in re.findall(r"\d[\d,]*\.\d+", a.tight[i:i + 200])}
+        # the advert prints it in crore, lakh or million; only a match proves anything
+        if m and any(abs(n / unit - float(m[1].replace(",", ""))) <= 0.01 for n in near for unit in set(UNITS.values())):
+            add("market cap", True, cap)
+        else:
+            unchecked("market cap", cap, "no market cap figure matched beside its label in the advert")
     return out
 
 
@@ -412,8 +446,17 @@ def main():
     slugs = args.slug or (["replay"] if args.page else opening(today, args.base))
     record = []
     totals = {"DIFFERS": 0, "BLANK": 0, "NOT CHECKED": 0, "OK": 0}
+
+    def save(complete):
+        if args.out:
+            with open(args.out, "w", encoding="utf-8") as f:
+                json.dump({"date": today.isoformat(), "complete": complete, "ipos": record,
+                           "counts": {"differs": totals["DIFFERS"], "blank": totals["BLANK"], "notChecked": totals["NOT CHECKED"]}}, f, indent=1)
+
+    save(False)
     print(f"Opening-day check {datetime.datetime.now(IST):%d %b %Y %H:%M IST}; bidding opens {today} to two days on: {len(slugs)} IPOs")
     for slug in slugs:
+        save(False)
         print(f"\n== {slug}")
         entry = {"slug": slug, "advert": None, "unread": None, "fields": []}
         record.append(entry)
@@ -457,10 +500,7 @@ def main():
     print(f"\nOPENING_DAY ipos={len(slugs)} differs={totals['DIFFERS']} blank={totals['BLANK']} "
           f"not_checked={totals['NOT CHECKED']}")
     print(f"page and advert text kept in {work_root}")
-    if args.out:
-        with open(args.out, "w", encoding="utf-8") as f:
-            json.dump({"date": today.isoformat(), "ipos": record,
-                       "counts": {"differs": totals["DIFFERS"], "blank": totals["BLANK"], "notChecked": totals["NOT CHECKED"]}}, f, indent=1)
+    save(True)
 
 
 if __name__ == "__main__":

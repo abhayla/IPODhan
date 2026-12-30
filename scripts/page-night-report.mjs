@@ -65,8 +65,9 @@ const anchorProblems = (current?.results ?? []).flatMap((r) => (r.anchorList ?? 
 if (anchorProblems.length) bad.push(`${anchorProblems.length} anchor table problem(s)`);
 if (a['value-outcome'] === 'failure') bad.push('the value comparison did not finish cleanly');
 else if (a['value-outcome'] && values.state !== 'checked') bad.push(`values were not checked: ${values.why}`);
-const openingRecord = a['opening-outcome'] === 'success' ? json(a.opening) : null;
-if (a['opening-outcome'] && !openingRecord) bad.push(`the opening-day advert check did not finish (${a['opening-outcome']})`);
+// written after every IPO, so a job cut off still gives the rows it read
+const openingRecord = json(a.opening);
+if (a['opening-outcome'] && !(a['opening-outcome'] === 'success' && openingRecord?.complete)) bad.push(`the opening-day advert check did not finish (${a['opening-outcome']})`);
 const unread = (openingRecord?.ipos ?? []).filter((i) => i.unread).map((i) => i.slug);
 if (unread.length) bad.push(`price band advert not read for ${unread.join(', ')}`);
 const diff = current ? compare(previous, current) : null;

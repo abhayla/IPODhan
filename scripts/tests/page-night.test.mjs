@@ -102,7 +102,7 @@ function report(record, outcome = 'success') {
   return { status: r.status, result: JSON.parse(fs.readFileSync(join(dir, 'out/result.json'), 'utf8')), md: fs.readFileSync(join(dir, 'out/result.md'), 'utf8') };
 }
 const field = (name, status) => ({ field: name, status, shown: 'x', note: '' });
-const opening = (...ipos) => ({ date: '2026-12-30', ipos });
+const opening = (...ipos) => ({ date: '2026-12-30', complete: true, ipos });
 
 test('a difference or blank against the advert gets a tracker row and the record shows every field', () => {
   const r = report(opening(
@@ -135,4 +135,11 @@ test('the nightly run carries the advert check, and the report waits for it', ()
   assert.match(workflow, /opening-day-check\.py/);
   assert.match(workflow, /needs: \[probe, copies, adverts\]/);
   assert.match(workflow, /--opening-outcome "\$\{\{ needs\.adverts\.result \}\}"/);
+});
+
+test('rows read before the job was cut off are kept, and the run is red', () => {
+  const r = report({ date: '2026-12-30', complete: false, ipos: [{ slug: 'a', unread: null, fields: [field('lot size', 'DIFFERS')] }] }, 'cancelled');
+  assert.equal(r.status, 2);
+  assert.match(r.result.problems.join(), /advert check did not finish/);
+  assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-lot-size-differs']);
 });
