@@ -99,6 +99,7 @@ import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './schedule
 import { openingDaySkipReason, markOpeningDayDone } from './scheduler/opening-day-repeat.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
+import { runListingDayQuoteWake } from './scheduler/listing-day-quote-wake.js';
 import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
 import { runBseCircularStep, runLiveDatesStep } from './scheduler/live-dates-wiring.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
@@ -498,7 +499,7 @@ export const LIVE_JOB_DEADLINE_MS = 3.5 * 60 * 1000;
  * `price` (S5, OD-29) is the post-listing price job — the §2.1 `live` lock
  * (`scraper:live`, shared with the live-figures job), every 15 minutes in market hours.
  */
-export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as const;
+export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price', 'listing'] as const;
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
@@ -1915,6 +1916,19 @@ export async function main() {
       await endJobRun(priceExitCode);
       await finishRun();
       process.exit(priceExitCode);
+      return;
+    }
+
+    // Requirement 1.11: the listing-day price reads. A written price moves the status and refreshes the pages now.
+    if (job === 'listing') {
+      const listing = await runListingDayQuoteWake();
+      if (listing.written.length > 0) {
+        await triggerStatusUpdate();
+        await triggerPageRevalidation();
+      }
+      await endJobRun(listing.exitCode);
+      await finishRun();
+      process.exit(listing.exitCode);
       return;
     }
 

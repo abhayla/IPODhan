@@ -36,13 +36,14 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
   'new-disagreement': 'New disagreement',
   'newer-document-disagrees': 'Newer document disagrees with an admin value',
   'relaunch-cleared': 'Relaunch cleared admin values',
+  'listing-price-unconfirmed': 'Listing price not confirmed after 2 trading days',
   'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',

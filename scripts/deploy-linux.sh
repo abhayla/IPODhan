@@ -3213,6 +3213,19 @@ $price_close_cron $wake_cmd price >> $SCRAPER_WAKE_LOG 2>&1 $price_marker"
   local price_enabled=1
   [ "${DEPLOY_SCRAPER_PRICE_JOB:-1}" = "0" ] && price_enabled=0
 
+  # Requirement 1.11 (D216): the listing-day price reads, from 10:15 IST every 15
+  # minutes until the daily file has arrived (the job makes no exchange call
+  # before 10:15 or with nothing listing today). Its own lock, so the price
+  # job's 10:14 run never delays the 10:16 read.
+  local listing_marker="${SCRAPER_LISTING_CRON_MARKER:-# ipodhan-scraper-listing:$SLOT}"
+  local listing_cron="${SCRAPER_LISTING_CRON:-}"
+  if [ -z "$listing_cron" ]; then
+    if [ "$SLOT" = "prod" ]; then listing_cron='1,16,31,46 10-23 * * 1-5'; else listing_cron='3,18,33,48 10-23 * * 1-5'; fi
+  fi
+  local listing_line="$listing_cron $wake_cmd listing >> $SCRAPER_WAKE_LOG 2>&1 $listing_marker"
+  local listing_enabled=1
+  [ "${DEPLOY_SCRAPER_LISTING_JOB:-1}" = "0" ] && listing_enabled=0
+
   # With a job disabled its line is not written, and the marker filter below
   # still removes any previous one - so disabling is idempotent.
   local new_lines="$cron_line"
@@ -3231,6 +3244,10 @@ $opening_line"
   if (( price_enabled )); then
     new_lines="$new_lines
 $price_line"
+  fi
+  if (( listing_enabled )); then
+    new_lines="$new_lines
+$listing_line"
   fi
 
   if (( DRY_RUN )); then
@@ -3255,6 +3272,11 @@ $price_line"
     else
       log "[dry-run] DEPLOY_SCRAPER_PRICE_JOB=0: would REMOVE any '$price_marker' line"
     fi
+    if (( listing_enabled )); then
+      log "[dry-run] would install crontab line: $listing_line"
+    else
+      log "[dry-run] DEPLOY_SCRAPER_LISTING_JOB=0: would REMOVE any '$listing_marker' line"
+    fi
     return 0
   fi
 
@@ -3268,7 +3290,7 @@ $price_line"
   # Drop only this slot's previous data, live, closed, opening and price lines,
   # keep every other entry.
   local kept
-  kept="$(printf '%s\n' "$existing" | grep -vF "$SCRAPER_CRON_MARKER" | grep -vF "$live_marker" | grep -vF "$closed_marker" | grep -vF "$opening_marker" | grep -vF "$price_marker" || true)"
+  kept="$(printf '%s\n' "$existing" | grep -vF "$SCRAPER_CRON_MARKER" | grep -vF "$live_marker" | grep -vF "$closed_marker" | grep -vF "$opening_marker" | grep -vF "$price_marker" | grep -vF "$listing_marker" || true)"
 
   if printf '%s\n%s\n' "$kept" "$new_lines" | grep -v '^$' | crontab -; then
     log "install_scraper_cron: scheduled the data wake for slot '$SLOT' at '$SCRAPER_CRON' -> $wake_script"
@@ -3291,6 +3313,11 @@ $price_line"
       log "install_scraper_cron: scheduled the post-listing price job at '$price_cron' and '$price_close_cron' -> $wake_script"
     else
       log "install_scraper_cron: DEPLOY_SCRAPER_PRICE_JOB=0, so this slot's price line was removed"
+    fi
+    if (( listing_enabled )); then
+      log "install_scraper_cron: scheduled the listing-day price reads at '$listing_cron' -> $wake_script"
+    else
+      log "install_scraper_cron: DEPLOY_SCRAPER_LISTING_JOB=0, so this slot's listing-day line was removed"
     fi
   else
     warn "install_scraper_cron: crontab write FAILED - THE SCRAPER WILL NOT BE WOKEN on this box. Add by hand: $new_lines"

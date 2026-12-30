@@ -1753,6 +1753,7 @@ jobs:
           tests/integration/filing-persister-kpi-stamp.integration.test.ts
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
+          tests/integration/listing-day-quote.integration.test.ts
           tests/integration/admin-price-own-time.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
