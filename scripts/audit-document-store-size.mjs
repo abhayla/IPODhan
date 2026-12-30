@@ -103,7 +103,11 @@ const SQL = `
          (SELECT count(*) FROM documents d WHERE d.ipo_id = i.id AND d.extracted_at IS NULL)::int AS unextracted_count,
          (SELECT string_agg(x.k, ', ') FROM (SELECT d.type::text || ':' || d.extraction_status::text || ' x' || count(*) AS k
              FROM documents d WHERE d.ipo_id = i.id AND d.extracted_at IS NULL
-             GROUP BY d.type, d.extraction_status ORDER BY 1) x) AS never_extracted
+             GROUP BY d.type, d.extraction_status ORDER BY 1) x) AS never_extracted,
+         (SELECT string_agg(x.k, ', ') FROM (SELECT d.type::text || ' x' || count(*) AS k FROM documents d
+             WHERE d.ipo_id = i.id AND d.extraction_status::text = 'COMPLETED'
+               AND NOT EXISTS (SELECT 1 FROM document_pages p WHERE p.document_id = d.id)
+             GROUP BY d.type ORDER BY 1) x) AS textless
     FROM ipos i WHERE i.id = ANY($1::uuid[])`;
 
 const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
@@ -158,7 +162,7 @@ async function main() {
     r.bytes += f.bytes;
     reasons.set(why, r);
     return `ipo ${mb(f.bytes)} files=${f.files} stored=${istDay(f.oldest)}..${istDay(f.newest)} status=${row?.status ?? '-'} close=${row?.close_date ?? '-'} kept=${why} ` +
-      `never_extracted=[${row?.never_extracted ?? ''}] ${row?.company_name ?? f.name}`;
+      `never_extracted=[${row?.never_extracted ?? ''}] textless=[${row?.textless ?? ''}] ${row?.company_name ?? f.name}`;
   });
   console.log('(a pending re-read is not evaluated here: such an IPO can read "purge due")');
   for (const [why, v] of [...reasons].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`reason ${why}: ${v.folders} IPOs ${mb(v.bytes)}`);
