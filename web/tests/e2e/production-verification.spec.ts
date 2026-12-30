@@ -277,30 +277,6 @@ test.describe('Status label follows the bidding cut-off (OD-220)', () => {
     await expect(after).toContainText(/Closed/);
     await expect(after).not.toContainText('Closing soon');
   });
-
-  // Requirement 9.3 (E-check-closeday-open-after-cutoff): the pinned-clock test above only reads a browser chip, so it
-  // passed while the server HTML, the dashboard and the API still said open after the cut-off. This reads what is served.
-  test('the API lists no IPO as OPEN after its bidding cut-off', async ({ request }) => {
-    const res = await request.get(`${BASE}/api/ipos?status=OPEN&limit=100`);
-    expect(res.ok(), 'ipos API').toBeTruthy();
-    const rows = (await res.json()).data as Array<{ slug: string; closeDate: string | null }>;
-    // 17:00 IST = 11:30Z. The list is cached for up to 15 minutes, so a row is late only after that.
-    const late = rows.filter((r) => r.closeDate && Date.now() > Date.parse(`${r.closeDate.slice(0, 10)}T11:30:00Z`) + 15 * 60_000);
-    expect(late.map((r) => r.slug)).toEqual([]);
-  });
-
-  // The API step cannot see a page cached before the cut-off. This reads an open IPO's page with the browser clock
-  // at 17:01 IST of its close day, as a reader of a cached page or an old tab does.
-  test('an IPO page read at 17:01 IST of its close day offers no Apply block', async ({ page, request }) => {
-    const res = await request.get(`${BASE}/api/ipos?status=OPEN&limit=20`);
-    expect(res.ok(), 'ipos API').toBeTruthy();
-    const ipo = ((await res.json()).data as Array<{ slug: string; closeDate: string | null }>).find((r) => r.closeDate);
-    test.skip(!ipo, 'no IPO is open today');
-    await page.clock.install({ time: new Date(`${ipo!.closeDate!.slice(0, 10)}T11:31:00Z`) });
-    await page.goto(`${BASE}/ipos/${ipo!.slug}`, { waitUntil: 'domcontentloaded', timeout: 45000 });
-    await expect(page.getByRole('heading', { level: 1 })).toBeVisible({ timeout: 20000 });
-    await expect(page.getByRole('heading', { name: 'Apply for this IPO' })).toHaveCount(0);
-  });
 });
 
 // E-status-closeday-2 (OD-220 clarification) // detection-check: c_timeline_after_cutoff

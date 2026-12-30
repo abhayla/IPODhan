@@ -1,15 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
-
-/**
- * Back must wait for the IPO page to open: pressed earlier it leaves the
- * dashboard itself (to a blank page) and the next card never appears.
- */
-async function openCardAndGoBack(page: Page, card: Locator) {
-  await card.click();
-  await page.waitForURL(/\/ipos\/[^/?]+/);
-  await page.goBack();
-  await page.waitForURL(/\/dashboard/);
-}
+import { test, expect } from '@playwright/test';
 
 /**
  * UX Transformation Phase 5: Personalization Engine
@@ -41,7 +30,10 @@ test.describe('Phase 5: Personalization Engine', () => {
     const count = Math.min(await cards.count(), 5);
 
     for (let i = 0; i < count; i++) {
-      await openCardAndGoBack(page, cards.nth(i));
+      await cards.nth(i).click();
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await page.waitForTimeout(300);
     }
 
     // Look for "For You" section
@@ -110,7 +102,10 @@ test.describe('Phase 5: Personalization Engine', () => {
     const count = Math.min(await cards.count(), 10);
 
     for (let i = 0; i < count; i++) {
-      await openCardAndGoBack(page, cards.nth(i));
+      await cards.nth(i).click();
+      await page.waitForTimeout(300);
+      await page.goBack();
+      await page.waitForTimeout(200);
     }
 
     // Navigate to IPO list

@@ -20,7 +20,6 @@ import logger from '../utils/logger.js';
 import { classifyByTitle, classifyOfferDocumentCover, fileNameFromUrl } from '../services/document-classifier.js';
 import { looksLikePdf } from '../services/primary-source-discovery.js';
 import { extractCoverText, type CoverTextResult } from '../services/pdf-cover-text.js';
-import { ChittorgarhPartialReadError, chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
 
 export type ProspectusDocType = 'DRHP' | 'RHP' | 'PROSPECTUS';
 
@@ -39,8 +38,7 @@ export interface ChittorgarhProspectusRow {
 }
 
 const CHITTORGARH_API_BASE = 'https://webnodejs.chittorgarh.com/cloud/report/data-read';
-// Mainboard and SME. Report 29 (the old SME variant) answers "No data found." for every year since at least 30 Dec 2026.
-const PROSPECTUS_REPORT_IDS = ['20'];
+const PROSPECTUS_REPORT_IDS = ['20', '29']; // 20 = mainboard+SME prospectus list; 29 = SME variant
 
 /**
  * Extract the first `href` from an HTML anchor cell, but ONLY if it points at a real PDF.
@@ -157,7 +155,7 @@ async function fetchReportPage(
   yearRange: string
 ): Promise<{ rows: any[]; totalPages: number }> {
   const url = `${CHITTORGARH_API_BASE}/${reportId}/${page}/${perPage}/${year}/${yearRange}/0/all/0?search=&v=15-11`;
-  const res = await chittorgarhFetch(url, {
+  const res = await fetch(url, {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
@@ -167,15 +165,13 @@ async function fetchReportPage(
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Chittorgarh report ${reportId} HTTP ${res.status}`);
-  const data = await readChittorgarhReport<{ reportTableData: any[]; totalPages?: unknown }>(res, `report ${reportId}`);
-  return { rows: data.reportTableData, totalPages: Number(data.totalPages) || 1 };
+  const data: any = await res.json();
+  return { rows: data?.reportTableData ?? [], totalPages: Number(data?.totalPages) || 1 };
 }
 
 /**
  * Fetch all prospectus rows across the given fiscal years (paginated), de-duplicated by pdfUrl.
  * `fiscalYears` entries are { year, range } e.g. { year: 2025, range: '2025-26' }.
- * Any failed read throws, so a failed answer is never "no documents"; rows that did arrive travel on the
- * `ChittorgarhPartialReadError`.
  */
 export async function fetchChittorgarhProspectusRows(
   fiscalYears: Array<{ year: number; range: string }>,
@@ -185,7 +181,6 @@ export async function fetchChittorgarhProspectusRows(
 ): Promise<ChittorgarhProspectusRow[]> {
   const seen = new Set<string>();
   const all: ChittorgarhProspectusRow[] = [];
-  let failure: unknown;
   for (const reportId of PROSPECTUS_REPORT_IDS) {
     for (const fy of fiscalYears) {
       try {
@@ -203,18 +198,12 @@ export async function fetchChittorgarhProspectusRows(
         );
         await new Promise((r) => setTimeout(r, 600));
       } catch (err) {
-        failure = err;
         logger.warn(
           { reportId, fy: fy.range, error: err instanceof Error ? err.message : String(err) },
           'Chittorgarh prospectus report fetch failed (continuing)'
         );
       }
     }
-  }
-  if (failure) {
-    const message = 'Chittorgarh prospectus report read failed';
-    if (all.length === 0) throw new Error(message, { cause: failure });
-    throw new ChittorgarhPartialReadError(message, all, failure);
   }
   return all;
 }

@@ -90,7 +90,6 @@ export interface BSEApiScrapeResult {
  *
  * A band printed high-to-low is refused with its reason, never turned round
  * (requirement 4.3): the shared field rules judge it, not a second rule here.
- * A thousands comma (western or Indian grouping) never cuts a number.
  */
 export function parsePriceBand(
   band: string,
@@ -98,7 +97,6 @@ export function parsePriceBand(
 ): { min?: number; max?: number; refused?: string } {
   if (!band) return {};
   const parts = band
-    .replace(/(?<=\d),(?=(?:\d\d,)*\d{3}(?!\d))/g, '')
     .split('-')
     .map((p) => parseFloat(p.trim()))
     .filter((n) => Number.isFinite(n) && n > 0);
@@ -111,20 +109,6 @@ export function parsePriceBand(
   const fault = validateFieldRules({ priceMin: min, priceMax: max }, { segment: null, limits: [], today: istDateIso(new Date()) })
     .find((i) => i.code === 'BAND_MAX_BELOW_MIN');
   return fault ? { refused: `${fault.code}: ${fault.message}` } : { min, max };
-}
-
-/** Every path that uses a BSE record's band reads it here, so no refusal is dropped without a log line. */
-export function readBsePriceBand(
-  detail: BSEDetailRow,
-  job: 'scrape' | 'live-dates' | 'pull-notice',
-  companyName: string,
-  opts: { fixedPrice?: boolean } = {},
-): ReturnType<typeof parsePriceBand> {
-  const band = parsePriceBand(detail.Price_Band || '', opts);
-  if (band.refused) {
-    logger.warn({ job, ipoNo: detail.IPO_NO, companyName, priceBand: detail.Price_Band, reason: band.refused }, 'BSE price band refused, not saved');
-  }
-  return band;
 }
 
 /** "2026-06-11T00:00:00" → "2026-06-11"; blank, unreadable or impossible → null, never another day. */
@@ -344,7 +328,10 @@ function buildScrapedIPO(
   listStatusCode?: string | null,
   fixedPrice = false,
 ): ScrapedIPO {
-  const band = readBsePriceBand(detail, 'scrape', companyName, { fixedPrice });
+  const band = parsePriceBand(detail.Price_Band || '', { fixedPrice });
+  if (band.refused) {
+    logger.warn({ ipoNo: detail.IPO_NO, companyName, priceBand: detail.Price_Band, reason: band.refused }, 'BSE price band refused, not saved');
+  }
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   const lot = parseInt(String(detail.Market_Lot || '0').replace(/[,\s]/g, ''), 10);
   const face = Math.round(parseFloat(String(detail.Face_Value || '0')));
@@ -400,7 +387,7 @@ function buildScrapedIPO(
 export function bseSourceKeys(
   detail: BSEDetailRow,
   shares: number,
-  band: { min?: number; max?: number; refused?: string },
+  band: { min?: number; max?: number },
   openDate: string | null,
   closeDate: string | null,
   today: string,
@@ -422,8 +409,6 @@ export function bseSourceKeys(
       shares: Number.isFinite(shares) && shares > 0 ? shares : null,
       priceMin: band.min ?? null,
       priceMax: band.max ?? null,
-      // Carried to the save step, which keeps it as BSE's refused answer.
-      ...(band.refused ? { priceBandRefused: { printed: detail.Price_Band, reason: band.refused } } : {}),
       postponed: status === 'POSTPONED',
       scripCode: normalizeSourceKeyValue(detail.ScripCode),
       issuePeriod: detail.Issue_Period ?? null,

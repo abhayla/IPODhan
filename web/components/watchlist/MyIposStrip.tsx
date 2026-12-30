@@ -3,8 +3,6 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
-import { useCutoffNow } from '@/components/listing/ipo-status';
-import { readerStatus } from '@/lib/utils/reader-status';
 import { useWatchlist } from '@/lib/watchlist/use-watchlist';
 import { WATCHLIST_KEY } from '@/lib/watchlist/watchlist-storage';
 
@@ -69,11 +67,7 @@ export function MyIposStrip({ candidates }: { candidates: WatchlistCandidate[] }
   const bySlug = new Map(candidates.map((c) => [c.slug, c]));
   const extra = useExtraCandidates(slugs.filter((s) => !bySlug.has(s)));
   for (const row of extra.rows) bySlug.set(row.slug, row);
-  const now = useCutoffNow();
-  const saved = slugs
-    .map((s) => bySlug.get(s))
-    .filter((c): c is WatchlistCandidate => Boolean(c))
-    .map((c) => (now == null ? c : { ...c, status: readerStatus(c.status, c.closeDate?.slice(0, 10), now) }));
+  const saved = slugs.map((s) => bySlug.get(s)).filter((c): c is WatchlistCandidate => Boolean(c));
   // The server and the first client render both carry the slot class, so it matches what the page script
   // reserved before paint. The space is released only after mount, once we know there is nothing to show.
   const [mounted, setMounted] = useState(false);

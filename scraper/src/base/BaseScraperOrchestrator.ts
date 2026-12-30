@@ -64,7 +64,6 @@ import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 import { withFetchProvenance } from '@ipodhan/shared/write-path';
 import { defaultSourceUrl } from './source-urls.js';
-import { recordScrapedRefusal } from '../services/source-answers.js';
 
 /**
  * Result interface for scraper execution
@@ -870,7 +869,6 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     // IPO and the verifier rung logged `skipped:no_verifier_url` forever. A
     // choke point that lives in one branch of an if/else is not a choke point.
     await this.recordVerifierHint(upsertedIPOId, validatedIPO);
-    await recordScrapedRefusal(this.ipoRepository, upsertedIPOId, scrapedIPO);
 
     if (processResult.createdUnderRestriction) {
       logger.info(

@@ -1,10 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { pageText, readSitePage, classify, FIELDS } from '../lib/page-completeness.mjs';
 import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck } from '../lib/page-night.mjs';
 
@@ -85,61 +81,4 @@ test('a value check that read too few offer documents is not a check', () => {
 test('the job log carries the result, since the morning routine cannot download the artifact', () => {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
   assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
-});
-
-// W12-01, requirement 12.7: the morning advert check reaches the run record and the tracker rows
-function report(record, outcome = 'success') {
-  const dir = fs.mkdtempSync(join(tmpdir(), 'night-'));
-  const cur = join(dir, 'tonight');
-  fs.mkdirSync(cur);
-  fs.writeFileSync(join(cur, 'page-completeness.json'), JSON.stringify({ summary: { pagesRead: 1, currentIpos: 1, base: 'x' }, results: [] }));
-  const args = ['--current', cur, '--out', join(dir, 'out'), '--opening-outcome', outcome];
-  if (record) {
-    fs.writeFileSync(join(dir, 'opening.json'), JSON.stringify(record));
-    args.push('--opening', join(dir, 'opening.json'));
-  }
-  const r = spawnSync('node', [fileURLToPath(new URL('../page-night-report.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
-  return { status: r.status, result: JSON.parse(fs.readFileSync(join(dir, 'out/result.json'), 'utf8')), md: fs.readFileSync(join(dir, 'out/result.md'), 'utf8') };
-}
-const field = (name, status) => ({ field: name, status, shown: 'x', note: '' });
-const opening = (...ipos) => ({ date: '2026-12-30', complete: true, ipos });
-
-test('a difference or blank against the advert gets a tracker row and the record shows every field', () => {
-  const r = report(opening(
-    { slug: 'a', unread: null, fields: [field('price band', 'OK'), field('lot size', 'DIFFERS'), field('P/E', 'NOT CHECKED')] },
-    { slug: 'b', unread: null, fields: [field('lot size', 'DIFFERS'), field('market cap', 'BLANK')] },
-  ));
-  assert.equal(r.status, 0);
-  assert.deepEqual(r.result.newRows.map((x) => [x.id, x.allIpos]), [['E-npc-advert-lot-size-differs', ['a', 'b']], ['E-npc-advert-market-cap-blank', ['b']]]);
-  assert.match(r.md, /a: price band OK, lot size DIFFERS, P\/E NOT CHECKED/);
-});
-
-test('an advert that cannot be read is a failed check with a row', () => {
-  const r = report(opening({ slug: 'c', unread: 'no price band advert', fields: [] }));
-  assert.equal(r.status, 2);
-  assert.match(r.result.problems.join(), /advert.*c/);
-  assert.equal(r.result.pagesOk, true);
-  assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-unread']);
-});
-
-test('no IPO opening is a pass; a check that did not run is not', () => {
-  assert.equal(report(opening()).status, 0);
-  for (const r of [report(null), report(opening(), 'failure')]) {
-    assert.equal(r.status, 2);
-    assert.match(r.result.problems.join(), /advert check did not finish/);
-  }
-});
-
-test('the nightly run carries the advert check, and the report waits for it', () => {
-  const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /opening-day-check\.py/);
-  assert.match(workflow, /needs: \[probe, copies, adverts\]/);
-  assert.match(workflow, /--opening-outcome "\$\{\{ needs\.adverts\.result \}\}"/);
-});
-
-test('rows read before the job was cut off are kept, and the run is red', () => {
-  const r = report({ date: '2026-12-30', complete: false, ipos: [{ slug: 'a', unread: null, fields: [field('lot size', 'DIFFERS')] }] }, 'cancelled');
-  assert.equal(r.status, 2);
-  assert.match(r.result.problems.join(), /advert check did not finish/);
-  assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-lot-size-differs']);
 });

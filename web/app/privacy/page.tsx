@@ -15,7 +15,7 @@ export default function PrivacyPolicyPage() {
 
         <div className="prose prose-gray dark:prose-invert max-w-none">
           <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">
-            Last updated: December 30, 2026
+            Last updated: January 10, 2025
           </p>
 
           <section className="mb-8">
@@ -96,6 +96,17 @@ export default function PrivacyPolicyPage() {
             <p className="text-gray-700 dark:text-gray-300 mb-4">
               We may update this privacy policy from time to time. We will notify you of any changes by posting
               the new policy on this page and updating the "Last updated" date.
+            </p>
+          </section>
+
+          <section className="mb-8">
+            <h2 className="text-2xl font-semibold mb-4">9. Contact Us</h2>
+            <p className="text-gray-700 dark:text-gray-300 mb-4">
+              If you have any questions about this privacy policy or our data practices, please contact us at:
+            </p>
+            <p className="text-gray-700 dark:text-gray-300">
+              Email: privacy@ipodhan.com<br/>
+              Website: www.ipodhan.com
             </p>
           </section>
         </div>

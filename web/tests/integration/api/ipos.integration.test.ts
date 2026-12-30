@@ -57,8 +57,7 @@ const testIPOs = [
     lotSize: 125,
     status: 'OPEN' as const,
     openDate: '2025-01-10',
-    // An OPEN row must still be taking bids, or readers are told CLOSED (requirement 9.3).
-    closeDate: '2099-01-12',
+    closeDate: '2025-01-12',
     allotmentDate: '2025-01-15',
     listingDate: '2025-01-17',
     companyDescription: 'Test company Alpha',

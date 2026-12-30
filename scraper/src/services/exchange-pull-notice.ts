@@ -10,7 +10,7 @@ import {
   bseSourceKeys,
   classifyRecordNotes,
   parseIssuePeriod,
-  readBsePriceBand,
+  parsePriceBand,
   type BSEDetailRow,
 } from '../scrapers/bse-api-scraper.js';
 import type { LiveExchangeReading, LiveIpoTarget } from '../scheduler/live-dates-status.js';
@@ -30,8 +30,6 @@ export interface PullNoticeDeps {
   writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   /** A stated notice that no write stored: tell the admin (once), never only a log line. */
   alertUnwritten?: (notice: UnwrittenNotice) => Promise<void>;
-  /** Keeps a refused BSE band as BSE's answer for this IPO. Never throws. */
-  recordRefusedBand?: (ipoId: string, band: { printed: unknown; reason: string }) => Promise<void>;
   readTimeoutMs?: number;
   /** Tests only; production uses Redis claims and the Notifier. */
   unreadNotice?: UnreadNoticeDeps;
@@ -62,16 +60,14 @@ function isEarlierAttempt(detail: BSEDetailRow, openDate: string): boolean {
 function bseStatement(
   c: { companyName: string; openDate: string; closeDate: string; symbol: string | null },
   detail: BSEDetailRow,
-): { status: PulledStatus; payload: OpeningDayPayload; refused?: { printed: unknown; reason: string } } | null {
+): { status: PulledStatus; payload: OpeningDayPayload } | null {
   const names = [c.companyName, detail.ScripName];
   const status = classifyRecordNotes([detail.Notes, detail.Remarks, detail.Public_Notices], names);
   if (!status) return null;
   if (isEarlierAttempt(detail, c.openDate)) return null;
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
-  const band = readBsePriceBand(detail, 'pull-notice', c.companyName);
   return {
     status,
-    ...(band.refused ? { refused: { printed: detail.Price_Band, reason: band.refused } } : {}),
     payload: {
       // Stored name and dates: the notice changes the status only (a pulled record often shows a one-day window).
       companyName: c.companyName,
@@ -82,7 +78,7 @@ function bseStatement(
       segment: undefined,
       listingExchange: 'BSE',
       offeringType: 'IPO',
-      sourceKeys: bseSourceKeys(detail, shares, band, c.openDate, c.closeDate,
+      sourceKeys: bseSourceKeys(detail, shares, parsePriceBand(detail.Price_Band || ''), c.openDate, c.closeDate,
         istDayIso(new Date()), null, detail.ScripName),
     },
   };
@@ -133,7 +129,6 @@ export async function checkPullNotice(
       const stated = detail ? bseStatement(own, detail) : null;
       if (stated) {
         const result = await write('BSE', stated.status, stated.payload);
-        if (stated.refused) await deps.recordRefusedBand?.(target.id, stated.refused);
         if (result.outcome === 'updated') return result;
         unstored = result;
       } else if (detail && !isEarlierAttempt(detail, own.openDate)) {

@@ -111,8 +111,7 @@ export class ChittorgarhScraperOrchestratorV2 extends BaseScraperOrchestrator<an
 
     return {
       ipos,
-      subscriptions: [],  // Chittorgarh doesn't provide subscriptions
-      ...(scraped.readFailures && { readFailures: scraped.readFailures })
+      subscriptions: []  // Chittorgarh doesn't provide subscriptions
     };
   }
 

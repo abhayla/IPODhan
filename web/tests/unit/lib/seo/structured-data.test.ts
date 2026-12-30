@@ -32,8 +32,10 @@ describe('Structured Data (JSON-LD) Generation', () => {
       expect(schema.sameAs.length).toBeGreaterThan(0);
     });
 
-    it('should not include a contact point (no contact is received)', () => {
-      expect(generateOrganizationSchema()).not.toHaveProperty('contactPoint');
+    it('should include contact point', () => {
+      const schema = generateOrganizationSchema();
+      expect(schema.contactPoint).toBeDefined();
+      expect(schema.contactPoint?.['@type']).toBe('ContactPoint');
     });
   });
 

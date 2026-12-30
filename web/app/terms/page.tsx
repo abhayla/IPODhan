@@ -15,7 +15,7 @@ export default function TermsOfServicePage() {
 
         <div className="prose prose-gray dark:prose-invert max-w-none">
           <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">
-            Effective Date: December 30, 2026
+            Effective Date: January 10, 2025
           </p>
 
           <section className="mb-8">
@@ -142,6 +142,17 @@ export default function TermsOfServicePage() {
             <p className="text-gray-700 dark:text-gray-300 mb-4">
               These Terms shall be governed by and construed in accordance with the laws of India, without regard
               to conflict of law principles.
+            </p>
+          </section>
+
+          <section className="mb-8">
+            <h2 className="text-2xl font-semibold mb-4">14. Contact Information</h2>
+            <p className="text-gray-700 dark:text-gray-300 mb-4">
+              For questions about these Terms of Service, please contact us at:
+            </p>
+            <p className="text-gray-700 dark:text-gray-300">
+              Email: legal@ipodhan.com<br/>
+              Website: www.ipodhan.com
             </p>
           </section>
         </div>

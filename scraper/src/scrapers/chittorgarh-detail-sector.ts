@@ -15,7 +15,6 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { assertChittorgarhIpoPage, chittorgarhFetch } from './nse-host-guard.js';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 export const SECTOR_LIST_PATH = join(MODULE_DIR, '..', '..', '..', 'scraper', 'config', 'sector-list.json');
@@ -71,12 +70,9 @@ export function extractSectorFromDetailHtml(
   return name;
 }
 
-/**
- * One GET of a CG IPO detail page; throws on HTTP failure, on an address outside Chittorgarh, on a page without
- * any table and on a page that is not the asked IPO's (the fetcher answers CHECK_FAILED transient with the cause).
- */
+/** One GET of a CG IPO detail page; throws on HTTP failure (the fetcher answers CHECK_FAILED transient with the cause). */
 export async function fetchChittorgarhDetailHtml(url: string): Promise<string> {
-  const res = await chittorgarhFetch(url, {
+  const res = await fetch(url, {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
@@ -86,9 +82,5 @@ export async function fetchChittorgarhDetailHtml(url: string): Promise<string> {
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Chittorgarh detail ${url} HTTP ${res.status}`);
-  const html = await res.text();
-  assertChittorgarhIpoPage(html, url);
-  // Every real IPO page, withdrawn ones too, prints tables; with none, each field would read as "not printed".
-  if (!/<table\b/i.test(html)) throw new Error(`Chittorgarh detail ${url} answered with no table`);
-  return html;
+  return res.text();
 }

@@ -88,11 +88,7 @@ async function chittorgarhLink(db: AdminClaimDb, ipoId: string, given: string | 
  */
 export async function recordWebAnswers(
   db: unknown,
-  input: {
-    ipoId: string | null | undefined; source: WebSource; link?: string | null; values: Record<string, unknown>; units?: Record<string, string>;
-    /** Cells the reader already refused. Saved as given: the check below would drop the printed value. */
-    refused?: Record<string, FieldCell>;
-  }
+  input: { ipoId: string | null | undefined; source: WebSource; link?: string | null; values: Record<string, unknown>; units?: Record<string, string> }
 ): Promise<void> {
   const { ipoId, source } = input;
   if (!FEATURE_FLAGS.ENABLE_SOURCE_ROWS || !ipoId) return;
@@ -103,7 +99,7 @@ export async function recordWebAnswers(
       const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
       fields[key] = answerCell(key, value, unit ? { unit } : {});
     }
-    if (Object.keys(fields).length === 0 && !input.refused) return;
+    if (Object.keys(fields).length === 0) return;
     const store = db as AdminClaimDb;
     const link = source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId, input.link) : input.link || WEB_LINKS[source];
     const row: SourceRowInput = {
@@ -120,35 +116,9 @@ export async function recordWebAnswers(
     if (checked.issues.length) {
       logger.warn({ ipoId, sourceType: source, refused: checked.issues.map((i) => `${i.field}:${i.code}`) }, '[source-rows] values refused');
     }
-    await saveSourceRow(store, { ...row, fields: { ...checked.fields, ...input.refused } });
+    await saveSourceRow(store, { ...row, fields: checked.fields });
   } catch (error) {
     const cause = (error as { cause?: { message?: string; code?: string } }).cause;
     logger.warn({ ipoId, sourceType: source, error: (error as Error).message, cause: cause?.message, code: cause?.code }, '[source-rows] answer not saved');
   }
-}
-
-/**
- * A price band a source printed and we refused (requirement 4.3, D36 rule 5). The cells keep what was printed,
- * so they replace that source's earlier band; a later good read replaces them. Never throws.
- */
-export async function recordRefusedBand(
-  db: unknown,
-  ipoId: string,
-  source: WebSource,
-  band: { printed: unknown; reason: string }
-): Promise<void> {
-  const cell: FieldCell = { status: 'FAILED', value: band.printed, errorCode: band.reason.split(':')[0], reason: band.reason };
-  await recordWebAnswers(db, { ipoId, source, values: {}, refused: { price_range_min: cell, price_range_max: cell } });
-}
-
-/** The scraper's own save: the BSE record carries its refusal on the BSE source key. */
-export async function recordScrapedRefusal(
-  repository: { sourceKeyDb: () => unknown },
-  ipoId: string,
-  record: unknown
-): Promise<void> {
-  const keys = (record as { sourceKeys?: Array<{ source: string; attrs?: Record<string, unknown> }> }).sourceKeys;
-  const refused = keys?.find((k) => k.source === 'BSE')?.attrs?.priceBandRefused as { printed: unknown; reason: string } | undefined;
-  if (!refused || !FEATURE_FLAGS.ENABLE_SOURCE_ROWS) return;
-  await recordRefusedBand(repository.sourceKeyDb(), ipoId, 'BSE', refused);
 }

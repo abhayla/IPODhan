@@ -11,7 +11,6 @@
  * pagination, so coverage is fetched per fiscal-year × category and deduped.
  */
 import logger from '../utils/logger.js';
-import { ChittorgarhPartialReadError, chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
 
 export interface ChittorgarhListingRow {
   companyName: string;
@@ -94,7 +93,7 @@ export function listingReportUrl(cat: string, year: number, range: string, perPa
 
 async function fetchPage(cat: string, year: number, range: string, perPage: number, page = 1): Promise<any[]> {
   const url = listingReportUrl(cat, year, range, perPage, page);
-  const res = await chittorgarhFetch(url, {
+  const res = await fetch(url, {
     headers: {
       'User-Agent':
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
@@ -104,22 +103,17 @@ async function fetchPage(cat: string, year: number, range: string, perPage: numb
     signal: AbortSignal.timeout(20000),
   });
   if (!res.ok) throw new Error(`Chittorgarh report ${REPORT_ID} HTTP ${res.status}`);
-  const data = await readChittorgarhReport<{ reportTableData: any[] }>(res, `report ${REPORT_ID}`);
-  return data.reportTableData;
+  const data: any = await res.json();
+  return data?.reportTableData ?? [];
 }
 
-/**
- * Fetch listing rows across fiscal years × categories, deduped by ISIN (then slug).
- * Any failed read throws, so a failed answer is never "nothing listed"; rows that did arrive travel on the
- * `ChittorgarhPartialReadError`.
- */
+/** Fetch listing rows across fiscal years × categories, deduped by ISIN (then slug). */
 export async function fetchChittorgarhListingRows(
   fiscalYears: Array<{ year: number; range: string }>,
   perPage = 10
 ): Promise<ChittorgarhListingRow[]> {
   const seen = new Set<string>();
   const all: ChittorgarhListingRow[] = [];
-  let failure: unknown;
   const MAX_PAGES = 40; // safety cap, for the day the site pages for real again
   for (const cat of ['mainboard', 'sme']) {
     for (const fy of fiscalYears) {
@@ -134,7 +128,6 @@ export async function fetchChittorgarhListingRows(
         try {
           rows = await fetchPage(cat, fy.year, fy.range, perPage, page);
         } catch (err) {
-          failure = err;
           logger.warn({ cat, fy: fy.range, page, error: err instanceof Error ? err.message : String(err) }, 'Chittorgarh listing report fetch failed (continuing)');
           break;
         }
@@ -160,11 +153,6 @@ export async function fetchChittorgarhListingRows(
       }
       logger.info({ cat, fy: fy.range, added: fetchedForFy }, 'Chittorgarh listing report fetched (paginated)');
     }
-  }
-  if (failure) {
-    const message = 'Chittorgarh listing report read failed';
-    if (all.length === 0) throw new Error(message, { cause: failure });
-    throw new ChittorgarhPartialReadError(message, all, failure);
   }
   return all;
 }

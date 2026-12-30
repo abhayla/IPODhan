@@ -133,7 +133,7 @@ export class TabErrorBoundary extends Component<
           </div>
 
           <p className="text-xs text-muted-foreground mt-4">
-            If the problem persists, please try again later.
+            If the problem persists, please try again later or contact support.
           </p>
         </div>
       );

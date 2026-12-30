@@ -16,7 +16,6 @@ import { sanitizeText, retryWithExponentialBackoff } from '../utils/scraper-util
 import type { ChittorgarhIPO } from '../utils/validators.js';
 import { chittorgarhPageId } from '@ipodhan/shared/repositories';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
 import { report82ListingDate, isPlaceholderIsoDate } from '../utils/report82-listing-date.js';
 
 /** OD-85: the CG_PAGE_ID key from the row's page URL, or none when the URL carries no numeric id. */
@@ -77,8 +76,6 @@ const REPORT82_PRIOR_YEAR_PAGE_GAP_MS = 150;
 export interface ChittorgarhScraperResult {
   ipos: ChittorgarhIPO[];
   errors: string[];
-  /** Report reads that failed (refused address, wrong form, HTTP). Rows that arrived are still written. */
-  readFailures?: string[];
 }
 
 interface ChittorgarhAPIResponse {
@@ -402,7 +399,7 @@ export async function fetchChittorgarhAPI(
     reportId: REPORT_ID
   }, 'Fetching Chittorgarh API with parameters');
 
-  const response = await chittorgarhFetch(url, {
+  const response = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
       'Accept': 'application/json'
@@ -413,7 +410,7 @@ export async function fetchChittorgarhAPI(
     throw new Error(`HTTP ${response.status}: ${response.statusText}`);
   }
 
-  const data = await readChittorgarhReport<ChittorgarhAPIResponse>(response, 'report 82');
+  const data = await response.json() as ChittorgarhAPIResponse;
   blankPlaceholderDates(data.reportTableData);
 
   const missingColumns = findMissingReport82Columns(data.reportTableData);
@@ -591,13 +588,7 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
       const errorMsg = `Chittorgarh API error: ${(apiData as any).error}`;
       logger.error({ error: (apiData as any).error }, errorMsg);
       result.errors.push(errorMsg);
-      result.readFailures = [errorMsg];
       return result;
-    }
-
-    const priorYearsFailed = (apiData as { priorYearsFailed?: number[] }).priorYearsFailed;
-    if (priorYearsFailed?.length) {
-      result.readFailures = [`report 82 read failed for ${priorYearsFailed.join(', ')}`];
     }
 
     if (!apiData.reportTableData || apiData.reportTableData.length === 0) {
@@ -745,7 +736,6 @@ export async function scrapeChittorgarhIPOs(readOpts: Report82ReadOptions = {}):
     const errorMsg = error instanceof Error ? error.message : String(error);
     logger.error({ error: errorMsg }, 'Chittorgarh scraper failed');
     result.errors.push(`Scraper error: ${errorMsg}`);
-    result.readFailures = [...(result.readFailures ?? []), errorMsg];
     return result;
   }
 }

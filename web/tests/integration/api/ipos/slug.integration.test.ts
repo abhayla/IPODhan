@@ -49,8 +49,7 @@ const testIPO = {
   lotSize: 38,
   status: 'OPEN' as const,
   openDate: '2025-01-10',
-  // An OPEN row must still be taking bids, or readers are told CLOSED (requirement 9.3).
-  closeDate: '2099-01-17',
+  closeDate: '2025-01-13',
   allotmentDate: '2025-01-16',
   listingDate: '2025-01-18',
   companyDescription: 'Leading food delivery platform',
@@ -90,8 +89,7 @@ const peerIPO2 = {
   lotSize: 100,
   status: 'OPEN' as const,
   openDate: '2025-01-15',
-  // An OPEN row must still be taking bids, or readers are told CLOSED (requirement 9.3).
-  closeDate: '2099-01-17',
+  closeDate: '2025-01-17',
 };
 
 let testIpoId: string;

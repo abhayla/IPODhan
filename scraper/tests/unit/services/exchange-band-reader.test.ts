@@ -45,11 +45,7 @@ describe('readExchangeBand', () => {
     expect((await readExchangeBand(bse(), row, 'BSE')).status).toBe('unavailable');
     expect(await readExchangeBand(bse(), { ...row, bseIpoNo: 1234 }, 'BSE')).toEqual({ status: 'read', exchange: 'BSE', min: 290, max: 305 });
     expect(await readExchangeBand(bse({ Price_Band: '305.00-290.00' }), { ...row, bseIpoNo: 1234 }, 'BSE'))
-      .toMatchObject({ status: 'unavailable', cause: 'BSE price band 305.00-290.00 BAND_MAX_BELOW_MIN: band max 290 is below min 305', answered: true });
-    // a timeout, an error page or an empty answer is not an answer: it still counts towards the 3-failure stop
-    for (const fetchBseDetail of [async () => null, async () => { throw new Error('timeout'); }, async () => '<html>error</html>' as never]) {
-      expect(await readExchangeBand(deps({ fetchBseDetail }), { ...row, bseIpoNo: 1234 }, 'BSE')).not.toHaveProperty('answered');
-    }
+      .toMatchObject({ status: 'unavailable', cause: 'BSE price band 305.00-290.00 BAND_MAX_BELOW_MIN: band max 290 is below min 305' });
     expect((await readExchangeBand(bse({ ScripName: 'Glass Wall Ltd' }), { ...row, bseIpoNo: 1234 }, 'BSE')).status).toBe('unavailable');
   });
 });

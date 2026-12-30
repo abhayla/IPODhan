@@ -5,7 +5,6 @@
  */
 import type { StuckIpo } from '../services/listing-reconciliation.js';
 import { planListingPerformanceUpdates, type PlannedRecord, type StoredListingPrice } from './listing-performance-plan.js';
-import { pageMissing } from '../services/chittorgarh-page-reader.js';
 import { listingRowFromPage, pageNameMatchesIpo, parseListingDayTrading } from './chittorgarh-listing-page.js';
 import logger from '../utils/logger.js';
 
@@ -99,8 +98,7 @@ export async function runListingPageFallback(
       html = await deps.fetchDetailHtml(ipo.verifierUrl);
       consecutiveFailures = 0;
     } catch (error) {
-      // A dead IPO link is the site answering, so it says nothing about the next page.
-      if (!pageMissing(error)) consecutiveFailures++;
+      consecutiveFailures++;
       note('page-fetch-failed', ipo.companyName);
       logger.warn({ ipoId: ipo.id, slug: ipo.slug, error: error instanceof Error ? error.message : String(error) }, 'Listing page read failed (continuing)');
       continue;

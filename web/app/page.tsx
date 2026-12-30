@@ -6,8 +6,7 @@ import type { Metadata } from "next";
 import { HomeIPOTablesSection } from "@/components/home/HomeIPOTablesSection";
 import { MyIposStrip } from "@/components/watchlist/MyIposStrip";
 import { DataFreshness } from "@/components/shared/DataFreshness";
-import { type RibbonCell } from "@/components/listing/ListingKpiRibbon";
-import { HomePulseRibbon } from "@/components/home/HomePulseRibbon";
+import { ListingKpiRibbon, type RibbonCell } from "@/components/listing/ListingKpiRibbon";
 import { AsyncErrorBoundary } from "@/components/error/AsyncErrorBoundary";
 import {
   generateOrganizationSchema,
@@ -132,7 +131,7 @@ export default async function Home() {
             />
             {/* Market pulse — data at pixel-1 (R24 #5) */}
             <div className="mb-4">
-              <HomePulseRibbon cells={pulseCells} openCloseDates={activeIPOs.filter((i) => i.status === "OPEN").map((i) => i.closeDate)} />
+              <ListingKpiRibbon cells={pulseCells} />
             </div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg font-semibold text-foreground">Latest IPO updates</h2>

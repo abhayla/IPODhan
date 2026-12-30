@@ -38,8 +38,8 @@ const mockIPO = (overrides?: Partial<IPO>): IPO => ({
   priceRangeMax: 120,
   lotSize: 125,
   status: 'OPEN' as IPOStatus,
-  openDate: '2099-01-10',
-  closeDate: '2099-01-12',
+  openDate: '2025-01-10',
+  closeDate: '2025-01-12',
   allotmentDate: '2025-01-15',
   listingDate: '2025-01-17',
   companyDescription: 'A technology company',
@@ -151,13 +151,13 @@ describe('IPOCard', () => {
   describe('Date Formatting', () => {
     it('should format dates as "dd MMM yyyy"', () => {
       const ipo = mockIPO({
-        openDate: '2099-01-10',
-        closeDate: '2099-01-12',
+        openDate: '2025-01-10',
+        closeDate: '2025-01-12',
       });
       render(<IPOCard ipo={ipo} />);
 
-      expect(screen.getByText('10 Jan 2099')).toBeInTheDocument();
-      expect(screen.getByText('12 Jan 2099')).toBeInTheDocument();
+      expect(screen.getByText('10 Jan 2025')).toBeInTheDocument();
+      expect(screen.getByText('12 Jan 2025')).toBeInTheDocument();
     });
 
     it('should handle null dates', () => {

@@ -4,7 +4,7 @@
  * Search input for filtering IPOs by company name or sector.
  * Features:
  * - Debounced search (300ms delay)
- * - URL state synchronization (useUrlSyncedText: typed text is never lost)
+ * - URL state synchronization
  * - Clear button (X icon)
  * - Keyboard navigation (Enter, Escape)
  * - Recent searches dropdown
@@ -13,65 +13,86 @@
 
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { Search, X, Clock } from 'lucide-react';
-import { useUrlSyncedText } from '@/hooks/useUrlSyncedText';
+import { useDebounce } from '@/hooks/useDebounce';
 import { saveSearch, getRecentSearches } from '@/lib/search-history';
 import { Input } from '@/components/ui/input';
 import { LoadingSpinner } from '@/components/shared/LoadingSpinner';
-
-/** One letter is not a search: the address holds nothing until there are two. */
-const toSearchParam = (typed: string) => (typed.trim().length >= 2 ? typed : '');
 
 export function SearchBar() {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
+  // Local state
+  const [searchInput, setSearchInput] = useState('');
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [showRecent, setShowRecent] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
 
+  // Debounced search value (300ms delay)
+  const debouncedSearch = useDebounce(searchInput, 300);
+
+  // Initialize search input from URL on mount
   useEffect(() => {
-    setRecentSearches(getRecentSearches());
-  }, []);
+    const initialSearch = searchParams.get('search') || '';
+    setSearchInput(initialSearch);
 
-  const updateSearchParam = (query: string) => {
-    const params = new URLSearchParams(searchParams);
-
-    if (query) {
-      params.set('search', query);
-    } else {
-      params.delete('search');
-    }
-
-    // Reset pagination when search changes
-    params.set('page', '1');
-
-    // Navigate with updated params (shallow routing - no page reload)
-    router.push(`${pathname}?${params.toString()}`);
-
-    if (query) {
-      saveSearch(query);
+    // Load recent searches (only on client-side)
+    if (typeof window !== 'undefined') {
       setRecentSearches(getRecentSearches());
     }
-  };
+  }, [searchParams]);
 
-  const {
-    text: searchInput,
-    isTyping: isSearching,
-    containerRef,
-    type,
-    commit,
-  } = useUrlSyncedText({
-    urlValue: searchParams.get('search') || '',
-    addressKey: searchParams.toString(),
-    onWrite: updateSearchParam,
-    toUrlValue: toSearchParam,
-  });
+  // Update URL when debounced search changes
+  useEffect(() => {
+    const currentSearch = searchParams.get('search') || '';
 
+    // Only update if search value actually changed
+    if (debouncedSearch !== currentSearch) {
+      updateSearchParam(debouncedSearch);
+      setIsSearching(false);
+
+      // Save to recent searches if not empty (only on client-side)
+      if (debouncedSearch && debouncedSearch.trim().length >= 2 && typeof window !== 'undefined') {
+        saveSearch(debouncedSearch);
+        setRecentSearches(getRecentSearches());
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSearch, searchParams]);
+
+  /**
+   * Update search parameter in URL
+   */
+  const updateSearchParam = useCallback(
+    (query: string) => {
+      const params = new URLSearchParams(searchParams);
+
+      if (query && query.trim().length >= 2) {
+        params.set('search', query);
+      } else {
+        params.delete('search');
+      }
+
+      // Reset pagination when search changes
+      params.set('page', '1');
+
+      // Navigate with updated params (shallow routing - no page reload)
+      router.push(`${pathname}?${params.toString()}`);
+    },
+    [searchParams, router, pathname]
+  );
+
+  /**
+   * Handle input change
+   */
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    type(e.target.value);
+    const value = e.target.value;
+    setSearchInput(value);
+    setIsSearching(true);
   };
 
   /**
@@ -79,8 +100,13 @@ export function SearchBar() {
    * Optimistically clear UI immediately and bypass debounce for instant feedback
    */
   const handleClear = () => {
+    // Immediate UI update for instant user feedback
+    setSearchInput('');
+    setIsSearching(false);
     setShowRecent(false);
-    commit('');
+
+    // Immediately update URL (bypass debounce)
+    updateSearchParam('');
   };
 
   /**
@@ -90,8 +116,15 @@ export function SearchBar() {
     if (e.key === 'Enter') {
       // Immediate search on Enter (bypass debounce)
       e.preventDefault();
+      updateSearchParam(searchInput);
+      setIsSearching(false);
       setShowRecent(false);
-      commit(searchInput);
+
+      // Save to recent searches (only on client-side)
+      if (searchInput && searchInput.trim().length >= 2 && typeof window !== 'undefined') {
+        saveSearch(searchInput);
+        setRecentSearches(getRecentSearches());
+      }
     } else if (e.key === 'Escape') {
       // Clear search on Escape
       handleClear();
@@ -102,8 +135,9 @@ export function SearchBar() {
    * Handle recent search selection
    */
   const handleRecentSearchClick = (query: string) => {
+    setSearchInput(query);
+    updateSearchParam(query);
     setShowRecent(false);
-    commit(query);
   };
 
   /**
@@ -126,7 +160,7 @@ export function SearchBar() {
   };
 
   return (
-    <div ref={containerRef} className="relative w-full group">
+    <div className="relative w-full group">
       {/* Search Input */}
       <div className="relative">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground transition-all duration-200 group-hover:text-primary group-focus-within:text-primary group-focus-within:scale-110" />

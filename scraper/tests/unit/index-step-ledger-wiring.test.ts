@@ -94,7 +94,6 @@ vi.mock('@ipodhan/shared', () => ({
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
-  lockedWriteAttempts: {},
   scraperSteps: { __table: 'scraper_steps' },
 }));
 const alertHeldMock = vi.hoisted(() => vi.fn().mockResolvedValue(0));

@@ -34,14 +34,6 @@ The routine reads the `RESULT_JSON` line in the job log, because a cloud session
 Manual run: Actions, "Page completeness", or locally:
 `node scripts/audit-page-completeness.mjs --out tonight && node scripts/page-night-report.mjs --current tonight --out tonight`
 
-## Opening-day adverts (requirement 12.7)
-
-Job `adverts` runs `scripts/ops/opening-day-check.py` for every IPO whose bidding opens today or in the next two days:
-the live page against its price band advert, read by script (OCR for a scanned one). The job log and `result.md` show
-each field as OK, DIFFERS, BLANK or NOT CHECKED. A DIFFERS or BLANK is a row `E-npc-advert-<field>-differs|blank` in
-`newRows`; an advert that could not be read is `E-npc-advert-unread` and makes the run red. No IPO opening is a pass.
-Read the advert before correcting anything: OCR can drop digits.
-
 ## Full page score (row E-page-score-fix)
 
 The 61 fields above say shown or blank. The full score counts every printed value once, table cells one by one, and
