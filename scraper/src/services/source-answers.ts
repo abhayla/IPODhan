@@ -69,9 +69,10 @@ function passes(check: Check, v: unknown): boolean {
 }
 
 export function answerCell(key: string, value: unknown, extra: Partial<FieldCell> = {}): FieldCell {
-  const field = TRACKED_FIELDS.find((f) => f.key === key);
-  const ok = field ? passes(field.check, value) : true;
-  return ok ? { status: 'STATED', value, ...extra } : refusal('WRITE_CHECK', `not a valid ${field?.check} value`, value);
+  // A date the rules judge is held to the date shape too, tracked or not.
+  const check = TRACKED_FIELDS.find((f) => f.key === key)?.check ?? (RULE_FIELDS.some((f) => f.key === key && f.date) ? 'date' : undefined);
+  const ok = check ? passes(check, value) : true;
+  return ok ? { status: 'STATED', value, ...extra } : refusal('WRITE_CHECK', `not a valid ${check} value`, value);
 }
 
 // The reason quotes what the source gave; the cell itself holds no value (requirement 5.4).
@@ -103,12 +104,19 @@ const BAND_CODES = new Set(['PRICE_BAND_HALF', 'BAND_MAX_BELOW_MIN', 'BAND_CAP_O
  */
 function ruleRefusals(values: Record<string, unknown>, ctx: FieldRuleContext): Map<string, FieldRuleIssue> {
   const refused = new Map<string, FieldRuleIssue>();
+  // Text that is not a whole date takes the rules' code from being judged alone, and never judges the others:
+  // the date parser would read "2027-01-20junk" as a date (answerCell refuses it).
+  const notADate = (f: (typeof RULE_FIELDS)[number]) => f.date === true && !passes('date', values[f.key]);
   const given = RULE_FIELDS.filter((f) => present(values[f.key]));
+  for (const f of given.filter(notADate)) {
+    const own = rejects(validateFieldRules({ [f.input]: String(values[f.key]) }, ctx)).find((i) => i.field === f.rule);
+    if (own) refused.set(f.key, own);
+  }
   for (;;) {
     const input: Record<string, string | number> = {};
     for (const f of given) {
       const v = values[f.key];
-      if (refused.has(f.key)) continue;
+      if (refused.has(f.key) || notADate(f)) continue;
       input[f.input] = !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? istDayIso(v) : String(v);
     }
     let added = false;

@@ -273,6 +273,32 @@ describe.each([
     expect(fields.close_date).toMatchObject({ status: 'STATED', value: '30-12-2026' });
   });
 
+  it('a refused value never refuses another field of the same answer (band, lot, each date)', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const rule = segment === 'SME' ? '{"min_lots": 2, "value_above_inr": 200000}' : '{"min_value_inr": 10000, "max_value_inr": 15000}';
+    await db.execute(sql`DELETE FROM regulatory_limits`);
+    await db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)
+      VALUES ('min_application', ${segment}, ${rule}::jsonb, '2000-01-01', true, 'ICDR')`);
+    const good: Record<string, unknown> = {
+      open_date: '2026-12-28', close_date: '2026-12-30', allotment_date: '2026-12-31', initiation_of_refunds_date: '2027-01-01',
+      listing_date: '2027-01-04', price_range_min: 135, price_range_max: 142, lot_size: segment === 'SME' ? 1200 : 105,
+    };
+    const dates = Object.keys(good).filter((k) => k.endsWith('date'));
+    const cases: Array<[string[], Record<string, unknown>]> = [
+      [['price_range_min', 'price_range_max'], { price_range_min: 142, price_range_max: 90 }],
+      [['lot_size'], { lot_size: 12.5 }],
+      ...dates.flatMap((key) => ['2027-02-31', '2027-01-20junk', 'soon'].map(
+        (bad): [string[], Record<string, unknown>] => [[key], { [key]: bad }])),
+    ];
+    for (const [refused, bad] of cases) {
+      const fields = await answer(await seedIpo({ segment }), { ...good, ...bad });
+      for (const key of Object.keys(good)) {
+        expect([JSON.stringify(bad), key, fields[key].status]).toEqual([JSON.stringify(bad), key, refused.includes(key) ? 'FAILED' : 'STATED']);
+      }
+    }
+    await db.execute(sql`DELETE FROM regulatory_limits`);
+  });
+
   it('a verified limit refuses here as in Workflow 4; an unverified one keeps the value', async () => {
     flags.ENABLE_SOURCE_ROWS = true;
     const limit = (verified: boolean) => db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)
