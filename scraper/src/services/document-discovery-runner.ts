@@ -58,7 +58,12 @@ import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
 import { storeDocument, getStoreDir, hasStoredFile } from './document-store.js';
-import { isEarlierOfferDocument, isUnchangedSinceStored } from './earlier-offer-document.js';
+import {
+  isEarlierOfferDocument,
+  isUnchangedSinceStored,
+  notedServerDate,
+  noteServerDate,
+} from './earlier-offer-document.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
 import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
@@ -1627,6 +1632,8 @@ export class DocumentDiscoveryRunner {
       thirdPartyCopy,
     });
     if (identity.verdict === 'refused') {
+      // refused bytes are still downloaded bytes: without this they are fetched again on every run
+      await this.rememberServerDate(ipo.id, candidate.url);
       attempts.push({
         source: candidate.source,
         http: 200,
@@ -1657,6 +1664,7 @@ export class DocumentDiscoveryRunner {
       return null;
     }
 
+    await this.rememberServerDate(ipo.id, candidate.url);
     const doc = await this.deps.documents.upsertDocument({
       ipoId: ipo.id,
       type: storedType,
@@ -1718,6 +1726,15 @@ export class DocumentDiscoveryRunner {
     return true;
   }
 
+  /** `ipo|url` -> the date the server gave when it said a held address had changed. */
+  private readonly changedSince = new Map<string, string>();
+
+  private async rememberServerDate(ipoId: string, url: string): Promise<void> {
+    const lastModified = this.changedSince.get(`${ipoId}|${url}`);
+    if (!lastModified) return;
+    await noteServerDate(this.deps.storeDir ?? getStoreDir(), ipoId, url, lastModified);
+  }
+
   /** An address already stored as an earlier offer document is asked for its date, not downloaded again. */
   private async isHeldEarlierDocument(
     candidate: DiscoveredDocument,
@@ -1744,7 +1761,11 @@ export class DocumentDiscoveryRunner {
       FETCH_TIMEOUT_MS,
       { method: 'HEAD' }
     );
-    if (!isUnchangedSinceStored(head, held.createdAt)) return false;
+    const knownAt = (await notedServerDate(storeDir, ipo.id, candidate.url)) ?? held.createdAt;
+    if (!isUnchangedSinceStored(head, knownAt)) {
+      if (head.lastModified) this.changedSince.set(`${ipo.id}|${candidate.url}`, head.lastModified);
+      return false;
+    }
     attempts.push({
       source: candidate.source,
       http: head.status,

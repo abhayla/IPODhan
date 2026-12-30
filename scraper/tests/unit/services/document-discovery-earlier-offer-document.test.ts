@@ -156,7 +156,7 @@ describe('earlier offer document answered under the Prospectus link', () => {
     expect(isEarlierOfferDocument('PRICE_BAND_AD', 'RATIOS_BASIS_ISSUE_PRICE')).toBe(false);
   });
 
-  it('trusts a stored address only when the server dates it no later than the first store', () => {
+  it('trusts a stored address only when the server dates it no later than the file we know', () => {
     expect(isUnchangedSinceStored({ status: 200, lastModified: 'Wed, 16 Aug 2026 07:00:00 GMT' }, STORED_AT)).toBe(true);
     expect(isUnchangedSinceStored({ status: 200, lastModified: 'Sat, 29 Aug 2026 07:00:00 GMT' }, STORED_AT)).toBe(false);
     expect(isUnchangedSinceStored({ status: 200, lastModified: null }, STORED_AT)).toBe(false);
@@ -186,6 +186,23 @@ describe('earlier offer document answered under the Prospectus link', () => {
     expect(h.gets).toHaveLength(2);
     expect(row.state).toBe('FOUND');
     expect(h.documents.rows.map((r) => r.type)).toEqual(['PROSPECTUS']);
+  });
+
+  it.each([
+    ['the same RHP', RHP_ZIP],
+    ['a revised RHP', zipOf('Red Herring Prospectus.pdf', pdf('S'))],
+  ])('downloads %s once when the server re-dates it, not on every run', async (_n, zip) => {
+    const h = await harness('MAINBOARD', ['BSE']);
+    await h.run();
+    h.source.zip = zip;
+    // Later than any time we hold: the comparison must be with the server's own date, not our clock.
+    h.source.lastModified = 'Wed, 16 Aug 2034 07:00:00 GMT';
+    for (let i = 0; i < 4; i++) await h.run();
+    expect(h.gets).toHaveLength(2);
+    h.source.lastModified = 'Thu, 17 Aug 2034 07:00:00 GMT';
+    await h.run();
+    await h.run();
+    expect(h.gets).toHaveLength(3);
   });
 
   it('keeps both when the final Prospectus arrives at a new address', async () => {

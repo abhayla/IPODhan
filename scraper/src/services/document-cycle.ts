@@ -3660,7 +3660,8 @@ function storedBytes(ipoIds: readonly string[], storeDir: string = getStoreDir()
 /** When the newest file under this IPO's store folder was written; null when there is none to see. */
 function newestStoredAt(ipoId: string, storeDir: string = getStoreDir()): Date | null {
   try {
-    const times = readdirSync(join(storeDir, ipoId)).map((f) => statSync(join(storeDir, ipoId, f)).mtimeMs);
+    const pdfs = readdirSync(join(storeDir, ipoId)).filter((f) => f.endsWith('.pdf'));
+    const times = pdfs.map((f) => statSync(join(storeDir, ipoId, f)).mtimeMs);
     return times.length ? new Date(Math.max(...times)) : null;
   } catch {
     return null;
