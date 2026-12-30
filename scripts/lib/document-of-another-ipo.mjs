@@ -14,6 +14,9 @@
 export const TWIN_OPEN_WINDOW_DAYS = 30;
 
 const CIN = (col) => `upper(regexp_replace(${col}, '\\s+', '', 'g'))`;
+// sameCinCompany() in SQL: state, year and registration number of a 21-character CIN; anything else is compared whole.
+const CIN_COMPANY = (col) =>
+  `CASE WHEN length(${CIN(col)}) = 21 THEN substr(${CIN(col)}, 7, 6) || substr(${CIN(col)}, 16, 6) ELSE ${CIN(col)} END`;
 // The guard's sameCompany(): same slug, or same name once punctuation and a trailing
 // (Private) Limited / Ltd are dropped. "Kanohar Electricals Limited" and "Kanohar Electricals Ltd"
 // are one company (a duplicate or relaunch row), never a finding here.
@@ -29,10 +32,10 @@ export const CIN_LEG_SQL = `
     FROM document_field_receipts r
     JOIN documents d ON d.id = r.document_id AND d.is_active IS NOT FALSE
     JOIN ipos i ON i.id = d.ipo_id
-    JOIN ipos o ON o.id <> i.id AND ${CIN('o.cin')} = ${CIN('r.value')}
+    JOIN ipos o ON o.id <> i.id AND ${CIN_COMPANY('o.cin')} = ${CIN_COMPANY('r.value')}
    WHERE r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = 'cin' AND r.value IS NOT NULL
      AND ${CIN('r.value')} ~ '^[A-Z0-9]{21}$'
-     AND ${CIN('i.cin')} IS DISTINCT FROM ${CIN('r.value')}
+     AND ${CIN_COMPANY('i.cin')} IS DISTINCT FROM ${CIN_COMPANY('r.value')}
      AND ${DIFFERENT_COMPANY}
      AND ${OPEN_WITHIN}
    ORDER BY i.slug, d.id`;
@@ -45,7 +48,7 @@ export const SHA_LEG_SQL = `
     JOIN documents od ON od.sha256 = d.sha256 AND od.ipo_id <> d.ipo_id AND od.is_active IS NOT FALSE
     JOIN ipos o ON o.id = od.ipo_id
    WHERE d.sha256 IS NOT NULL AND d.sha256 <> '${EMPTY_FILE_SHA256}' AND d.is_active IS NOT FALSE
-     AND i.cin IS NOT NULL AND o.cin IS NOT NULL AND ${CIN('i.cin')} <> ${CIN('o.cin')}
+     AND i.cin IS NOT NULL AND o.cin IS NOT NULL AND ${CIN_COMPANY('i.cin')} <> ${CIN_COMPANY('o.cin')}
      AND ${DIFFERENT_COMPANY}
      AND ${OPEN_WITHIN}
    ORDER BY i.slug, d.id`;

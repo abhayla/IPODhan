@@ -9,7 +9,8 @@
  *
  * THE RULE, in the spec's identity order (OD-34 as amended by OD-89: CIN first, then each source's
  * own record number and dates):
- *   (a) a CIN printed on the document's cover that is not the IPO's stored `ipos.cin` refuses it;
+ *   (a) a CIN printed on the document's cover that names another company than the IPO's stored
+ *       `ipos.cin` (`sameCinCompany`) refuses it;
  *   (b) a filing date (SEBI's listing date, else the cover's "dated <date>") outside the window
  *       around the IPO's own dates refuses it;
  *   (c) for the post-close publisher types (final Prospectus, basis-of-allotment ad), a document
@@ -21,6 +22,7 @@
  * Offering types are never excluded by name: an FPO has a Prospectus too; identity decides.
  */
 
+import { sameCinCompany } from '@ipodhan/shared/utils/cin';
 import type { DocumentType } from './document-types.js';
 
 /** Same pattern as `CIN_RX` in scraper/scripts/extract_filing.py (the extractor's CIN reader). */
@@ -151,7 +153,7 @@ export function verifyDocumentIdentity(params: {
   const printed = readCins(params.coverText);
   let cinMatch = false;
   if (stored !== '' && printed.length > 0) {
-    if (!printed.includes(stored)) {
+    if (!printed.some((c) => sameCinCompany(c, stored))) {
       return {
         verdict: 'refused',
         reason: 'identity_cin_mismatch',

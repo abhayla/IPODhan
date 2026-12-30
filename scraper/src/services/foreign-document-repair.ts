@@ -23,6 +23,7 @@
  * than its value could otherwise be read half-way (the same exposure clearRereadAnswers has).
  */
 import { sql } from 'drizzle-orm';
+import { cinRegistration } from '@ipodhan/shared/utils/cin';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { getTableColumns } from 'drizzle-orm';
@@ -119,6 +120,12 @@ export interface ForeignDocumentRepairResult {
   reopenedPlanRows: number;
 }
 
+/** sameCinCompany() in SQL, the same expression as scripts/lib/document-of-another-ipo.mjs. `col` is a literal column name. */
+const cinCompanySql = (col: string) => {
+  const cin = `upper(regexp_replace(${col}, '\\s+', '', 'g'))`;
+  return sql.raw(`CASE WHEN length(${cin}) = 21 THEN substr(${cin}, 7, 6) || substr(${cin}, 16, 6) ELSE ${cin} END`);
+};
+
 type Row = Record<string, unknown>;
 const rowsOf = (res: { rows: unknown[] }): Row[] => res.rows as Row[];
 const text = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
@@ -140,7 +147,7 @@ export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: Sha
     rowsOf(
       await db.execute(sql`
         SELECT id, cin, slug, company_name, to_char(open_date, 'YYYY-MM-DD') AS open_date
-          FROM ipos WHERE upper(regexp_replace(cin, '\s+', '', 'g')) = ${cin}`)
+          FROM ipos WHERE ${cinCompanySql('cin')} = ${cinRegistration(cin)}`)
     ).map((h) => ({ id: String(h.id), cin: text(h.cin), slug: text(h.slug), companyName: text(h.company_name), openDate: text(h.open_date) }));
 
   const found: ForeignDocument[] = [];
@@ -215,7 +222,7 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
         JOIN ipos o ON o.id = od.ipo_id
        WHERE d.sha256 IS NOT NULL AND d.is_active IS NOT FALSE
          AND i.cin IS NOT NULL AND o.cin IS NOT NULL
-         AND upper(regexp_replace(i.cin, '\s+', '', 'g')) <> upper(regexp_replace(o.cin, '\s+', '', 'g'))
+         AND ${cinCompanySql('i.cin')} <> ${cinCompanySql('o.cin')}
          AND i.open_date IS NOT NULL AND o.open_date IS NOT NULL
          AND abs(i.open_date::date - o.open_date::date) <= ${TWIN_OPEN_WINDOW_DAYS}
        ORDER BY i.slug, d.id`)
