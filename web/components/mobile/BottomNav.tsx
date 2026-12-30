@@ -48,7 +48,7 @@ export function BottomNav() {
     {
       label: 'IPOs',
       icon: <List className="w-6 h-6" />,
-      href: '/ipos',
+      href: '/dashboard',
       ariaLabel: 'View all IPOs',
     },
     {
