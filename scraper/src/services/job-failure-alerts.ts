@@ -31,6 +31,7 @@ const JOB_NAMES: Record<string, string> = {
   opening: 'Opening-day check',
   closed: 'Closed IPO job',
   price: 'Price after listing job',
+  listing: 'Listing day price job',
   withdrawal: 'Withdrawn IPO check',
 };
 

@@ -51,7 +51,7 @@ import {
 } from '../cache/cache-keys';
 import { EntityNotFoundError, DatabaseError, ProdWriteRefusedError, IdentityHeldForReviewError } from '../errors/repository-errors';
 import { strictIdentityCompanyName } from '../utils/identity-decoration';
-import { normalizeCin } from '../utils/cin';
+import { cinRegistration, normalizeCin, sameCinCompany } from '../utils/cin';
 import { currentHoldOrigin, type HoldOrigin } from './hold-origin';
 import { logger } from '../logger';
 import { gateWrite, WriteGateRefusedError } from '../write-path/write-gate';
@@ -128,7 +128,7 @@ export function slugTakenReason(
 ): { rule: string; reason: string } {
   const inCin = normalizeCin(incoming.cin ?? null);
   const rowCin = normalizeCin(holder.cin ?? null);
-  if (inCin && rowCin && inCin !== rowCin) {
+  if (inCin && rowCin && !sameCinCompany(inCin, rowCin)) {
     return { rule: 'OD-69', reason: `slug_taken: CIN differs (${inCin} vs ${rowCin})` };
   }
   if (holder.status === 'WITHDRAWN') {
@@ -1172,7 +1172,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .from(ipos)
         // §9.2 item 26: a row whose CIN an admin replaced still carries the old one as an alias;
         // resolveByCin applies the same OD-35 eligibility to it as to a live CIN.
-        .where(sql`(upper(trim(${ipos.cin})) = ${normalized} OR ${identifierAliasMatch('CIN', normalized)})`)
+        .where(
+          // The second test is cinRegistration() in SQL: state + year (7-12) and registration number (16-21).
+          sql`((length(trim(${ipos.cin})) = 21 AND upper(substr(trim(${ipos.cin}), 7, 6) || substr(trim(${ipos.cin}), 16, 6)) = ${cinRegistration(normalized)}) OR ${identifierAliasMatch('CIN', normalized)})`
+        )
         .orderBy(ipos.id);
     } catch (error) {
       throw new DatabaseError(`Failed to fetch IPOs by CIN: ${cin}`, undefined, error as Error);
@@ -1531,7 +1534,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       if (incomingIsin && row.isin && row.isin.trim().toUpperCase() !== incomingIsin) return false;
       // OD-69: a known CIN that differs proves another company - nothing to hold for.
       const rowCin = normalizeCin(row.cin ?? null);
-      if (incomingCin && rowCin && incomingCin !== rowCin) return false;
+      if (incomingCin && rowCin && !sameCinCompany(incomingCin, rowCin)) return false;
       const rowDay = toDay(row.openDate);
       if (incomingDay && rowDay && Math.abs(Date.parse(incomingDay) - Date.parse(rowDay)) / 86_400_000 > WINDOW_DAYS) {
         return false;

@@ -11,7 +11,7 @@
  *
  * THE RULE. A document is refused whole, before any write, when the CIN it prints
  *   - is a well-formed CIN, and
- *   - is not this IPO's stored CIN, and
+ *   - does not name this IPO's company (`sameCinCompany`) as its stored CIN does, and
  *   - is the stored CIN of ANOTHER IPO row of a different company, and
  *   - that other IPO opens within TWIN_OPEN_WINDOW_DAYS of this one (both open dates known).
  *
@@ -33,12 +33,7 @@
  * comparison against the reference (scripts/audit-reference-diff.mjs).
  */
 
-/** A CIN is exactly 21 alphanumerics (same shape test as packages/shared/src/utils/cin.ts, which the exports map does not publish). */
-function normalizeCin(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const cleaned = value.replace(/\s+/g, '').toUpperCase();
-  return /^[A-Z0-9]{21}$/.test(cleaned) ? cleaned : null;
-}
+import { normalizeCin, sameCinCompany } from '@ipodhan/shared/utils/cin';
 
 export const TWIN_OPEN_WINDOW_DAYS = 30;
 
@@ -103,7 +98,7 @@ export async function otherIpoOwningDocument(
   const printed = normalizeCin(documentCin ?? null);
   if (!printed) return null;
   const stored = normalizeCin(ipo.cin ?? null);
-  if (stored === printed) return null;
+  if (sameCinCompany(stored, printed)) return null;
 
   const holders = await findByCin(printed);
   // A row of this same IPO holding the CIN (an alias after an admin replaced it) is this IPO's.

@@ -5,6 +5,8 @@
 // HOLDs the claim; nothing is guessed. Whether a NO_MATCH creates a new row (OD-68, OD-88) is the
 // caller's decision. Pure functions; not wired into any live code yet (W6 is the first caller).
 
+import { sameCinCompany } from '../../utils/cin';
+
 export type SourceKeyType = 'BSE_IPO_NO' | 'CG_PAGE_ID' | 'NSE_ISSUE';
 export type SourceKeyState = 'ACTIVE' | 'SUPERSEDED' | 'RELEASED' | 'DISPUTED';
 
@@ -91,7 +93,7 @@ export function bindsToOffering(claim: IdentityClaim, ipo: IpoIdentity): boolean
 }
 
 function byCin(ipos: IpoIdentity[], cin: string): IpoIdentity[] {
-  return ipos.filter((ipo) => normaliseCin(ipo.cin) === cin);
+  return ipos.filter((ipo) => sameCinCompany(ipo.cin, cin));
 }
 
 function bySourceKey(ipos: IpoIdentity[], claim: IdentityClaim): IpoIdentity[] {
@@ -153,12 +155,6 @@ export type DocumentCoverCheck =
 
 const COVER_WINDOW_DAYS = 30; // OD-177 state 4
 
-// A CIN's listing flag (L/U), industry code and company class (PTC to PLC on conversion, OD-177
-// state 3) change over a company's life; state, incorporation year and registration number do not.
-function cinRegistration(cin: string): string {
-  return cin.slice(6, 8) + cin.slice(8, 12) + cin.slice(15);
-}
-
 type CompanyJudgement = 'SAME' | 'DIFFERENT';
 
 // D12 order for "same company" between the target row and a row holding the document's CIN:
@@ -169,7 +165,7 @@ type CompanyJudgement = 'SAME' | 'DIFFERENT';
 function judgeSameCompany(target: IpoIdentity, holder: IpoIdentity): CompanyJudgement {
   const targetCin = normaliseCin(target.cin);
   const holderCin = normaliseCin(holder.cin);
-  if (targetCin && holderCin) return cinRegistration(targetCin) === cinRegistration(holderCin) ? 'SAME' : 'DIFFERENT';
+  if (targetCin && holderCin) return sameCinCompany(targetCin, holderCin) ? 'SAME' : 'DIFFERENT';
   const codes: Array<[string | null, string | null]> = [
     [normaliseCode(target.nseSymbol), normaliseCode(holder.nseSymbol)],
     [normaliseCode(target.bseScripCode), normaliseCode(holder.bseScripCode)],

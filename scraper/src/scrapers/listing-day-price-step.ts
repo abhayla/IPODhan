@@ -7,7 +7,7 @@
  * first day after the close wins (row E-listing-date-hannah). Before a first day is traded, the stored date stands.
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { decideListingDay, exchangeOrder, type DailyFileRead, type Exchange, type ListingDayDecision, type ListingDayIpo, type ListingDayNone } from '../services/listing-day-price.js';
+import { decideListingDay, exchangeOrder, holdsSecurity, isSecurity, issueFromPreviousClose, type SecurityKeys, type DailyFileRead, type Exchange, type ListingDayDecision, type ListingDayIpo, type ListingDayNone } from '../services/listing-day-price.js';
 
 /** Days a recent listing is retried by the live step; an older row is the repair's. */
 export const LIVE_WINDOW_DAYS = 45;
@@ -19,6 +19,9 @@ export interface ListingDayCandidate extends ListingDayIpo {
   slug: string;
   companyName: string;
   offeringType: string;
+  segment?: string | null;
+  /** A hidden IPO is not read: nothing may be written on it (§9.2 item 23). */
+  hidden?: boolean;
   storedSource: string | null;
   storedListingPrice: number | null;
   storedOpen: string | null;
@@ -111,7 +114,7 @@ function changeLine(c: ListingDayCandidate, price: ListingDayPrice, written: Lis
 export function selectListingDayCandidates(rows: ListingDayCandidate[], today: string, windowDays: number | null): ListingDayCandidate[] {
   const from = windowDays === null ? '' : new Date(Date.parse(`${today}T00:00:00Z`) - windowDays * 86_400_000).toISOString().slice(0, 10);
   return rows.filter(
-    (r) => r.offeringType === 'IPO' && !!r.listingDate && r.listingDate <= today && r.listingDate >= from &&
+    (r) => r.offeringType === 'IPO' && !r.hidden && !!r.listingDate && r.listingDate <= today && r.listingDate >= from &&
       awaitsDailyFile(r)
   );
 }
@@ -120,6 +123,44 @@ const addDays = (iso: string, n: number): string => new Date(Date.parse(`${iso}T
 
 /** Neither exchange published a file: a weekend or holiday (or a day not published yet). */
 const noSession = (files: Record<Exchange, DailyFileRead>): boolean => files.NSE.state === 'absent' && files.BSE.state === 'absent';
+
+/**
+ * True only when no session between the close and `day` traded this security: every file in between was read or was
+ * never published, at least one session was read, and none holds it. This proves `day` is its first day.
+ */
+export async function notTradedBefore(
+  keys: SecurityKeys,
+  closeDate: string | null | undefined,
+  day: string,
+  read: (exchange: Exchange, day: string) => Promise<DailyFileRead>
+): Promise<boolean> {
+  if (!closeDate || !(keys.isin || keys.symbol || keys.bseScripCode)) return false;
+  let sessions = 0;
+  for (let d = addDays(closeDate, 1); d < day; d = addDays(d, 1)) {
+    const files = [await read('NSE', d), await read('BSE', d)];
+    if (files.some((f) => f.state === 'failed' || (f.state === 'ok' && holdsSecurity(f.rows, keys)))) return false;
+    if (files.some((f) => f.state === 'ok')) sessions++;
+  }
+  return sessions > 0;
+}
+
+/** An NSE-only listing whose issue price is not stored: NSE states it, once the first day is proven another way. */
+async function decideByPreviousClose(
+  c: ListingDayCandidate,
+  files: Record<Exchange, DailyFileRead>,
+  read: (exchange: Exchange, day: string) => Promise<DailyFileRead>
+): Promise<ListingDayPrice | null> {
+  if (files.NSE.state !== 'ok') return null;
+  const symbol = (c.symbol ?? '').trim().toUpperCase();
+  const row = files.NSE.rows.find(
+    (r) => r.date === c.listingDate && (isSecurity(r, (c.isin ?? '').trim().toUpperCase(), null) || (!c.isin && !!symbol && r.symbol.toUpperCase() === symbol))
+  );
+  const issuePrice = row ? issueFromPreviousClose(row.prevClose, c) : null;
+  if (!row || issuePrice === null) return null;
+  if (!(await notTradedBefore({ isin: row.isin, bseScripCode: c.bseScripCode, symbol: row.symbol }, c.closeDate, c.listingDate, read))) return null;
+  const decision = decideListingDay({ ...c, issuePrice }, files);
+  return decision.kind === 'price' ? decision : null;
+}
 
 /**
  * The first day after the close that either file holds this security, when that row is proven to be its first day.
@@ -178,6 +219,11 @@ export async function runListingDayPrices(candidates: ListingDayCandidate[], dep
       const decision = decideListingDay(c, stored);
       if (decision.kind === 'price') {
         await save(c, decision);
+        continue;
+      }
+      const proven = decision.reason === 'no-issue-price' ? await decideByPreviousClose(c, stored, read) : null;
+      if (proven) {
+        await save(c, proven);
         continue;
       }
       const wrongDay = noSession(stored) || decision.reason === 'no-row' || decision.reason === 'not-first-day';
