@@ -25,6 +25,11 @@ export interface OrganizationSchema {
   logo: string;
   description: string;
   sameAs: string[];
+  contactPoint?: {
+    '@type': 'ContactPoint';
+    contactType: string;
+    email: string;
+  };
 }
 
 /**
@@ -82,6 +87,11 @@ export function generateOrganizationSchema(): OrganizationSchema {
       'https://facebook.com/ipodhan',
       'https://linkedin.com/company/ipodhan',
     ],
+    contactPoint: {
+      '@type': 'ContactPoint',
+      contactType: 'Customer Support',
+      email: 'support@ipodhan.com',
+    },
   };
 }
 

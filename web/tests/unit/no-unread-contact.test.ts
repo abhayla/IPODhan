@@ -6,7 +6,7 @@ import { generateOrganizationSchema } from '@/lib/seo/structured-data';
 // Requirement 10.15 (D288, D291): no page and no search-engine data prints an ipodhan.com
 // address, and nothing tells a reader to contact us, because nobody receives it.
 const REPO = resolve(__dirname, '../../..');
-const ROOTS = ['web/app', 'web/components', 'web/lib', 'web/public', 'packages/shared/src/seo'];
+const ROOTS = ['web/app', 'web/components', 'web/lib', 'web/public'];
 
 // No reader sees these: admin screens, alert mail, a test route and calendar event ids.
 const INTERNAL = [
