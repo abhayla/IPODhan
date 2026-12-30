@@ -1301,11 +1301,11 @@ def carry(repo, report, head_ref, main_ref='origin/main', flags=FLAGS_FILE, body
     changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}']).split()
     tester = unexercised_files(changed, set(report['exercised']))
     findings = report['findings']
-    out = [run_line(head, findings)]
+    out = [run_line(head, findings, not_judged(report['slugs'], report['judged'], report['unjudged']))]
     out += tester_lines(head, tester)
     # A waiver names a value the run printed; the values are unchanged, so the same lines are restamped for this commit.
     waived = False
-    for m in re.finditer(r'^\s{0,3}(live values\s*:\s*waived\s*@\s*|live value waived\s*@\s*)([0-9a-f]{7,40})\b(.*)$',
+    for m in re.finditer(r'^\s{0,3}(live values\s*:\s*waived\s*@\s*|live value waived\s*@\s*|live ipo not judged\s*@\s*)([0-9a-f]{7,40})\b(.*)$',
                          body.replace('\r', ''), re.I | re.M):
         if old.startswith(m[2].lower()):
             out.append(m[1] + head[:12] + m[3].rstrip())
@@ -1525,7 +1525,7 @@ def cmd_run(a):
                  'gap keys and witness verdicts are not exercised')
     report(findings, judged, unjudged, notes, unexercised)
     word, code = overall(findings, judged, unjudged, unexercised, partial)
-    print('\n' + run_line(head, findings))
+    print('\n' + run_line(head, findings, not_judged(slugs, judged, unjudged), bool(unjudged) or not judged, partial))
     for line in tester_lines(head, unexercised):
         print(line)
     print(result_line(word, head, base, judged, slugs, findings, unexercised))
@@ -1560,9 +1560,16 @@ def report(findings, judged, unjudged, notes, unexercised):
         print(f'  NOT EXERCISED {f}: neither the filing save step nor the document walk runs it, so a tester must run it before the merge')
 
 
-def run_line(head, findings):
-    """The count a waiver is checked against; pasted into the PR body beside the waiver."""
-    return f"Live values run: @ {head[:12]} {sum(f['verdict'] in ('FAIL', 'CANNOT') for f in findings)} values need a waiver"
+def not_judged(slugs, judged, unjudged):
+    """The IPOs a waiver must name: every one the run did not judge, also one with no filing document."""
+    return sorted((set(slugs) - set(judged)) | set(unjudged))
+
+
+def run_line(head, findings, skipped=(), cannot_judge=False, try_out=False):
+    """What a waiver is checked against: pasted into the PR body beside the waiver."""
+    return (f"Live values run: @ {head[:12]} {sum(f['verdict'] in ('FAIL', 'CANNOT') for f in findings)} values need a waiver; "
+            f"IPOs not judged: {', '.join(skipped) or 'none'}" + ('; cannot judge' if cannot_judge else '')
+            + ('; try-out only' if try_out else ''))
 
 
 def result_line(word, head, base, judged, slugs, findings, tester=()):

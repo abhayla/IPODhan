@@ -178,7 +178,8 @@ async function findFirstTradingDay(
     const files = { NSE: await read('NSE', day), BSE: await read('BSE', day) };
     if (files.NSE.state === 'failed' || files.BSE.state === 'failed') return null;
     if (noSession(files)) continue;
-    const decision = decideListingDay({ ...c, listingDate: day }, files);
+    // With the date unproven a cut name has no second proof, so it never moves a date.
+    const decision = decideListingDay({ ...c, listingDate: day, cutNameShared: true }, files);
     if (decision.kind === 'price') return { day, price: decision };
     if (decision.reason !== 'no-row') return null;
   }
@@ -221,7 +222,9 @@ export async function runListingDayPrices(candidates: ListingDayCandidate[], dep
         await save(c, decision);
         continue;
       }
-      const proven = decision.reason === 'no-issue-price' ? await decideByPreviousClose(c, stored, read) : null;
+      // With no issue price an NSE row is not yet provably a first day, so it can read as "no-row" too.
+      const unpriced = decision.reason === 'no-issue-price' || (decision.reason === 'no-row' && !c.issuePrice);
+      const proven = unpriced ? await decideByPreviousClose(c, stored, read) : null;
       if (proven) {
         await save(c, proven);
         continue;
