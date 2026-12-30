@@ -124,6 +124,16 @@ describe('runBseCircularCheck', () => {
     expect(summary.alerted).toEqual([UTAZZO.companyName]);
   });
 
+  it.each(['stands withdrawn', '- Cancelled', '- Corrigendum', '- Revised Schedule'])('treats "<postponement> %s" as this company\'s own unread notice, alone or newer', async (tail) => {
+    const title = `${UTAZZO_TITLE} ${tail}`;
+    for (const xml of [feed(['20261224-50', title]), feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', title])]) {
+      const d = deps([ipo()], xml);
+      const summary = await runBseCircularCheck(d, '2026-12-24');
+      expect(d.writeStatus).not.toHaveBeenCalled();
+      expect(summary.alerted).toEqual([UTAZZO.companyName]);
+    }
+  });
+
   it('names the older postponement circular in the alert a newer notice causes', async () => {
     const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', 'Bidding terminals for Utazzo Services Limited, update']));
     await runBseCircularCheck(d, '2026-12-24');
