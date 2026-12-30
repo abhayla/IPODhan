@@ -1,3 +1,4 @@
+import { shareCountProven } from '../../../src/services/chittorgarh-filing-proof.js';
 /**
  * E-cg-fill-structure / D94: the page parser on real captured pages, the write decision, and the job.
  */
@@ -490,5 +491,30 @@ describe('the fresh share count is not the offer total', () => {
     const rhp = { ...receipt('totalSharesAtCap', 5641600), docType: 'RHP' };
     const p = planIssueStructureFill(page, { ...empty(), receipts: [rhp, receipt('totalSharesAtCap', 5600000)] }, nothingMine);
     expect(p.disagreements[0]).toMatch(/offer of 5600000/);
+  });
+
+  it("lets an agreeing prospectus fresh count outrank an older total only when nothing is offered for sale", () => {
+    const older = { ...receipt('totalSharesAtCap', 5600000), docType: 'RHP' };
+    const stored = { ...empty(), receipts: [older, receipt('sharesAtCap', 5641600)] };
+    const freshOnly = { ...page, freshShares: 5641600, ofsShares: 0 };
+    expect(planIssueStructureFill(freshOnly, stored, nothingMine).disagreements.join()).not.toMatch(/our document prints an offer/);
+    const withSale = { ...stored, receipts: [older, receipt('sharesAtCap', 4641600)] };
+    expect(planIssueStructureFill(page, withSale, nothingMine).disagreements[0]).toMatch(/offer of 5600000/);
+  });
+});
+
+describe.each([
+  ['mainboard', 'qibSharesOffered', 'niiSharesOffered', 'QIB Portion', 'Non-Institutional Portion'],
+  ['NSE SME and BSE SME', 'niiSharesOffered', 'retailSharesOffered', 'Non-Institutional Portion', 'Retail Portion'],
+] as const)("a row label with no number (%s)", (_type, field, neighbour, label, other) => {
+  it("does not take the number of the next category's row", () => {
+    const pages = [`${label}\n${other} 15,00,000 Equity Shares`];
+    expect(shareCountProven(pages, field, 1500000)).toBe(false);
+    expect(shareCountProven(pages, neighbour, 1500000)).toBe(true);
+  });
+
+  it('still takes a number that wraps to the next line', () => {
+    expect(shareCountProven([`${label} Not less than\n15,00,000 Equity Shares`], field, 1500000)).toBe(true);
+    expect(shareCountProven([`${label} 15,00,000\nEquity Shares`], field, 1500000)).toBe(true);
   });
 });

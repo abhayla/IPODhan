@@ -221,7 +221,9 @@ async function readStored(dbx: any, ipoId: string) {
     sql`select r.table_name as "table", r.field_name as field, r.value, d.type::text as "docType"
           from document_field_receipts r join documents d on d.id = r.document_id
          where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
-           and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
+           and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})
+         -- The plan takes the first receipt of a document type, so the newest document of a type comes first.
+         order by d.is_active desc, d.filing_date desc nulls last, d.sequence_number desc, d.created_at desc, d.id`
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,

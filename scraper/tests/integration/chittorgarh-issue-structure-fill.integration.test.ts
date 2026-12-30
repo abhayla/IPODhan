@@ -211,4 +211,18 @@ describe('issue structure fill, real SQL (D94)', () => {
     const [mark] = await db.select().from(schema.fieldSources).where(and(eq(schema.fieldSources.ipoId, id), eq(schema.fieldSources.fieldName, 'marketMakerShares')));
     expect(mark.dataLineage).toMatchObject({ value: 'null', withheld: 'the newest filing does not print it on its row' });
   });
+
+  it('reads the total of the newest prospectus when two are on file', async () => {
+    html = PAGE;
+    const id = await insertIpo({ segment: 'SME' });
+    await db.insert(schema.ipoDetails).values({ ipoId: id, dataSource: 'DRHP' } as never);
+    const total = async (sequenceNumber: number, value: string) => {
+      const [doc] = await db.insert(schema.documents).values({ ipoId: id, type: 'PROSPECTUS', title: 'P', sequenceNumber, url: `https://example.invalid/${id}-${sequenceNumber}.pdf` } as never).returning();
+      await db.insert(schema.documentFieldReceipts).values({ documentId: doc.id, tableName: 'ipo_valuation', fieldName: 'totalSharesAtCap', rowKey: 'PRICE_BAND_AD', value } as never);
+    };
+    await total(1, '5640000');
+    await total(2, '5641600');
+    const done = await run(id);
+    expect(done.refused.map((r) => r.reason).join()).not.toMatch(/our document prints an offer/);
+  });
 });

@@ -242,6 +242,10 @@ const SHARE_ROWS = {
 } as const;
 export type ShareCountField = keyof typeof SHARE_ROWS | 'marketMakerShares';
 
+/** A line that opens a row of the offer table: what follows it belongs to that row, not to the one above. */
+const ANOTHER_ROW =
+  /^\s*(?:(?:[a-z]|[ivx]+|\d)[).]\s*|\([a-z0-9]+\)\s*)?(?:anchor|mutual\s+funds?|market\s+maker|net\s+(?:issue|offer|qib)|balance\s+qib|qib|non[- ]institutional|retail|individual|employee|shareholders?|(?:fresh\s+)?(?:issue|offer)\s+(?:of|for))\b/i;
+
 /**
  * The market maker's count is stated in prose ("1,50,400 Equity Shares ... reserved for subscription by the Market
  * Maker"), with the net offer named in the same breath, so no other count may stand between the number and the words.
@@ -263,8 +267,10 @@ export function filingShareCounts(pages: FilingPages, field: ShareCountField): n
     const lines = page.split('\n');
     for (let at = 0; at < lines.length; at++) {
       if (!label.test(lines[at])) continue;
-      // The number sits on the row or wraps to the next line.
-      const row = `${lines[at]} ${lines[at + 1] ?? ''}`.replace(/(?<![\d,])(\d{1,2}) (?=,\d{2,3})/g, '$1');
+      // The number sits on the row or wraps to the next line, unless that line opens another row.
+      const next = lines[at + 1] ?? '';
+      const ownNumber = new RegExp(COUNT).test(lines[at].slice(lines[at].search(label)));
+      const row = `${lines[at]} ${ownNumber || !ANOTHER_ROW.test(next) ? next : ''}`.replace(/(?<![\d,])(\d{1,2}) (?=,\d{2,3})/g, '$1');
       const from = row.slice(row.search(label));
       const found = new RegExp(`${COUNT}\\s*[\\*\\^#]*\\s*equity\\s+shares`, 'i').exec(from);
       if (!found || from.slice(0, found.index).includes('[●]')) continue;

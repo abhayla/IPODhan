@@ -273,12 +273,14 @@ const OFFER_SLACK = 10;
 
 /**
  * The offer figure our own document prints, when the page's differs from it; else null. Where a total was read, the
- * newest filing's total alone decides: an agreeing fresh count says nothing about an offer for sale. `sharesAtCap`,
+ * newest total read decides: an agreeing fresh count says nothing about an offer for sale. Only when nothing is
+ * offered for sale does a prospectus fresh count that agrees outrank an older filing's total. `sharesAtCap`,
  * the fresh count under its earlier name, is held against the page's fresh count only when no total was read. A
  * draft's figure is not held against the page: the offer may have been resized since.
  */
 function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): number | null {
   if (page.totalShares === null) return null;
+  if (prospectusFreshAgrees(page, stored)) return null;
   const total = filedOfferTotal(stored);
   if (total !== null) return Math.abs(total - page.totalShares) <= OFFER_SLACK ? null : total;
   const fresh = (stored.receipts ?? [])
@@ -286,6 +288,16 @@ function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): nu
     .map((r) => Number(r.value));
   const pageFresh = page.freshShares ?? page.totalShares;
   return fresh.length === 0 || fresh.some((v) => Math.abs(v - pageFresh) <= OFFER_SLACK) ? null : fresh[0];
+}
+
+/** The prospectus gives no total, its fresh count is the page's, and nothing is offered for sale. */
+function prospectusFreshAgrees(page: CgIssueStructure, stored: StoredStructure): boolean {
+  if ((page.ofsShares ?? 0) > 0) return false;
+  const read = (stored.receipts ?? []).filter((r) => r.table === 'ipo_valuation' && r.docType === 'PROSPECTUS' && Number(r.value) > 0);
+  if (read.some((r) => r.field === 'totalSharesAtCap' || r.field === 'ofsShares')) return false;
+  const pageFresh = page.freshShares ?? page.totalShares!;
+  const fresh = read.filter((r) => r.field === 'sharesAtCap' || r.field === 'freshSharesAtCap');
+  return fresh.length > 0 && fresh.every((r) => Math.abs(Number(r.value) - pageFresh) <= OFFER_SLACK);
 }
 
 /** The offer total the newest filing prints: the prospectus's, else the RHP's, else another final document's. */
