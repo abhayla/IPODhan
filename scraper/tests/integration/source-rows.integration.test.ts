@@ -135,3 +135,22 @@ describe('recordWebAnswers', () => {
     expect(Object.keys(after[0].fields).sort()).toEqual(['issue_size', 'lot_size']);
   });
 });
+
+// W5-07 (requirement 5.3): the saved rows themselves.
+describe.each([
+  ['mainboard', 'MAINBOARD', 'NSE', 130],
+  ['NSE SME', 'SME', 'NSE', 1200],
+  ['BSE SME', 'SME', 'BSE', 2000],
+] as const)('saved values are checked cell by cell (%s)', (_type, segment, source, lot) => {
+  it('every saved value has its link and read time, and a refused one holds no value', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const ipo = await seedIpo({ segment });
+    await recordWebAnswers(db, { ipoId: ipo, source, values: { lot_size: lot, open_date: 'soon', issue_size_shares: 500000 } });
+    const [row] = await rows(ipo);
+    expect(row.link).toMatch(/^https:/);
+    expect(row.fields.lot_size).toMatchObject({ status: 'STATED', value: lot, readAt: expect.any(String) });
+    expect(row.fields.issue_size_shares).toMatchObject({ status: 'STATED', value: 500000 });
+    expect(row.fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK', readAt: expect.any(String) });
+    expect(row.fields.open_date).not.toHaveProperty('value');
+  });
+});

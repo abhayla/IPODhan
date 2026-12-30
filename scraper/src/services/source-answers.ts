@@ -1,7 +1,7 @@
 // Every source's own answer, the losing one too, in ipo_source_rows (write-path spec S2, D4, D34).
 // Nothing here is shown on a page or picks a winner. A failed save is logged and never stops the caller.
 import { sql } from 'drizzle-orm';
-import { saveSourceRow, type AdminClaimDb, type FieldCell } from '@ipodhan/shared/write-path';
+import { checkSourceCells, saveSourceRow, type AdminClaimDb, type FieldCell, type SourceRowInput } from '@ipodhan/shared/write-path';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 
@@ -61,7 +61,7 @@ export function answerCell(key: string, value: unknown, extra: Partial<FieldCell
   const ok = field ? passes(field.check, value) : true;
   return ok
     ? { status: 'STATED', value, ...extra }
-    : { status: 'FAILED', value, errorCode: 'WRITE_CHECK', reason: `not a valid ${field?.check} value`, ...extra };
+    : { status: 'FAILED', errorCode: 'WRITE_CHECK', reason: `not a valid ${field?.check} value` };
 }
 
 /**
@@ -102,7 +102,7 @@ export async function recordWebAnswers(
     if (Object.keys(fields).length === 0) return;
     const store = db as AdminClaimDb;
     const link = source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId, input.link) : input.link || WEB_LINKS[source];
-    await saveSourceRow(store, {
+    const row: SourceRowInput = {
       ipoId,
       sourceType: source,
       link,
@@ -110,7 +110,13 @@ export async function recordWebAnswers(
       dateUnknown: true,
       readAt: new Date().toISOString(), // app-clock-ok: the time of this read, never ordered against a database time
       fields,
-    });
+    };
+    // Cell by cell (requirement 5.3): checkSourceRow would refuse the whole answer for one bad value.
+    const checked = checkSourceCells(row);
+    if (checked.issues.length) {
+      logger.warn({ ipoId, sourceType: source, refused: checked.issues.map((i) => `${i.field}:${i.code}`) }, '[source-rows] values refused');
+    }
+    await saveSourceRow(store, { ...row, fields: checked.fields });
   } catch (error) {
     const cause = (error as { cause?: { message?: string; code?: string } }).cause;
     logger.warn({ ipoId, sourceType: source, error: (error as Error).message, cause: cause?.message, code: cause?.code }, '[source-rows] answer not saved');
