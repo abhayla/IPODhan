@@ -9,6 +9,7 @@ Case it was built for: PR 2290 wrote Travelstack's fresh issue 200.00 cr over th
 
   live-value-check.py snapshot --out DIR            read the live list and pages; print the provenance reads to run
   live-value-check.py snapshot --out DIR --dispatch also run those read-only Actions reads and save their logs
+                                                    (reuses the shared reading of the same live version; --fresh: never)
   live-value-check.py run --snapshot DIR --inputs DIR --head <ref> [--base <ref>] [--read-documents]
   live-value-check.py carry --report FILE --head <ref>     does an earlier run's verdict still hold on this commit?
   live-value-check.py tester-gate --head <ref> --body-file FILE   is every file the run cannot execute named by a tester?
@@ -72,6 +73,11 @@ FLAGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'live-valu
 READ_CACHE = '/mnt/project-files/live-read-cache'
 READ_JOBS = 4
 CARRY_MAX_HOURS = 24
+# The newest complete reading of the live version, for every thread (row E-live-reading-shared).
+SHARED_DIR = '/mnt/project-files/live-value-check/shared'
+MAX_AGE_HOURS = 24
+# Runs in these states are not finished; a run in any of them holds or waits for its concurrency group.
+UNFINISHED = ('requested', 'queued', 'pending', 'waiting', 'in_progress')
 
 
 class Refused(Exception):
@@ -280,6 +286,99 @@ def check_age(taken, now, max_hours):
         raise Refused(f'snapshot is {hours:.0f} h old (limit {max_hours}): live values may have changed, take a new one')
 
 
+def read_meta(snapshot):
+    path = os.path.join(snapshot, 'meta.json')
+    if not os.path.isfile(path):
+        return {}
+    with open(path) as fh:
+        return json.load(fh)
+
+
+def missing_parts(snapshot):
+    """What a reading lacks: every current IPO needs its api answer, public page and provenance block."""
+    slugs = read_meta(snapshot).get('current') or []
+    if not slugs:
+        return ['the current IPO list']
+    provs = {}
+    for f in sorted(glob.glob(os.path.join(snapshot, 'prov*.txt*'))):
+        provs.update(parse_provenance(read_text(f)))
+    out = []
+    for s in slugs:
+        out += [f'{kind} of {s}' for kind, name in (('api answer', f'api-{s}.json'), ('public page', f'public-{s}.txt'))
+                if not os.path.isfile(os.path.join(snapshot, name))]
+        if s not in provs:
+            out.append(f'provenance of {s}')
+    return out
+
+
+def check_reading(snapshot, live_sha, now, max_hours):
+    """Refuses a reading of another live version, a too old one and an incomplete one."""
+    meta = read_meta(snapshot)
+    taken_sha = meta.get('liveSha')
+    if not taken_sha:
+        raise Refused('the reading does not say which live version it was taken from: take a new one')
+    if taken_sha != live_sha:
+        raise Refused(f'the reading is of live version {taken_sha}, the site now serves {live_sha}: take a new one')
+    check_age(dt.datetime.fromisoformat(meta['takenAt']), now, max_hours)
+    missing = missing_parts(snapshot)
+    if missing:
+        raise Refused(f"the reading is incomplete ({'; '.join(missing[:5])}): take a new one")
+
+
+def shared_reading(store, live_sha, slugs, now, max_hours=MAX_AGE_HOURS):
+    """(newest usable shared reading or None, why each other one was passed over)."""
+    found, passed = [], []
+    for d in glob.glob(os.path.join(store, '*', '')):
+        d = d.rstrip(os.sep)
+        try:
+            check_reading(d, live_sha, now, max_hours)
+            meta = read_meta(d)
+            if sorted(meta['current']) != sorted(slugs):
+                raise Refused('the list of current IPOs has changed since it was taken')
+            found.append((dt.datetime.fromisoformat(meta['takenAt']), d))
+        except (Refused, ValueError, KeyError, OSError) as e:
+            passed.append(f'{os.path.basename(d)}: {e}')
+    return (max(found)[1] if found else None), passed
+
+
+def reading_files(snapshot):
+    names = ['meta.json']
+    for pattern in ('api-*.json', 'public-*.txt', 'prov*.txt*'):
+        names += [os.path.basename(f) for f in glob.glob(os.path.join(snapshot, pattern))]
+    return sorted(set(names))
+
+
+def copy_reading(source, out):
+    os.makedirs(out, exist_ok=True)
+    for name in reading_files(out) if os.path.isdir(out) else []:
+        if os.path.isfile(os.path.join(out, name)):
+            os.remove(os.path.join(out, name))  # a leftover prov log would be merged into the copied reading
+    for name in reading_files(source):
+        shutil.copyfile(os.path.join(source, name), os.path.join(out, name))
+
+
+def publish_reading(snapshot, store):
+    """Puts a complete reading in the shared place; the folder appears whole or not at all."""
+    missing = missing_parts(snapshot)
+    if missing:
+        return f"not shared, the reading is incomplete ({'; '.join(missing[:5])})"
+    meta = read_meta(snapshot)
+    stamp = dt.datetime.fromisoformat(meta['takenAt']).astimezone(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    final = os.path.join(store, f"{stamp}-{meta['liveSha']}")
+    if os.path.isdir(final):
+        return f'shared reading: {final}'
+    os.makedirs(store, exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix='.tmp-', dir=store)  # hidden from the '*' glob until renamed
+    copy_reading(snapshot, tmp)
+    os.chmod(tmp, 0o755)
+    os.rename(tmp, final)
+    return f'shared reading: {final}'
+
+
+def live_version():
+    return get_json(f'{SITE}/api/version')['data']['sha']
+
+
 def inputs_for(inputs_dir, slug, doc_type, reader_changed):
     """(base json, head json) or a reason why this document cannot be run."""
     d = os.path.join(inputs_dir, slug) if inputs_dir else ''
@@ -403,17 +502,67 @@ def sh(args, **kw):
     return p.stdout
 
 
-def refuse_if_slot_busy(runs):
-    """The read shares the production deploy queue, and GitHub cancels an older PENDING run there: never push one out."""
-    busy = sorted({f"{r['name']} #{r['id']} {r['status']}" for r in runs if r['status'] != 'completed'})
+def queue_workflows(root):
+    """Workflow files that can join the production deploy queue (concurrency group deploy-linux-prod)."""
+    out = set()
+    for path in glob.glob(os.path.join(root, '.github', 'workflows', '*.yml')):
+        with open(path, encoding='utf-8') as fh:
+            groups = re.findall(r'^\s*group:\s*deploy-linux-(.+?)\s*$', fh.read(), re.M)
+        if any(g != 'staging' for g in groups):
+            out.add('.github/workflows/' + os.path.basename(path))
+    if not out:
+        raise Refused(f'no workflow of the deploy queue found under {root}: cannot tell whether a read is safe')
+    return out
+
+
+def run_slot(run, job_names):
+    """'prod', 'staging' or None when GitHub does not show it yet. The runs API does not give the inputs."""
+    text = ' '.join([run.get('display_title') or ''] + job_names)
+    if re.search(r'slot=prod|\((?:prod)\b|Capture prod\b', text):
+        return 'prod'
+    if re.search(r'slot=staging|\((?:staging)\b|Capture staging\b', text):
+        return 'staging'
+    return None
+
+
+def refuse_if_live_queue_busy(runs, workflows, job_names):
+    """The read shares the production deploy queue, and GitHub cancels an older PENDING run there: never push one out.
+
+    A run with no readable slot blocks too, except a 'pending' one while no production run is unfinished: it waits
+    behind a run of its own group, and every running production run shows its slot, so it can only be test-site.
+    """
+    live, unknown = [], []
+    for r in runs:
+        if r['status'] == 'completed' or r.get('path', '').split('@')[0] not in workflows:
+            continue
+        slot = run_slot(r, job_names(r))
+        line = f"{r['name']} #{r['id']} {r['status']}"
+        if slot == 'prod':
+            live.append(line)
+        elif slot is None and r['status'] != 'pending':
+            unknown.append(f'{line} (slot not shown yet)')
+    busy = sorted(live + unknown)
     if busy:
-        raise Refused(f"the deploy queue is busy, a read now could cancel a waiting run: {'; '.join(busy)}")
+        raise Refused(f"the live deploy queue is busy, a read now could cancel a waiting run: {'; '.join(busy)}")
+
+
+def unfinished_runs():
+    out = {}
+    for status in UNFINISHED:
+        body = json.loads(sh(['gh', 'api', f'repos/{REPO}/actions/runs?status={status}&per_page=100']))
+        out.update({r['id']: r for r in body['workflow_runs']})
+    return list(out.values())
+
+
+def job_names_of(run):
+    return [j['name'] for j in json.loads(sh(['gh', 'api', f"repos/{REPO}/actions/runs/{run['id']}/jobs"]))['jobs']]
 
 
 def dispatch_reads(batches, out):
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    workflows = queue_workflows(root)
     for n, batch in enumerate(batches):
-        recent = json.loads(sh(['gh', 'api', f'repos/{REPO}/actions/runs?event=workflow_dispatch&per_page=50']))['workflow_runs']
-        refuse_if_slot_busy(recent)
+        refuse_if_live_queue_busy(unfinished_runs(), workflows, job_names_of)
         started = dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
         sh(['gh', 'api', '-X', 'POST', f'repos/{REPO}/actions/workflows/provenance-readings.yml/dispatches',
             '-f', 'ref=main', '-f', 'inputs[slot]=prod', '-f', f"inputs[slugs]={','.join(batch)}", '-f', 'inputs[tables]=all'])
@@ -435,7 +584,7 @@ def dispatch_reads(batches, out):
 
 
 def cmd_snapshot(a):
-    os.makedirs(a.out, exist_ok=True)
+    live_sha = live_version()
     rows, page = [], 1
     while True:
         body = get_json(f'{SITE}/api/ipos?limit=100&page={page}')
@@ -446,6 +595,16 @@ def cmd_snapshot(a):
     slugs = current_slugs(rows, dt.datetime.now(IST).date())
     if not slugs:
         raise Refused('the live list shows no open, upcoming or just-closed IPO: refusing an empty snapshot')
+    if not a.fresh:
+        found, passed = shared_reading(a.shared, live_sha, slugs, dt.datetime.now(dt.timezone.utc))
+        for line in passed:
+            print(f'shared reading not used: {line}')
+        if found:
+            copy_reading(found, a.out)
+            meta = read_meta(a.out)
+            print(f"reused the shared reading {found} (live version {meta['liveSha']}, taken {meta['takenAt']}) into {a.out}; nothing new was read")
+            return 0
+    os.makedirs(a.out, exist_ok=True)
     for s in slugs:
         with open(os.path.join(a.out, f'api-{s}.json'), 'w', encoding='utf-8') as fh:
             json.dump(get_json(f'{SITE}/api/ipos/{s}'), fh)
@@ -453,11 +612,17 @@ def cmd_snapshot(a):
         if why:
             print(f'public page of {s} not read, so its child rows will be judged "not checked": {why}')
     with open(os.path.join(a.out, 'meta.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'current': slugs}, fh)
+        json.dump({'takenAt': dt.datetime.now(dt.timezone.utc).isoformat(), 'liveSha': live_sha, 'current': slugs}, fh)
     batches = [slugs[i:i + 8] for i in range(0, len(slugs), 8)]
     print(f'{len(slugs)} current IPOs saved to {a.out}')
     if a.dispatch:
+        for old in glob.glob(os.path.join(a.out, 'prov*.txt*')):
+            os.remove(old)
         dispatch_reads(batches, a.out)
+        after = live_version()
+        if after != live_sha:
+            raise Refused(f'the live version changed from {live_sha} to {after} during the reading: take it again')
+        print(publish_reading(a.out, a.shared))
     else:
         for b in batches:
             print(f"run provenance-readings.yml slot=prod tables=all slugs={','.join(b)} and save the job log as {a.out}/prov-N.txt")
@@ -1188,15 +1353,12 @@ def cmd_run(a):
         provs.update(parse_provenance(read_text(f)))
     if not provs:
         raise Refused(f'no provenance log (prov*.txt) in {a.snapshot}: without the stored sources the save step behaves differently from production')
-    meta_path = os.path.join(a.snapshot, 'meta.json')
-    meta = json.load(open(meta_path)) if os.path.isfile(meta_path) else {}
-    taken = dt.datetime.fromisoformat(meta['takenAt']) if meta.get('takenAt') else \
-        dt.datetime.fromtimestamp(min(os.path.getmtime(f) for f in files), dt.timezone.utc)
-    check_age(taken, dt.datetime.now(dt.timezone.utc), a.max_age_hours)
+    meta = read_meta(a.snapshot)
     named = [s for s in (a.slugs or '').split(',') if s]
     slugs = named or meta.get('current') or []
     if not slugs:
         raise Refused('no IPO to check: the snapshot has no current list and --slugs was not given')
+    check_reading(a.snapshot, live_version(), dt.datetime.now(dt.timezone.utc), a.max_age_hours)
     # A narrowed IPO list or a hand-picked base is a try-out, never the PASS a review asks for.
     partial = (bool(named) and not set(meta.get('current') or [None]) <= set(named)) or bool(a.base)
     changed = sh(['git', '-C', repo, 'diff', '--name-only', '--no-renames', f'{base}...{head}' if base != head else f'{base}..{head}']).split()
@@ -1333,7 +1495,7 @@ def cmd_run(a):
         with open(a.report, 'w') as fh:
             json.dump({'head': head, 'base': base, 'verdict': word, 'judged': judged, 'unjudged': unjudged,
                        'unexercised': unexercised, 'findings': findings, 'slugs': slugs, 'partial': partial,
-                       'check': check_digest(a.flags), 'takenAt': taken.isoformat(), 'reach': reach,
+                       'check': check_digest(a.flags), 'takenAt': meta['takenAt'], 'liveSha': meta['liveSha'], 'reach': reach,
                        'exercised': exercised}, fh, indent=1, default=str)
     return code
 
@@ -1397,6 +1559,8 @@ def main(argv=None):
     s = sub.add_parser('snapshot')
     s.add_argument('--out', required=True)
     s.add_argument('--dispatch', action='store_true')
+    s.add_argument('--fresh', action='store_true', help='take a new reading even if a shared one is usable')
+    s.add_argument('--shared', default=os.environ.get('LVC_SHARED', SHARED_DIR))
     r = sub.add_parser('run')
     r.add_argument('--snapshot', required=True)
     r.add_argument('--inputs', help='<dir>/<slug>/<DOCTYPE>.json, or .base.json and .head.json')
@@ -1406,7 +1570,7 @@ def main(argv=None):
     r.add_argument('--read-documents', action='store_true')
     r.add_argument('--flags', default=FLAGS_FILE)
     r.add_argument('--db-admin', default=os.environ.get('LVC_DB_ADMIN', 'postgresql://aq:aq@localhost:5432/postgres'))
-    r.add_argument('--max-age-hours', type=float, default=24)
+    r.add_argument('--max-age-hours', type=float, default=MAX_AGE_HOURS)
     r.add_argument('--report')
     r.add_argument('--read-cache', default=os.environ.get('LVC_READ_CACHE', READ_CACHE))
     c = sub.add_parser('carry')

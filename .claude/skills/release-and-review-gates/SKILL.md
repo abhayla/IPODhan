@@ -38,6 +38,10 @@ A PR touching the read or save path (`scraper/src`, reader scripts, `persist-fil
 machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
 
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
+   It first reuses the shared reading in `/mnt/project-files/live-value-check/shared/` when it is complete, under 24 h old,
+   of the live version the site serves now and of today's current IPOs; otherwise it takes a new one and shares it
+   (`--fresh` forces a new one). Only an unfinished run in the live deploy queue refuses a new read, never CI or a
+   test-site deploy. `run` refuses a reading of another live version, a too old one or an incomplete one.
 2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head> --report <file>` and paste its last lines.
 
 A document that cannot be downloaded from this machine is taken from the server's stored copy by the read-only
