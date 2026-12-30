@@ -15,7 +15,7 @@ export default function DisclaimerPage() {
 
         <div className="prose prose-gray dark:prose-invert max-w-none">
           <p className="text-lg text-gray-600 dark:text-gray-400 mb-8">
-            Last updated: January 10, 2025
+            Last updated: December 30, 2026
           </p>
 
           <div className="bg-amber-50 dark:bg-amber-900/20 border-l-4 border-amber-500 p-4 mb-8">
@@ -162,17 +162,6 @@ export default function DisclaimerPage() {
               We reserve the right to modify this disclaimer at any time without prior notice. Changes will be
               effective immediately upon posting. Continued use of the platform constitutes acceptance of the
               modified disclaimer.
-            </p>
-          </section>
-
-          <section className="mb-8">
-            <h2 className="text-2xl font-semibold mb-4">10. Contact Information</h2>
-            <p className="text-gray-700 dark:text-gray-300 mb-4">
-              If you have any questions about this disclaimer, please contact us at:
-            </p>
-            <p className="text-gray-700 dark:text-gray-300">
-              Email: info@ipodhan.com<br/>
-              Website: www.ipodhan.com
             </p>
           </section>
 

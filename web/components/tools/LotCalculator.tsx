@@ -39,6 +39,8 @@ import {
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Badge } from '@/components/ui/badge';
+import { useCutoffNow } from '@/components/listing/ipo-status';
+import { readerStatus } from '@/lib/utils/reader-status';
 
 // ==================== TYPES ====================
 
@@ -160,6 +162,7 @@ export function LotCalculator({
   description = 'Calculate how many lots you can buy with your investment amount',
 }: LotCalculatorProps) {
   // State
+  const cutoffNow = useCutoffNow();
   const [investmentAmount, setInvestmentAmount] = useState<string>('');
   const [selectedIPOId, setSelectedIPOId] = useState<string>('');
   const [ipoOptions, setIPOOptions] = useState<IPOOption[]>([]);
@@ -441,7 +444,7 @@ export function LotCalculator({
                     <SelectValue placeholder="Choose an IPO" />
                   </SelectTrigger>
                   <SelectContent>
-                    {ipoOptions.map((ipo) => (
+                    {ipoOptions.map((option) => (cutoffNow == null ? option : { ...option, status: readerStatus(option.status, option.closeDate?.slice(0, 10), cutoffNow) })).map((ipo) => (
                       <SelectItem key={ipo.id} value={ipo.id}>
                         <div className="flex items-center justify-between w-full gap-3">
                           <div className="flex flex-col flex-1 min-w-0">

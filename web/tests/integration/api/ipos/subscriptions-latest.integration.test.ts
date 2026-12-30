@@ -39,7 +39,8 @@ const testIPO = {
   lotSize: 100,
   status: 'OPEN' as const,
   openDate: '2025-01-10',
-  closeDate: '2025-01-13',
+  // An OPEN row must still be taking bids, or readers are told CLOSED (requirement 9.3).
+  closeDate: '2099-01-12',
   allotmentDate: '2025-01-16',
   listingDate: '2025-01-18',
   listingExchanges: ['NSE', 'BSE'] as ('NSE' | 'BSE')[],

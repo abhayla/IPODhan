@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FEATURE_FLAGS } from '../../../src/config/feature-flags';
-import { answerCell, recordWebAnswers } from '../../../src/services/source-answers';
+import { answerCell, recordRefusedBand, recordScrapedRefusal, recordWebAnswers } from '../../../src/services/source-answers';
 
 const flags = FEATURE_FLAGS as unknown as { ENABLE_SOURCE_ROWS: boolean };
 const IPO = '11111111-1111-4111-8111-111111111111';
@@ -52,6 +52,36 @@ describe('source answers', () => {
     flags.ENABLE_SOURCE_ROWS = true;
     const execute = vi.fn().mockRejectedValue(new Error('table missing'));
     await expect(recordWebAnswers({ execute }, lot)).resolves.toBeUndefined();
+    expect(execute).toHaveBeenCalledOnce();
+  });
+});
+
+describe('a refused price band is BSE\'s answer (requirement 4.3)', () => {
+  const band = { printed: '120.00-100.00', reason: 'BAND_MAX_BELOW_MIN: band max 100 is below min 120' };
+  const record = { sourceKeys: [{ source: 'BSE', attrs: { priceBandRefused: band } }] };
+
+  it('writes nothing while the switch is off, and never asks for the database', async () => {
+    const sourceKeyDb = vi.fn();
+    await recordScrapedRefusal({ sourceKeyDb }, 'ipo-1', record);
+    const execute = vi.fn();
+    await recordRefusedBand({ execute }, 'ipo-1', 'BSE', band);
+    expect(sourceKeyDb).not.toHaveBeenCalled();
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  it('with the switch on, saves once for a refused record and not at all for a good one', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const execute = vi.fn().mockResolvedValue({ rows: [] });
+    await recordScrapedRefusal({ sourceKeyDb: () => ({ execute }) }, 'ipo-1', { sourceKeys: [{ source: 'BSE', attrs: {} }] });
+    expect(execute).not.toHaveBeenCalled();
+    await recordScrapedRefusal({ sourceKeyDb: () => ({ execute }) }, 'ipo-1', record);
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it('a failed save never reaches the IPO save', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const execute = vi.fn().mockRejectedValue(new Error('table missing'));
+    await expect(recordScrapedRefusal({ sourceKeyDb: () => ({ execute }) }, 'ipo-1', record)).resolves.toBeUndefined();
     expect(execute).toHaveBeenCalledOnce();
   });
 });
