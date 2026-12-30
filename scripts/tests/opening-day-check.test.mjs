@@ -258,3 +258,14 @@ test('a shown market cap has a line, and a post-issue heading with no figure pro
   assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Pre-Offer and post-Offer shareholding of our Promoters [.] [.]'), /NOT CHECKED\s+holding after the issue/);
   assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Post-Offer shareholding\nPromoters\nA B 57,404,226 30.37 57,404,226 26.21'), /BLANK\s+holding after the issue/);
 });
+
+// review finding W6 on PR 2508: one part of the issue is not the issue size
+test('with no total row and one part unread, the issue size is compared with nothing, but still reads blank when left out', () => {
+  const advert = 'PRICE BAND: 100 TO 106. AGGREGATING UP TO 3,000.00 MILLION BY OUR COMPANY (THE "FRESH ISSUE") AND AN OFFER FOR SALE OF 1,00,000 EQUITY SHARES';
+  for (const shown of ['₹500.00 Cr', '₹300.00 Cr']) {
+    const out = run(page(['Issue size', shown]), advert);
+    assert.match(out, /NOT CHECKED\s+issue size/, shown);
+    assert.doesNotMatch(out, /DIFFERS\s+issue size/, shown);
+  }
+  assert.match(run('Share Add to My IPOs', advert), /BLANK\s+issue size:/);
+});

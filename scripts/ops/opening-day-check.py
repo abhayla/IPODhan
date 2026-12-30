@@ -299,8 +299,10 @@ def check(page, advert_source):
                 printed = a.amounts("fresh issue")
             else:
                 fresh, sale = a.amounts("fresh issue"), a.amounts("offer for sale")
-                printed = [f + o for f in fresh for o in sale] or fresh or sale
-        shown = value(field, label, printed=True if printed else None, stated=bool(printed))
+                printed = [f + o for f in fresh for o in sale]
+        # one part read alone is never the figure to compare with, but it does show that the advert prints an issue size
+        stated = bool(printed) or (field == "issue size" and bool(a.amounts("fresh issue") or a.amounts("offer for sale")))
+        shown = value(field, label, printed=True if stated else None, stated=stated)
         m = shown and re.fullmatch(r"₹\s*([\d,.]+) Cr", shown)
         if not m:
             if shown:
