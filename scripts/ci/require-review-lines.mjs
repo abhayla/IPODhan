@@ -172,6 +172,52 @@ export function readerReleaseErrors({ lines, filenames }) {
   return [`this PR changes the document reader (${reader.map(safePath).join(', ')}), which goes live in its own release: do not merge it until the coordinator names that release, then add the line 'Reader release: <tracker row of that release>' to the PR body, for example 'Reader release: E-release-2'`];
 }
 
+// Row W13-02 (requirement 13.10): a change of data or of what a reader sees merges only with 'Tester: PASS @ <head>',
+// from a tester who did not build it. Test files and documentation are never asked; of the root scripts/ only those
+// that repair stored data are. 'Tester ran @ <sha>: <file>' is the live values tester-gate's own line, not this one.
+const TESTER_PATHS = [
+  /^scraper\/(src|scripts|config)\//,
+  /^packages\/shared\/src\//,
+  /^web\/(app|components|contexts|drizzle|hooks|lib|providers|public)\//,
+  /^web\/(middleware|next\.config|postcss\.config|instrumentation|sentry)[\w.-]*$/,
+  /^(web|scraper|packages\/shared)\/package\.json$/,
+  /^scripts\/(?!ci\/|tests\/)(?:.*\/)?(fix-|repair|backfill|reconcile)[^/]*$/,
+];
+const TEST_OR_DOC = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests|__tests__|fixtures)\/|(^|\/)test_[^/]*\.py$|\.md$/;
+
+export const needsTester = (f) => TESTER_PATHS.some((re) => re.test(f)) && !TEST_OR_DOC.test(f);
+
+export function testerLines(body) {
+  const text = cleanBody(body).text ?? '';
+  return [...text.matchAll(/^\s{0,3}tester\s*:\s*(PASS|FAIL)\s*@\s*([0-9a-f]{7,40})\b/gim)]
+    .map((m) => ({ word: m[1].toUpperCase(), sha: m[2].toLowerCase() }));
+}
+
+// A tested commit still stands when every file a tester is asked about has the same content in it as on the head: a
+// merge of main, or a later test or document commit, costs no new test. Each list is GitHub's file list of the diff.
+export function sameTestedFiles(headFiles, testedFiles) {
+  const key = (files) => files.filter((x) => needsTester(x.filename) || needsTester(x.previous_filename ?? ''))
+    .map((x) => `${x.status} ${x.previous_filename ?? ''} ${x.filename} ${x.sha}`).sort().join('\n');
+  const head = key(headFiles);
+  return head !== '' && head === key(testedFiles);
+}
+
+// held: shas from the body that are older than the head and passed sameTestedFiles.
+export function testerErrors({ body, filenames, headSha, held = [] }) {
+  const asked = filenames.filter(needsTester);
+  if (!asked.length) return [];
+  const holds = (l) => headSha.toLowerCase().startsWith(l.sha) || held.includes(l.sha);
+  const lines = testerLines(body);
+  const ask = `a tester who did not build it runs it on their own copy, then the PR body carries 'Tester: PASS @ ${headSha.slice(0, 12)}' (requirement 13.10)`;
+  if (lines.some((l) => l.word === 'FAIL' && holds(l))) return [`the tester failed this version: fix it and have it tested again; ${ask}`];
+  if (lines.some((l) => l.word === 'PASS' && holds(l))) return [];
+  const old = lines.filter((l) => l.word === 'PASS').map((l) => l.sha);
+  const more = asked.length > 3 ? ` and ${asked.length - 3} more` : '';
+  return [old.length
+    ? `Tester pass ${old.join(', ')} is not for this version (head ${headSha.slice(0, 12)}; the files it covers changed): ${ask}`
+    : `this PR changes data or what readers see (${asked.slice(0, 3).map(safePath).join(', ')}${more}): ${ask}`];
+}
+
 function parseValue(key, v) {
   if (key === 'review tier') {
     const m = /^(1|2|exempt)\b/i.exec(v);
@@ -207,10 +253,11 @@ export function checkBody(pr, computed) {
   const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
   const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
   const readerErrors = readerReleaseErrors({ lines, filenames: readPaths });
+  const untested = testerErrors({ body: pr.body, filenames: readPaths, headSha: pr.headSha, held: pr.testerHeld });
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
     // The age exemption covers the review lines only: an old PR still writes to today's live values and release.
     const conflicts = perr.filter((e) => e === "conflicting 'live values' lines" || e === "conflicting 'reader release' lines");
-    const old = [...conflicts, ...liveErrors, ...readerErrors];
+    const old = [...conflicts, ...liveErrors, ...readerErrors, ...untested];
     return { ok: old.length === 0, errors: old, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
   }
   if (error) errors.push(error);
@@ -255,7 +302,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
-  errors.push(...liveErrors, ...readerErrors);
+  errors.push(...liveErrors, ...readerErrors, ...untested);
   if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }
@@ -296,7 +343,15 @@ async function main() {
     files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
     io, { changedFiles: pr.changed_files },
   );
-  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
+  const testerHeld = [];
+  const older = testerLines(pr.body).filter((l) => !pr.head.sha.toLowerCase().startsWith(l.sha));
+  // GitHub lists at most 300 files in a comparison, so a larger PR is tested on its head.
+  for (const sha of files.length < 300 ? new Set(older.map((l) => l.sha)) : []) {
+    const compared = await gh([`repos/${repo}/compare/${pr.base.sha}...${sha}`]);
+    if (compared && sameTestedFiles(files, JSON.parse(compared).files ?? [])) testerHeld.push(sha);
+  }
+  for (const sha of testerHeld) console.log(`note: tester result ${sha} holds: the files it covers are unchanged since`);
+  const res = checkBody({ testerHeld, body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
   console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
   const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
   for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);
