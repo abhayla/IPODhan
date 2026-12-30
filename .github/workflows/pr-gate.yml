@@ -142,7 +142,7 @@ jobs:
         run: node --test scripts/ci/tests/check-tests-fail-on-base.test.mjs
 
       - name: "Nightly document-gaps list (document reading PR 1b)"
-        run: node --test scripts/tests/document-value-gaps.test.mjs scripts/tests/valuation-tile-check.test.mjs
+        run: node --test scripts/tests/document-value-gaps.test.mjs scripts/tests/valuation-tile-check.test.mjs scripts/tests/audit-document-store-size.test.mjs
 
       - name: "Page completeness reader (module 3 pass mark)"
         run: node --test scripts/tests/page-completeness.test.mjs scripts/tests/page-night.test.mjs scripts/tests/anchor-list-check.test.mjs scripts/tests/page-rules.test.mjs scripts/tests/hand-repair-count.test.mjs
@@ -1578,6 +1578,7 @@ jobs:
           npx vitest run -c vitest.integration.config.ts
           tests/integration/outdated-returns.integration.test.ts
           tests/integration/live-same-ipo-proof.integration.test.ts
+          tests/integration/live-name-rename.integration.test.ts
           tests/integration/bse-document-scraper.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/group22-reader-fields-save.integration.test.ts
@@ -1587,6 +1588,7 @@ jobs:
           tests/integration/document-never-settled.integration.test.ts
           tests/integration/document-late-exchange-key.integration.test.ts
           tests/integration/linked-final-doc-backfill.integration.test.ts
+          tests/integration/closed-ipo-removal.integration.test.ts
           tests/integration/w45-pair-readmit-od155.integration.test.ts
           tests/integration/child-table-normalized-name.integration.test.ts
           tests/integration/child-table-row-key-unique-constraint.integration.test.ts
@@ -1635,6 +1637,8 @@ jobs:
           tests/integration/alternative-sources.integration.test.ts
           tests/integration/corrigendum-suggestions.integration.test.ts
           tests/integration/admin-lock-writers.integration.test.ts
+          tests/integration/admin-lock-guard.integration.test.ts
+          tests/integration/locked-write-report.integration.test.ts
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts
           tests/integration/relaunch-clears-admin.integration.test.ts
@@ -1753,6 +1757,7 @@ jobs:
           tests/integration/filing-persister-kpi-stamp.integration.test.ts
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
+          tests/integration/listing-day-quote.integration.test.ts
           tests/integration/admin-price-own-time.integration.test.ts
           tests/integration/second-site-hold-persist.integration.test.ts
           tests/integration/chittorgarh-value-fill.integration.test.ts
@@ -1760,8 +1765,10 @@ jobs:
           tests/integration/chittorgarh-issue-structure-fill.integration.test.ts
           tests/integration/promoter-holding-check.integration.test.ts
           tests/integration/refused-valuation-clear.integration.test.ts
+          tests/integration/source-rows.integration.test.ts
           tests/integration/one-day-exchange-window.integration.test.ts
           tests/integration/cg-new-row-dates.integration.test.ts
+          tests/integration/bse-missing-date.integration.test.ts
           tests/integration/hard-date-source-order.integration.test.ts
           tests/integration/exchange-pull-notice.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child

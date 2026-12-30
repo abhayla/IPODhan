@@ -798,7 +798,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
 
             {/* 2. Apply row while the reader can still act; the allotment check afterwards */}
             {(ipo.status === 'OPEN' || ipo.status === 'UPCOMING') && (
-              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} status={ipo.status} openDate={ipo.openDate} todayIst={istDayIso(new Date())} />
+              <AffiliateSection ipoId={ipo.id} companyName={ipo.companyName} status={ipo.status} openDate={ipo.openDate} todayIst={istDayIso(new Date())} closeDate={ipo.closeDate} upiCutoffTime={ipoDetails?.upiCutoffTime ?? null} />
             )}
             {(ipo.status === 'CLOSED' || ipo.status === 'LISTED') && (
               <AllotmentCheckerCard
@@ -1314,6 +1314,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             cells={ribbonCells}
             links={sectionNavItems}
             applyIpoId={ipo.status === 'OPEN' || ipo.status === 'UPCOMING' ? ipo.id : undefined}
+            closeDate={ipo.closeDate}
+            upiCutoffTime={ipoDetails?.upiCutoffTime ?? null}
           />
           </div>
         </div>

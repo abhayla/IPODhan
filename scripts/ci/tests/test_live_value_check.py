@@ -207,10 +207,6 @@ class Refusals(unittest.TestCase):
         self.refused(lvc.check_reader_packages, lambda m: None if m == 'rapidocr_onnxruntime' else object(), text='rapidocr_onnxruntime')
         lvc.check_reader_packages(lambda m: object())
 
-    def test_busy_deploy_queue(self):
-        self.refused(lvc.refuse_if_slot_busy, [{'name': 'Deploy (linux)', 'id': 7, 'status': 'queued'}], text='deploy queue is busy')
-        lvc.refuse_if_slot_busy([{'name': 'Deploy (linux)', 'id': 7, 'status': 'completed'}])
-
     def run_cli(self, *args):
         err = io.StringIO()
         with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
@@ -408,6 +404,193 @@ class BlindSpots(unittest.TestCase):
         lvc.merge(findings, first, 'walk after the save step')
         lvc.merge(findings, judge((5,), (5,), (7,)), 'document walk')
         self.assertEqual([(f['head'], f['at'].endswith('[document walk]')) for f in findings], [(6, False), (7, True)])
+
+
+NOW = dt.datetime(2026, 12, 30, 12, tzinfo=dt.timezone.utc)
+QUEUE = {'.github/workflows/deploy-linux.yml', '.github/workflows/provenance-readings.yml', '.github/workflows/release-preflight.yml'}
+
+
+def a_run(rid, workflow, status='in_progress', title='Deploy Linux'):
+    return {'id': rid, 'name': title, 'display_title': title, 'status': status, 'path': f'.github/workflows/{workflow}'}
+
+
+class LiveQueue(unittest.TestCase):
+    def check(self, runs, jobs=None):
+        lvc.refuse_if_live_queue_busy(runs, QUEUE, lambda r: (jobs or {}).get(r['id'], []))
+
+    def test_live_deploy_and_live_read_refuse(self):
+        for runs, jobs in ([[a_run(7, 'deploy-linux.yml')], {7: ['Decide (prod, mode=deploy)']}],
+                           [[a_run(8, 'provenance-readings.yml', 'queued')], {8: ['Provenance readings (prod)']}],
+                           [[a_run(9, 'release-preflight.yml', 'pending', 'Release pre-flight slot=prod')], {}]):
+            with self.assertRaises(lvc.Refused):
+                self.check(runs, jobs)
+
+    def test_a_pending_run_with_nothing_seen_ahead_of_it_refuses(self):
+        with self.assertRaises(lvc.Refused):
+            self.check([a_run(4, 'deploy-linux.yml', 'pending')])
+
+    def test_ci_run_and_test_site_deploy_never_refuse(self):
+        self.check([a_run(1, 'pr-gate.yml', title='PR Gate'), a_run(2, 'review-gate.yml', 'queued'),
+                    a_run(3, 'deploy-linux.yml'), a_run(4, 'deploy-linux.yml', 'pending'),
+                    a_run(5, 'deploy-linux.yml', 'completed')],
+                   {1: ['gate'], 3: ['Decide (staging, mode=deploy)', 'Deploy (staging)']})
+
+    def test_a_run_whose_slot_is_not_shown_yet_refuses(self):
+        with self.assertRaises(lvc.Refused) as c:
+            self.check([a_run(7, 'deploy-linux.yml', 'queued')])
+        self.assertIn('slot not shown yet', str(c.exception))
+
+    def test_the_queue_is_read_from_the_workflow_files(self):
+        got = lvc.queue_workflows(os.path.join(HERE, '..', '..', '..'))
+        self.assertIn('.github/workflows/deploy-linux.yml', got)
+        self.assertIn('.github/workflows/document-gaps-reading.yml', got)
+        self.assertNotIn('.github/workflows/legacy-rows-staging-dryrun.yml', got)
+        self.assertNotIn('.github/workflows/pr-gate.yml', got)
+
+
+def a_reading(folder, sha='aaa1111111', taken=NOW - dt.timedelta(hours=2), slugs=('x-ltd',), drop=()):
+    os.makedirs(folder, exist_ok=True)
+    files = {'meta.json': json.dumps({'takenAt': taken.isoformat(), 'liveSha': sha, 'current': list(slugs)}),
+             'prov-0.txt': ''.join(f'===== {s} =====\nipos: {{"id":"1"}}\n' for s in slugs)}
+    for s in slugs:
+        files[f'api-{s}.json'] = '{}'
+        files[f'public-{s}.txt'] = 'page'
+    for name, text in files.items():
+        if name not in drop:
+            with open(os.path.join(folder, name), 'w') as fh:
+                fh.write(text)
+    return folder
+
+
+class SharedReading(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.store = os.path.join(self.tmp, 'shared')
+
+    def publish(self, **kw):
+        return lvc.publish_reading(a_reading(os.path.join(self.tmp, f'taken-{len(os.listdir(self.tmp))}'), **kw), self.store)
+
+    def find(self, sha='aaa1111111', slugs=('x-ltd',)):
+        return lvc.shared_reading(self.store, sha, list(slugs), NOW)
+
+    def test_same_version_and_day_is_used_byte_for_byte(self):
+        own = a_reading(os.path.join(self.tmp, 'own'))
+        lvc.publish_reading(own, self.store)
+        found, _ = self.find()
+        copy = os.path.join(self.tmp, 'copy')
+        os.makedirs(copy)
+        with open(os.path.join(copy, 'prov-9.txt'), 'w') as fh:
+            fh.write('left over')
+        lvc.copy_reading(found, copy)
+        self.assertEqual(sorted(os.listdir(copy)), sorted(os.listdir(own)))
+        for name in os.listdir(own):
+            with open(os.path.join(own, name), 'rb') as a, open(os.path.join(copy, name), 'rb') as b:
+                self.assertEqual(a.read(), b.read(), name)
+        lvc.check_reading(copy, 'aaa1111111', NOW, 24)
+
+    def test_the_newest_one_wins(self):
+        self.publish(taken=NOW - dt.timedelta(hours=5))
+        self.publish(taken=NOW - dt.timedelta(hours=1))
+        self.assertIn('20261230T110000Z', self.find()[0])
+
+    def test_refused_readings(self):
+        for kw, why in (({'sha': 'bbb2222222'}, 'now serves'), ({'taken': NOW - dt.timedelta(hours=30)}, '30 h old')):
+            self.publish(**kw)
+            found, passed = self.find()
+            self.assertIsNone(found)
+            self.assertTrue(any(why in p for p in passed), passed)
+
+    def test_a_reading_missing_a_part_is_refused_and_never_shared(self):
+        for n, part in enumerate(('prov-0.txt', 'api-x-ltd.json', 'public-x-ltd.txt')):
+            folder = a_reading(os.path.join(self.tmp, f'bad-{n}'), drop=(part,))
+            self.assertIn('incomplete', lvc.publish_reading(folder, self.store))
+            with self.assertRaises(lvc.Refused) as c:
+                lvc.check_reading(folder, 'aaa1111111', NOW, 24)
+            self.assertIn('incomplete', str(c.exception))
+        self.assertIsNone(self.find()[0])
+
+    def test_a_bare_provenance_header_is_not_a_complete_reading(self):
+        folder = a_reading(os.path.join(self.tmp, 'bare'))
+        with open(os.path.join(folder, 'prov-0.txt'), 'w') as fh:
+            fh.write('===== x-ltd =====\n')
+        self.assertIn('provenance of x-ltd', lvc.missing_parts(folder))
+
+    def test_a_changed_current_list_and_an_empty_store_give_nothing(self):
+        self.assertIsNone(self.find()[0])
+        self.publish()
+        found, passed = self.find(slugs=('x-ltd', 'new-ltd'))
+        self.assertIsNone(found)
+        self.assertIn('list of current IPOs has changed', passed[0])
+
+    def test_a_reading_without_its_version_is_refused(self):
+        folder = a_reading(os.path.join(self.tmp, 'old'))
+        with open(os.path.join(folder, 'meta.json'), 'w') as fh:
+            json.dump({'takenAt': NOW.isoformat(), 'current': ['x-ltd']}, fh)
+        with self.assertRaises(lvc.Refused):
+            lvc.check_reading(folder, 'aaa1111111', NOW, 24)
+
+
+class SnapshotCommand(unittest.TestCase):
+    """The command end to end, with the site and GitHub replaced."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = tmp.name
+        self.dispatched = []
+        self.isin = None
+        self.urls = []
+
+        def get_json(url):
+            self.urls.append(url)
+            if '/api/ipos/x-ltd' in url:
+                return {'data': {'ipo': {'isin': self.isin, 'status': 'CLOSED', 'updatedAt': str(len(self.urls))}}}
+            if '/api/version' in url:
+                return {'data': {'sha': 'aaa1111111'}}
+            if '/api/ipos?' in url:
+                return {'data': [{'slug': 'x-ltd', 'status': 'OPEN'}], 'pagination': {'hasMore': False}}
+            return {}
+
+        def dispatch(batches, out):
+            self.dispatched.append(batches)
+            with open(os.path.join(out, 'prov-0.txt'), 'w') as fh:
+                fh.write('===== x-ltd =====\nipos: {"id":"1"}\n')
+
+        def save_public(slug, path):
+            with open(path, 'w') as fh:
+                fh.write('page')
+
+        for name, fake in (('get_json', get_json), ('dispatch_reads', dispatch), ('save_public', save_public)):
+            self.addCleanup(setattr, lvc, name, getattr(lvc, name))
+            setattr(lvc, name, fake)
+
+    def take(self, out, *more):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            code = lvc.main(['snapshot', '--out', os.path.join(self.tmp, out), '--dispatch',
+                             '--shared', os.path.join(self.tmp, 'shared'), *more])
+        self.assertEqual(code, 0)
+        return text.getvalue()
+
+    def test_first_takes_a_reading_second_reuses_it_fresh_does_not(self):
+        self.assertIn('shared reading:', self.take('one'))
+        self.assertIn('reused the shared reading', self.take('two'))
+        self.assertEqual(len(self.dispatched), 1)
+        self.take('three', '--fresh')
+        self.assertEqual(len(self.dispatched), 2)
+
+    def test_a_value_filled_since_the_reading_takes_a_new_one(self):
+        self.take('one')
+        self.isin = 'INE0LDS01021'
+        self.assertIn('stored values have changed', self.take('two'))
+        self.assertEqual(len(self.dispatched), 2)
+
+    def test_the_version_is_read_past_the_edge_cache(self):
+        self.take('one')
+        versions = [u for u in self.urls if '/api/version' in u]
+        self.assertTrue(versions and all('?cb=' in u for u in versions), versions)
 
 
 class Snapshot(unittest.TestCase):
@@ -657,9 +840,11 @@ class TesterFindings(Repo):
                   'exercised': ['scraper/src/services/saver.ts']}
         later = self.commit({'docs/x.md': 'x'})
         body = (f'Live values: WAIVED @ {head[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST\n'
-                f'Live value waived @ {head[:12]}: x ipos.lot_size :: page 4 of the advert coordinator (owner) 10:00 IST\n')
+                f'Live value waived @ {head[:12]}: x ipos.lot_size :: page 4 of the advert coordinator (owner) 10:00 IST\n'
+                f'Live IPO not judged @ {head[:12]}: y :: no filing document is stored coordinator (owner) 10:00 IST\n')
         out = lvc.carry(self.repo, report, later, 'main', body=body)
         self.assertIn(f'Live values: WAIVED @ {later[:12]} - 1 values, the change is meant coordinator (owner) 10:00 IST', out)
+        self.assertIn(f'Live IPO not judged @ {later[:12]}: y :: no filing document is stored coordinator (owner) 10:00 IST', out)
         self.assertEqual(sum(x.startswith('Live values:') for x in out), 1)  # two different ones conflict in the PR body
 
     def test_a_reading_with_unread_pages_is_not_cached(self):
@@ -674,6 +859,24 @@ class TesterFindings(Repo):
         with open(path, 'w') as fh:
             fh.write('not json')
         self.assertFalse(lvc.whole_reading(path))
+
+
+class RunLineNamesUnjudged(unittest.TestCase):
+    """The line a waiver is checked against names every IPO the run did not judge (requirement 13.7)."""
+
+    HEAD = 'h' * 40
+
+    def test_every_unjudged_ipo_is_named(self):
+        line = lvc.run_line(self.HEAD, [], lvc.not_judged(['a', 'b', 'c'], ['c'], {'b': 'x', 'a': 'y'}), True)
+        self.assertEqual(line, f"Live values run: @ {'h' * 12} 0 values need a waiver; IPOs not judged: a, b; cannot judge")
+
+    def test_an_ipo_with_no_document_is_named_beside_the_unjudged_ones(self):
+        self.assertEqual(lvc.not_judged(['a', 'b', 'c'], ['c'], {'b': 'x'}), ['a', 'b'])
+        self.assertEqual(lvc.not_judged(['b', 'a'], [], {}), ['a', 'b'])
+
+    def test_a_full_run_says_none_and_a_try_out_says_so(self):
+        self.assertTrue(lvc.run_line(self.HEAD, [], lvc.not_judged(['a'], ['a'], {})).endswith('IPOs not judged: none'))
+        self.assertTrue(lvc.run_line(self.HEAD, [], [], try_out=True).endswith('IPOs not judged: none; try-out only'))
 
 
 if __name__ == '__main__':

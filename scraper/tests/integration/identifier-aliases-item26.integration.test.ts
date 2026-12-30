@@ -127,6 +127,15 @@ describe.skipIf(!DATABASE_URL)('§9.2 item 26: an edited identifier keeps the ol
     expect(await ipoCount()).toBe(before);
   });
 
+  it('E1680b: a CIN with only its listing letter, industry code or class changed binds the same row (real SQL)', async () => {
+    const variant = CIN_OLD.replace('U99999', 'L11111').replace('PLC', 'PTC');
+    expect((await repo.findByCin(variant)).map((r) => r.id)).toEqual([A]);
+    expect((await record({ cin: variant }))?.id).toBe(A);
+    for (const other of ['U99999GJ2020PLC926001', 'U99999MH2021PLC926001', 'U99999MH2020PLC926009']) {
+      expect(await repo.findByCin(other)).toEqual([]);
+    }
+  });
+
   it('ISIN: the old ISIN still binds after the edit', async () => {
     expect((await adminSet('isin', 'INE926A01029')).kind).toBe('OK');
     expect((await record({ isin: 'INE926A01011', companyName: A_NAME }))?.id).toBe(A);

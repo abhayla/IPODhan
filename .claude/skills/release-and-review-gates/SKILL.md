@@ -15,6 +15,24 @@ These four rules stay in `.claude/rules/` because CI scripts and tests read or n
 A release candidate deployed to staging holds the test site by itself; going live ends the hold. If you give a candidate
 up, deploy the head of main to staging (or close its `staging-hold` issue). `.claude/rules/staging-deploy-cadence.md` R3.
 
+## Order of a release: two stages (D289, requirement 14.3)
+
+The test site is held only for what needs it. `release-brief.mjs` runs from a checkout of main; `--reviews`, `--known-red`,
+`--tests-prod`, `--tests-candidate` and `--last-old-tests` are the same files in both stages.
+
+1. Before taking the test site, also while another release holds it: run the browser lists and `live-value-check.py run
+   --base <live sha> --head <C> --report <lv.json>`, then
+   `node scripts/ci/release-brief.mjs --stage 1 --candidate <C> --ref <branch at C> --live-values <lv.json> ... --out <dir>`.
+   It runs CI on the version and the pre-flight, reads reviews, size, secrets, rollback and migrations, and asks the test
+   site for nothing. A release behind another is judged against what is live now, so run it once the release ahead is in
+   the version's history and live, or expect the size check to count both.
+2. Only after `STAGE 1 PASS`: take the test site, deploy, go back and forward, run the data job.
+3. `node scripts/ci/release-brief.mjs --stage 2 --stage1 <dir>/stage1.json --candidate <C> --ref <branch at C> ... --out <dir2>`.
+   It refuses without a passed stage 1 of this version from the last 24 h, or when live moved away from this version.
+   Its brief carries stage 1's results; the release review reads it.
+
+A command without `--stage` runs everything in one go: only for a release already under way.
+
 ## Plain-document PRs (owner 2026-12-26, row E-docs-only-checks)
 
 A PR whose every changed file is a plain document merges on "Review lines" alone, which runs the secret scan, decision-number
@@ -38,6 +56,10 @@ A PR touching the read or save path (`scraper/src`, reader scripts, `persist-fil
 machine, with a local PostgreSQL and `scraper/scripts/requirements.txt` plus the OCR packages installed:
 
 1. `python3 scripts/ci/live-value-check.py snapshot --out <dir> --dispatch` (read-only Actions reads of production).
+   It first reuses the shared reading in `/mnt/project-files/live-value-check/shared/` when it is complete, under 24 h old,
+   of the live version the site serves now, of today's current IPOs and with their stored values unchanged; otherwise it takes a new one and shares it
+   (`--fresh` forces a new one). Only an unfinished run in the live deploy queue refuses a new read, never CI or a
+   test-site deploy. `run` refuses a reading of another live version, a too old one or an incomplete one.
 2. `python3 scripts/ci/live-value-check.py run --snapshot <dir> --read-documents --head <head> --report <file>` and paste its last lines.
 
 A document that cannot be downloaded from this machine is taken from the server's stored copy by the read-only
@@ -69,4 +91,6 @@ its switches, its packages or the file changes.
 Fix a `FAIL` in the PR. A value that is right to change, or cannot be judged, needs the coordinator. The PR body then carries,
 all for the current head: the script's `Live values run:` line; `Live values: WAIVED @ <head> - <N> values, <reason>
 coordinator (owner) <HH:MM> IST` on one line; and one line per value,
-`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`. `--slugs` or `--base` give a try-out only.
+`Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`; and, for every slug the run line
+lists after `IPOs not judged:`, one line `Live IPO not judged @ <head>: <slug> :: <reason> coordinator (owner) <HH:MM> IST`.
+`--slugs` or `--base` give a try-out only, which cannot be waived.

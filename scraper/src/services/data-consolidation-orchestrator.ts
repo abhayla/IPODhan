@@ -27,7 +27,7 @@ import type {
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
-import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import logger from '../utils/logger.js';
@@ -577,7 +577,8 @@ export class DataConsolidationOrchestrator {
           ? createProvenanceFields(consolidatedIPOData as Record<string, unknown>, source)
           : [];
         // D50: a new row is not gated yet; count what the gate would say so the gap is measured. Never blocks.
-        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown> });
+        const createDb = (this.ipoRepository as unknown as { db: never }).db;
+        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown>, winnerCompare: winnerCompareFromRow(null, 'NEW_IPO', createDb), skipWinnerCompare: true });
         let newIPO: { id: string };
         try {
           newIPO = await this.ipoRepository.create({

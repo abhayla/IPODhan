@@ -1,3 +1,7 @@
+'use client';
+
+import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
+import { useCutoffNow } from '@/components/listing/ipo-status';
 import { BrokerButton } from '@/components/affiliate/BrokerButton';
 import { affiliateConfig } from '@/lib/config/affiliate-links';
 
@@ -16,10 +20,17 @@ interface IpoSummaryPanelProps {
   links: { id: string; label: string }[];
   /** Set only while the reader can still act (OPEN or UPCOMING); same broker button and disclaimer as the Apply section. */
   applyIpoId?: string;
+  /** With the IPO own cut-off, lets an open page turn Closed when bidding ends (requirement 9.3). */
+  closeDate?: string | null;
+  upiCutoffTime?: string | null;
 }
 
 /** Desktop-only sticky summary beside the page, with every ribbon cell; the ribbon covers narrower screens. */
-export function IpoSummaryPanel({ statusLabel, cells, links, applyIpoId }: IpoSummaryPanelProps) {
+export function IpoSummaryPanel({ statusLabel: servedLabel, cells, links, applyIpoId: servedApplyId, closeDate, upiCutoffTime }: IpoSummaryPanelProps) {
+  const now = useCutoffNow();
+  const over = /^open/i.test(servedLabel) && !!closeDate && now != null && biddingEnded(String(closeDate), now, upiCutoffTime);
+  const statusLabel = over ? 'Closed' : servedLabel;
+  const applyIpoId = over ? undefined : servedApplyId;
   const broker = applyIpoId ? affiliateConfig.brokers.find((b) => b.id === 'zerodha') : undefined;
   const shown = cells.filter((c) => PANEL_LABELS.has(c.label) && c.value !== 'TBA' && c.value !== 'N/A');
 

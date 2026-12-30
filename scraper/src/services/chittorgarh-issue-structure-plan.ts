@@ -32,7 +32,7 @@ export interface StoredReservationRow {
 }
 
 export interface StoredStructure {
-  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null };
+  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null; closeDate?: string | null };
   details: Record<string, unknown> | null;
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;

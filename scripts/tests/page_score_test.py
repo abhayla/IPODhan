@@ -205,6 +205,33 @@ class JunkNames(unittest.TestCase):
         for name in ('coalindia', 'eih', 'aartiindustries'):
             self.assertFalse(C.junk_peer(name), name)
 
+class DocumentNotRead(unittest.TestCase):
+    """Row E-checker-documents-not-downloaded: a failed download gives 'document not read', never 'not proven'."""
+    CELLS = {'lot': ('unconfirmed', '100', None), 'face': ('match_cg', '10', '10'), 'price_band': ('unconfirmed', '90', None)}
+
+    def test_the_cause_and_the_count(self):
+        found, total = [], collections.defaultdict(collections.Counter)
+        total['Mainboard'] += S.score_ipo('a', self.CELLS, set(), {('a', 'price_band'): 'matches'}, {}, FIELDS,
+                                          unproven=found, kind='Mainboard', has_text=False, unread_docs=True)[0]
+        self.assertEqual({x[2]: x[4] for x in found}, {'lot': 'document not read', 'face': 'document not read'})
+        row = S.proven_summary(total)['Mainboard']
+        self.assertEqual((row['document_not_read'], row['not_proven'], row['right_chittorgarh'], row['shown']), (1, 0, 1, 3))
+        head = S.PROVEN_HEAD.index('Document not read')
+        self.assertEqual(S.proven_rows({'Mainboard': row}, {})[0][head], 1)
+
+    def test_a_lost_proof_on_an_unread_document_says_so(self):
+        def night(column, unread):
+            return dict(values={'a': dict(type='Mainboard', document=True, document_not_read=unread, price_file_missing=False,
+                                          cells={'lot': [column, '100']})})
+        out = S.lost_proofs(night('right_document', []), night('our_reading_only', ['RHP']))
+        self.assertEqual([(x['reason'], x['detail']) for x in out['lost']], [('document not read', 'now our_reading_only; RHP')])
+
+    def test_the_record_names_each_document(self):
+        md = '\n'.join(S.unread_section({'a': [{'type': 'RHP', 'url': 'https://x/y.zip', 'why': 'UND_ERR_CONNECT_TIMEOUT'}]},
+                                        {'b': [{'type': 'PROSPECTUS', 'url': 'https://x/z.pdf', 'note': 'read from the stored copy'}]}))
+        self.assertIn('| a | RHP | not read | UND_ERR_CONNECT_TIMEOUT | https://x/y.zip |', md)
+        self.assertIn('| b | PROSPECTUS | stored copy | read from the stored copy | https://x/z.pdf |', md)
+
 class LostProofs(unittest.TestCase):
     """Requirement 12.2: every value proven the night before and not now is named with its reason, and the names add up."""
     def night(self, ipos, method=S.METHOD):

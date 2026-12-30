@@ -104,7 +104,7 @@ describe('E1687 orderAndCapCandidates', () => {
 function sqlRow(id: string, over: Record<string, unknown>) {
   return {
     id, company_name: `Company ${id}`, slug: id, symbol: null, segment: 'SME', status: 'LISTED', price_range_min: 100, price_range_max: 100,
-    open_date: daysAgo(100), listing_date: daysAgo(90), close_date: daysAgo(95), cin: null, bse_ipo_no: null, company_website: null,
+    open_date: daysAgo(100), listing_date: daysAgo(90), close_date: null, cin: null, bse_ipo_no: null, company_website: null,
     verifier_url: null, lead_managers: null, listing_exchanges: ['BSE'], offering_type: 'IPO', has_rhp_on_file: false, never_settled: false,
     ...over,
   };
@@ -119,6 +119,17 @@ describe('E1687 loadCandidateIpos (the backlog never starves in-window rows)', (
   beforeEach(() => {
     dbExecuteMock.mockReset();
     process.env.DOCUMENT_CYCLE_LISTED_CAP = '2';
+  });
+
+  it('D292: nothing is fetched or demoted for an IPO closed over one month ago; a postponed one stays', async () => {
+    dbExecuteMock.mockResolvedValueOnce({ rows: [
+      sqlRow('removed', { listing_date: daysAgo(34), close_date: daysAgo(40), traded_day: daysAgo(34) }),
+      sqlRow('no-proof', { listing_date: daysAgo(2), close_date: daysAgo(40) }),
+      sqlRow('recent', { listing_date: daysAgo(2), close_date: daysAgo(20) }),
+      sqlRow('utazzo', { status: 'POSTPONED', listing_date: null, close_date: daysAgo(90) }),
+    ] });
+    const { candidates } = await loadCandidateIpos(deps as never);
+    expect(candidates.map((c) => c.id).sort()).toEqual(['no-proof', 'recent', 'utazzo']);
   });
 
   const backlogRows = (n: number) =>

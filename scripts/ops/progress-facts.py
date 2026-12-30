@@ -5,7 +5,11 @@ Read only. Each model step of a scheduled check re-reads everything loaded befor
 gathered here instead of one tool call at a time. A section that cannot be read prints
 "NOT MEASURED" and the exit code is 2: a check must never turn a missing fact into a PASS.
 
-  python3 -I progress-facts.py approach|delivery|tokens [--records DIR] [--reviews FILE ...]
+  python3 -I progress-facts.py approach|delivery|releases|tokens [--records DIR] [--reviews FILE ...]
+
+releases prints, for each production release of the last 24 h, the time of every stage of every fix in it
+(review PASS, merged, version fixed, test site, hold, release review go, live) and names each fix over 4 h
+with its slowest stage (requirement 14.1). delivery prints the same inside its wider report.
 
 --reviews takes the files a db_query of the tracker's "reviews" collection saved (as_file), one JSON
 document per line: a script cannot read the tracker itself. Pass every page: the script marks the waits
@@ -217,8 +221,14 @@ def spec_numbers():
     print("D numbers: NOT COUNTED by this script. The module specs are pages; count on the saved pages.")
 
 
+@functools.cache
+def ancestors(clone, head):
+    return frozenset(run("git", "-C", clone, "rev-list", head).split())
+
+
 def contains(clone, commit, head):
-    return subprocess.run(["git", "-C", clone, "merge-base", "--is-ancestor", commit, head], capture_output=True).returncode == 0
+    """One history read per head: a git process per (commit, head) pair takes over 10 minutes on a month of releases."""
+    return commit in ancestors(clone, head)
 
 
 def deployed_sha(job_id, head_sha):
@@ -323,6 +333,104 @@ def reader_change(number):
     return any(re.search(r"scraper/scripts/(extract_filing|read_)[^/]*\.py$|extractor-version-floors\.ts$", f) for f in files)
 
 
+def passed_at(passes, number, cutoff):
+    """The newest review PASS of a pull request up to its merge or first deploy; None when no record shows one."""
+    return max((t for t in passes.get(number, []) if t <= cutoff + dt.timedelta(minutes=10)), default=None)
+
+
+def version_fixed(found):
+    """When the released commit was first checked, pre-flighted or deployed by hand off main: GitHub records no
+    moment for the choice of a version itself."""
+    return min((when(r["created_at"]) for r in found
+                if r["event"] == "workflow_dispatch" and r["head_branch"] != "main"
+                and (r["name"] == "CI" or r["name"].startswith(("Deploy Linux", "Release")))), default=None)
+
+
+def release_go(docs, sha, live):
+    """(go_at, release row) of the newest release review GO of this commit given before it went live."""
+    found = []
+    for doc in docs:
+        rec = doc["data"]
+        reviewed = str(rec.get("sha") or "")
+        if rec.get("stage") == "REL" and rec.get("verdict") == "GO" and rec.get("go_at") \
+                and len(reviewed) >= 9 and sha.startswith(reviewed) and when(rec["go_at"]) <= live:
+            found.append((when(rec["go_at"]), rec.get("row")))
+    return max(found, key=lambda f: f[0], default=(None, None))
+
+
+def release_hold(issues, sha, row, live):
+    """(first opened, last closed or None while open, issue numbers) of the test-site holds of this release.
+    A hold opened by a deploy names the commit; one opened by hand names the release row. One opened after the
+    release went live (a way-back proof, a later test deploy) is not part of its wait."""
+    named = row and re.compile(rf"(?<![\w-]){re.escape(row)}(?![\w-])")
+    mine = [i for i in issues if when(i["created_at"]) <= live and
+            (i["title"] == f"staging hold: {sha[:12]}" or (named and named.search(f"{i['title']}\n{i.get('body') or ''}")))]
+    if not mine:
+        return None, None, []
+    closed = [i["closed_at"] for i in mine]
+    return (min(when(i["created_at"]) for i in mine), None if None in closed else max(map(when, closed)),
+            sorted(i["number"] for i in mine))
+
+
+def shown(t):
+    return ist(t) if t else "missing"
+
+
+def stage_report(releases):
+    """Every stage of every fix of each release, then the fixes over 4 h with their slowest stage."""
+    over, unknown, total_fixes = [], [], 0
+    for rel in releases:
+        start, end, numbers = rel["hold"]
+        held = f"{ist(start)} to {ist(end) if end else 'still open'} (issues {numbers})" if start else "missing"
+        print(f"release {rel['sha'][:9]} live {ist(rel['live'])}: version fixed {shown(rel['fixed'])}, "
+              f"release review go {shown(rel['go'])}, test site held {held}")
+        if rel["copied"]:
+            print("  built off main, copied: " + " ".join(f"#{n}" for n in rel["copied"]))
+        for fix in rel["fixes"]:
+            total_fixes += 1
+            marks = [("review PASS", fix["passed"]), ("merged", fix["merged"]), ("on test site", fix["tested"]),
+                     ("version fixed", rel["fixed"]), ("test site held", start), ("review go", rel["go"]),
+                     ("live", rel["live"])]
+            print(f"  #{fix['number']} {fix['title'][:60]}: " + ", ".join(f"{n} {shown(t)}" for n, t in marks))
+            began = fix["passed"] or min(fix["merged"], fix["tested"] or rel["live"])
+            path = sorted(((n, t) for n, t in marks if t and began <= t <= rel["live"]), key=lambda m: m[1])
+            if path[0][1] > began:
+                path.insert(0, ("merged", began))
+            hours = (rel["live"] - began).total_seconds() / 3600
+            gap, first, last = max((((b[1] - a[1]).total_seconds() / 3600, a[0], b[0]) for a, b in zip(path, path[1:])),
+                                   default=(hours, "start", "live"), key=lambda g: g[0])
+            bound = "" if fix["passed"] else "at least "
+            line = f"#{fix['number']} {bound}{hours:.1f} h, slowest: {first} -> {last} {gap:.1f} h"
+            if hours > 4:
+                over.append(line)
+            elif not fix["passed"]:
+                unknown.append(f"#{fix['number']} ({hours:.1f} h from merge, review PASS missing)")
+    print(f"OVER 4 HOURS: {len(over)} of {total_fixes} fixes released")
+    for line in over:
+        print(f"  {line}")
+    if unknown:
+        print("CANNOT TELL whether over 4 hours: " + ", ".join(unknown))
+
+
+def recent_releases(per_release, shipped, off, passes, records, hours=24):
+    recent = [this for this, _ in per_release if NOW - this[2] < dt.timedelta(hours=hours)]
+    if not recent:
+        print(f"no production release in the last {hours} h")
+        return
+    holds = list(pages("issues?labels=staging-hold&state=all&sort=created&direction=desc", None, "created_at"))
+    out = []
+    for this in recent:
+        sha, live = this[1], this[2]
+        go, row = release_go(records, sha, live)
+        fixes = [{"number": p["number"], "title": p["title"], "merged": when(p["merged_at"]), "tested": tested,
+                  "passed": passed_at(passes, p["number"], min(when(p["merged_at"]), tested or live))}
+                 for p, tested, _ in shipped.get(sha, [])]
+        runs_of = api(f"actions/runs?head_sha={sha}&event=workflow_dispatch&per_page=100")["workflow_runs"]
+        out.append({"sha": sha, "live": live, "fixed": version_fixed(runs_of), "go": go,
+                    "hold": release_hold(holds, sha, row, live), "copied": off[sha][0], "fixes": fixes})
+    stage_report(out)
+
+
 def pass_waits(shipped, paths, newest_release):
     """shipped: (pr, first staging deploy time, production deploy time) for the last 3 releases."""
     passes, oldest, newest = pass_times(paths)
@@ -336,10 +444,10 @@ def pass_waits(shipped, paths, newest_release):
     for p, staged, live in shipped:
         # A copied fix can reach a site before its PR merges to main.
         merged = min(when(p["merged_at"]), staged or live)
-        before = [t for t in passes.get(p["number"], []) if t <= merged + dt.timedelta(minutes=10)]
-        if not before:
+        start = passed_at(passes, p["number"], merged)
+        if not start:
             (after_merge if p["number"] in passes else no_record).append(p["number"])
-        start = max(before) if before else merged
+            start = merged
         steps = {"PASS to merge": merged - start, "merge to staging": (staged or live) - merged,
                  "staging to production": live - (staged or live)}
         rows.append(((live - start).total_seconds() / 3600, p, {k: v.total_seconds() / 3600 for k, v in steps.items()}))
@@ -420,6 +528,10 @@ def waits(prs, reviews):
           f"{'on main' if contains(repo, staging[-1][1], 'main') else 'NOT on main'})")
     if not reviews:
         raise RuntimeError("review PASS to production: no --reviews file given")
+    passes = pass_times(reviews)[0]
+    print("\nSTAGES OF EACH FIX, releases of the last 24 h (IST)")
+    recent_releases(per_release, shipped, off, passes, list(review_docs(reviews)))
+    print()
     pass_waits(last3, reviews, prod[-1][2])
 
 
@@ -519,7 +631,7 @@ def token_facts(directory, prs):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("check", choices=("approach", "delivery", "tokens"))
+    ap.add_argument("check", choices=("approach", "delivery", "releases", "tokens"))
     ap.add_argument("--records", default=RECORDS)
     ap.add_argument("--reviews", nargs="+", default=[])
     a = ap.parse_args()
@@ -534,6 +646,8 @@ def main():
     if a.check == "approach":
         section("page count by IPO type", page_counts)
         section("D numbers in module specs", spec_numbers)
+    if a.check == "releases":
+        section("release stages", waits, merged, a.reviews)
     if a.check == "delivery":
         section("staging-to-live and review-PASS-to-live waits", waits, merged, a.reviews)
         section("handover notes", handovers, a.records)

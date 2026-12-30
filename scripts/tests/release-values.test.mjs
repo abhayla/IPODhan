@@ -2,6 +2,14 @@
 // and Chittorgarh's Integris Medtech page. Each known-wrong case was found by hand that day (recent-pages check).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { markNotRead, readFilings } from '../lib/release-documents.mjs';
 import {
   lostReads,
   pageFlags,
@@ -247,4 +255,98 @@ test('text found in a document never reads as matches, and still holds a blanked
     assert.match(verdict.note, /printed on RHP page 1 .*check by hand/, key);
     assert.equal(holdsBack([{ key, change: 'blanked', ...verdict }]).length, 1, key);
   }
+});
+
+// ---- Row E-checker-documents-not-downloaded: Gujarat Victory, night of 30 Dec 2026 (run 52644644014):
+// the RHP on listing.bseindia.com timed out and SEBI cut the Prospectus, so the IPO had no document text.
+const PDF = Buffer.from(`%PDF-1.4 ${'x'.repeat(100)}`);
+const sha = (b) => createHash('sha256').update(b).digest('hex');
+const gujarat = { documents: [
+  { type: 'RHP', isActive: true, url: 'https://listing.bseindia.com/Download//PreAnchor/GujaratVictoryRHP_20261202163608.zip', sha256: sha(PDF) },
+] };
+const toText = async () => 'Price Band '.repeat(400);
+const dirs = () => ({ cacheDir: mkdtempSync(join(tmpdir(), 'docs-')), copiesDir: mkdtempSync(join(tmpdir(), 'copies-')) });
+const timeout = async () => ({ why: 'UND_ERR_CONNECT_TIMEOUT' });
+
+test('a source that cannot be reached is read from the stored copy, and the record says so', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.equal(got.filings.length, 1);
+  assert.deepEqual(got.unread, []);
+  assert.match(got.fromCopy[0].note, /source not reached \(UND_ERR_CONNECT_TIMEOUT\).*change at the source was not checked/);
+});
+
+test('no stored copy, or a copy with another fingerprint: the document is named as not read and never cached', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), Buffer.from('%PDF-1.4 other'));
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.equal(got.filings.length, 0);
+  assert.deepEqual(got.unread.map((u) => [u.type, u.why, u.sha256]), [['RHP', 'UND_ERR_CONNECT_TIMEOUT', sha(PDF)]]);
+  assert.deepEqual(readdirSync(cacheDir), []);
+});
+
+test('the source is read first; a changed document is read fresh and named', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const changed = Buffer.from('%PDF-1.4 new edition');
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: async () => ({ body: changed }), toText });
+  assert.equal(got.fromCopy.length, 0);
+  assert.match(got.changed[0].note, /changed at the source/);
+});
+
+test('an error page served in place of the document is not read, and is not cached as an empty document', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  const got = await readFilings('gujarat', gujarat, { cacheDir, copiesDir, fetchDoc: async () => ({ body: Buffer.from('<html>Access Denied</html>') }), toText });
+  assert.deepEqual(got.unread.map((u) => u.why), ['not a PDF or zip']);
+  assert.deepEqual(readdirSync(cacheDir), []);
+});
+
+test('an unproven value of an IPO with an unread document says document not read', () => {
+  const rows = [{ slug: 'gujarat', key: 'ipo.lotSize', verdict: 'not_provable', note: 'not found in the offer document' },
+    { slug: 'gujarat', key: 'ipo.faceValue', verdict: 'matches', note: 'printed' }, { slug: 'other', key: 'ipo.lotSize', verdict: 'not_provable', note: 'n' }];
+  markNotRead(rows, { gujarat: [{ type: 'RHP', why: 'UND_ERR_CONNECT_TIMEOUT' }] });
+  assert.deepEqual(rows.map((r) => r.note), ['document not read: RHP (UND_ERR_CONNECT_TIMEOUT)', 'printed', 'n']);
+});
+
+test('the audit script names a document its source does not serve (--probe, against a local server)', async () => {
+  const server = createServer((req, res) => {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    if (req.url.startsWith('/api/ipos?')) return res.end(JSON.stringify({ data: [{ slug: 'gujarat', status: 'OPEN' }] }));
+    if (req.url === '/api/ipos/gujarat') return res.end(JSON.stringify({ documents: [{ type: 'RHP', isActive: true, url: `${base}/rhp.pdf`, sha256: sha(PDF) }] }));
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = mkdtempSync(join(tmpdir(), 'probe-'));
+  const out = join(dir, 'unread.json');
+  try {
+    // TMPDIR keeps the script's text cache inside this test's folder.
+    await promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--prod', `http://127.0.0.1:${server.address().port}`, '--probe', out], { env: { PATH: process.env.PATH, TMPDIR: dir }, timeout: 60_000 });
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).gujarat.map((u) => [u.type, u.why, u.sha256]), [['RHP', 'HTTP 404', sha(PDF)]]);
+  } finally {
+    server.close();
+  }
+});
+
+// Opus review B1: for a zip the document's fingerprint is the PDF member's, not the zip's (NSE RHP and price band zips).
+const ZIP = Buffer.from('UEsDBBQAAAAAAAAAIVwwYbU0EQAAABEAAAAFAAAAYS5wZGYlUERGLTEuNCBtZW1iZXIgMVBLAwQUAAAAAAAAACFcijC8rREAAAARAAAABQAAAGIucGRmJVBERi0xLjQgbWVtYmVyIDJQSwECFAMUAAAAAAAAACFcMGG1NBEAAAARAAAABQAAAAAAAAAAAAAAgAEAAAAAYS5wZGZQSwECFAMUAAAAAAAAACFcijC8rREAAAARAAAABQAAAAAAAAAAAAAAgAE0AAAAYi5wZGZQSwUGAAAAAAIAAgBmAAAAaAAAAAAA', 'base64');
+const zipDoc = (hash) => ({ documents: [{ type: 'RHP', isActive: true, url: 'https://nsearchives.nseindia.com/content/ipo/RHP_X.zip', sha256: hash }] });
+const fetchZip = async () => ({ body: ZIP });
+
+test('a zip whose member has the stored fingerprint is not a changed document', async () => {
+  const got = await readFilings('x', zipDoc(sha(Buffer.from('%PDF-1.4 member 2'))), { ...dirs(), fetchDoc: fetchZip, toText });
+  assert.deepEqual([got.changed, got.unread], [[], []]);
+});
+
+test('a zip with no member of that fingerprint is named as changed; so is one that cannot be opened', async () => {
+  const got = await readFilings('x', zipDoc(sha(PDF)), { ...dirs(), fetchDoc: fetchZip, toText });
+  assert.match(got.changed[0].note, /changed at the source/);
+  assert.deepEqual(got.unread, []);
+});
+
+test('a stored copy standing in for a zip says only that file was read', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const got = await readFilings('x', zipDoc(sha(PDF)), { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.match(got.fromCopy[0].note, /only that file of the zip was read/);
 });

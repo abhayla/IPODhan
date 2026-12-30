@@ -11,6 +11,7 @@
  * Headers MUST include Origin/Referer https://www.bseindia.com or BSE 403s.
  */
 
+import { validateFieldRules } from '@ipodhan/shared/write-path';
 import { normalizeSourceKeyValue } from '@ipodhan/shared/repositories';
 import { foldCompanyIdentity } from '@ipodhan/shared/utils/company-identity-fold';
 import { isNothingRead } from '@ipodhan/shared/utils/subscription-book';
@@ -19,8 +20,9 @@ import { retryWithExponentialBackoff } from '../utils/scraper-utils.js';
 import { parseBseParties } from '../services/bse-party-parser.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
-import { parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
+import { parseDdMmmYyyy, parseIsoDatePrefix, parseIstMdyToUtcIso } from '../utils/date-string-parsing.js';
 import { reportUnreadBseNotice } from '../services/unread-pull-notice.js';
+import { bseFetch } from './nse-host-guard.js';
 
 const BSE_API_BASE = 'https://api.bseindia.com/BseIndiaAPI/api/';
 const BSE_HEADERS = {
@@ -85,13 +87,18 @@ export interface BSEApiScrapeResult {
  * collapses a previously-published band once BSE's API stops returning the
  * range at close/listing) unless the caller says the issue is FIXED-PRICE, in
  * which case min = max = that price; ""/"-" -> {}.
+ *
+ * A band printed high-to-low is refused with its reason, never turned round
+ * (requirement 4.3): the shared field rules judge it, not a second rule here.
+ * A thousands comma (western or Indian grouping) never cuts a number.
  */
 export function parsePriceBand(
   band: string,
   opts: { fixedPrice?: boolean } = {},
-): { min?: number; max?: number } {
+): { min?: number; max?: number; refused?: string } {
   if (!band) return {};
   const parts = band
+    .replace(/(?<=\d),(?=(?:\d\d,)*\d{3}(?!\d))/g, '')
     .split('-')
     .map((p) => parseFloat(p.trim()))
     .filter((n) => Number.isFinite(n) && n > 0);
@@ -100,14 +107,29 @@ export function parsePriceBand(
   // the shape of the price, so T-308 (book-built lone price) stays closed.
   if (opts.fixedPrice && parts.length === 1) return { min: parts[0], max: parts[0] };
   if (parts.length !== 2) return {};
-  return { min: Math.min(parts[0], parts[1]), max: Math.max(parts[0], parts[1]) };
+  const [min, max] = parts;
+  const fault = validateFieldRules({ priceMin: min, priceMax: max }, { segment: null, limits: [], today: istDateIso(new Date()) })
+    .find((i) => i.code === 'BAND_MAX_BELOW_MIN');
+  return fault ? { refused: `${fault.code}: ${fault.message}` } : { min, max };
 }
 
-/** "2026-06-11T00:00:00" → "2026-06-11"; ""/invalid → null. */
+/** Every path that uses a BSE record's band reads it here, so no refusal is dropped without a log line. */
+export function readBsePriceBand(
+  detail: BSEDetailRow,
+  job: 'scrape' | 'live-dates' | 'pull-notice',
+  companyName: string,
+  opts: { fixedPrice?: boolean } = {},
+): ReturnType<typeof parsePriceBand> {
+  const band = parsePriceBand(detail.Price_Band || '', opts);
+  if (band.refused) {
+    logger.warn({ job, ipoNo: detail.IPO_NO, companyName, priceBand: detail.Price_Band, reason: band.refused }, 'BSE price band refused, not saved');
+  }
+  return band;
+}
+
+/** "2026-06-11T00:00:00" → "2026-06-11"; blank, unreadable or impossible → null, never another day. */
 export function parseBSEDate(s: string): string | null {
-  if (!s) return null;
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : null;
+  return s ? parseIsoDatePrefix(s) : null;
 }
 
 /**
@@ -302,16 +324,9 @@ export function deriveBSEStatus(
  * path, where there is no list row to supply Start_Dt/End_Dt.
  */
 export function parseIssuePeriod(period: string): { open: string | null; close: string | null } {
-  const MONTHS: Record<string, string> = {
-    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
-  };
   const toIso = (d: string): string | null => {
     const m = d.trim().match(/^(\d{1,2})\s+([A-Za-z]{3})[A-Za-z]*\s+(\d{4})$/);
-    if (!m) return null;
-    const mon = MONTHS[m[2].toLowerCase()];
-    if (!mon) return null;
-    return `${m[3]}-${mon}-${m[1].padStart(2, '0')}`;
+    return m ? parseDdMmmYyyy(`${m[1]} ${m[2]} ${m[3]}`) : null;
   };
   if (!period) return { open: null, close: null };
   const cleaned = period.split('|')[0];
@@ -329,15 +344,20 @@ function buildScrapedIPO(
   listStatusCode?: string | null,
   fixedPrice = false,
 ): ScrapedIPO {
-  const band = parsePriceBand(detail.Price_Band || '', { fixedPrice });
+  const band = readBsePriceBand(detail, 'scrape', companyName, { fixedPrice });
   const shares = parseInt(String(detail.Issue_Size_No_of_shares || '0').replace(/[,\s]/g, ''), 10);
   const lot = parseInt(String(detail.Market_Lot || '0').replace(/[,\s]/g, ''), 10);
   const face = Math.round(parseFloat(String(detail.Face_Value || '0')));
   const registrar = parseBSERegistrar(detail.Registrar);
   const leads = parseLeadManagers(detail.Book_Running_Lead_Manager, detail.Co_Book_Running_Lead_Manager);
   const today = istDateIso(new Date());
+  const notes = [detail.Notes, detail.Remarks, detail.Public_Notices];
+  const companyNames = [companyName, detail.ScripName];
+  const derived = deriveBSEStatus(openDate, closeDate, today, { statusCode: listStatusCode ?? null, notes, companyNames });
+  // Without both dates the record says nothing about status unless BSE states a pull: send none.
+  const status = (openDate && closeDate) || classifyRecordNotes(notes, companyNames) ? derived : undefined;
 
-  return {
+  const ipo = {
     companyName,
     // Item 14 (#728): the sentinel 0 stops HERE. `computeBSEIssueSize` returns
     // 0 when its inputs are missing or unparseable, which is "BSE did not say",
@@ -350,14 +370,10 @@ function buildScrapedIPO(
     issueSize: computeBSEIssueSize(shares, band.min) || undefined,
     priceRangeMin: band.min,
     priceRangeMax: band.max,
-    openDate: openDate || today,
-    closeDate: closeDate || today,
+    openDate: openDate ?? undefined,
+    closeDate: closeDate ?? undefined,
     listingExchange: 'BSE',
-    status: deriveBSEStatus(openDate, closeDate, today, {
-      statusCode: listStatusCode ?? null,
-      notes: [detail.Notes, detail.Remarks, detail.Public_Notices],
-      companyNames: [companyName, detail.ScripName],
-    }),
+    ...(status ? { status } : {}),
     // BSE's JSON API exposes no segment field (the old HTML scraper read a
     // `platform` column that no longer exists). The IR_flag=IPO board carries
     // both SME and mainboard IPOs, so asserting a segment here mislabels them
@@ -372,6 +388,8 @@ function buildScrapedIPO(
     symbol: detail.Symbol?.trim() || null,
     sourceKeys: bseSourceKeys(detail, shares, band, openDate, closeDate, today, listStatusCode, companyName),
   };
+  // Only BSE's validator accepts the missing status (validateBSEIPOData).
+  return ipo as ScrapedIPO;
 }
 
 /**
@@ -382,7 +400,7 @@ function buildScrapedIPO(
 export function bseSourceKeys(
   detail: BSEDetailRow,
   shares: number,
-  band: { min?: number; max?: number },
+  band: { min?: number; max?: number; refused?: string },
   openDate: string | null,
   closeDate: string | null,
   today: string,
@@ -404,6 +422,8 @@ export function bseSourceKeys(
       shares: Number.isFinite(shares) && shares > 0 ? shares : null,
       priceMin: band.min ?? null,
       priceMax: band.max ?? null,
+      // Carried to the save step, which keeps it as BSE's refused answer.
+      ...(band.refused ? { priceBandRefused: { printed: detail.Price_Band, reason: band.refused } } : {}),
       postponed: status === 'POSTPONED',
       scripCode: normalizeSourceKeyValue(detail.ScripCode),
       issuePeriod: detail.Issue_Period ?? null,
@@ -432,7 +452,7 @@ export function mapBSEToScrapedIPO(list: BSEListRow, detail: BSEDetailRow): Scra
  */
 export function mapBSEDetailToScrapedIPO(detail: BSEDetailRow): ScrapedIPO | null {
   const band = parsePriceBand(detail.Price_Band || '');
-  if (band.max === undefined) return null; // no price band → not a book-built IPO
+  if (band.max === undefined && !band.refused) return null; // no price band → not a book-built IPO
   const { open, close } = parseIssuePeriod(detail.Issue_Period || '');
   if (!open || !close) return null;
   const companyName = (detail.ScripName || '').trim();
@@ -575,10 +595,22 @@ export function mapBSESubscription(
   };
 }
 
+/**
+ * One BSE API answer, from BSE's own address only. Every endpoint we read answers with a list, empty
+ * when BSE has nothing, so an answer without one is a failed read: `asArray` would turn it into [].
+ */
 export async function fetchBSEJson<T>(path: string): Promise<T> {
-  const res = await fetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
+  const res = await bseFetch(BSE_API_BASE + path, { headers: BSE_HEADERS });
   if (!res.ok) throw new Error(`BSE API HTTP ${res.status} for ${path}`);
-  return (await res.json()) as T;
+  let json: unknown;
+  try {
+    json = await res.json();
+  } catch (error) {
+    throw new Error(`BSE API answered ${path} with no JSON`, { cause: error });
+  }
+  const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
+  if (!hasList) throw new Error(`BSE API answered ${path} with no list`);
+  return json as T;
 }
 
 export function asArray<T>(j: unknown): T[] {
@@ -615,13 +647,7 @@ export function isBseIpoBoardRow(r: Pick<BSEListRow, 'IR_flag' | 'IR_FLAG_FULL'>
  */
 export async function fetchBSEBoard(): Promise<BSEListRow[]> {
   const listJson = await retryWithExponentialBackoff(
-    async () => {
-      const json = await fetchBSEJson<unknown>('IPO_HomePageDetail/w');
-      // An answer with no list is a failed read, never "no IPOs": `asArray` would turn it into [].
-      const hasList = Array.isArray(json) || (!!json && typeof json === 'object' && Object.values(json).some(Array.isArray));
-      if (!hasList) throw new Error('BSE board answered with no list');
-      return json;
-    },
+    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
     3,
     1000
   );
@@ -772,58 +798,54 @@ export async function fetchBSESubscription(
   return marketMakerShares ? { ...reading, marketMakerShares } : reading;
 }
 
-/** Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API. */
+/**
+ * Scrape the current BSE IPO board + per-IPO detail + subscription via the JSON API.
+ * A failed board read throws, so the run is recorded as failed and never as a day with no IPOs.
+ */
 export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
   const result: BSEApiScrapeResult = { ipos: [], subscriptions: [], errors: [] };
-  try {
-    const listJson = await retryWithExponentialBackoff(
-      () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
-      3,
-      1000,
-    );
-    const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
-    logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
+  const listJson = await retryWithExponentialBackoff(
+    () => fetchBSEJson<unknown>('IPO_HomePageDetail/w'),
+    3,
+    1000,
+  );
+  const rows = asArray<BSEListRow>(listJson).filter(isBseIpoBoardRow);
+  logger.info({ total: asArray<BSEListRow>(listJson).length, ipoRows: rows.length }, 'BSE list fetched (JSON API)');
 
-    for (const row of rows) {
-      try {
-        const detailJson = await retryWithExponentialBackoff(
-          () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
-          3,
-          1000,
-        );
-        const detail = asArray<BSEDetailRow>(detailJson)[0];
-        if (!detail) {
-          logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
-          continue;
-        }
-        const ipo = mapBSEToScrapedIPO(row, detail);
-        result.ipos.push(ipo);
-        await reportUnreadBseNotice(ipo, detail);
-
-        // Stage C: best-effort subscription capture (a failure must not drop the IPO).
-        try {
-          const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
-          if (sub) result.subscriptions.push(sub);
-        } catch (subErr) {
-          const msg = subErr instanceof Error ? subErr.message : String(subErr);
-          logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
-          result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
-        }
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
-        result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
+  for (const row of rows) {
+    try {
+      const detailJson = await retryWithExponentialBackoff(
+        () => fetchBSEJson<unknown>(`GetMkt_ISSUE_BBS_IPO/w?IPO_NO=${row.IPO_NO}`),
+        3,
+        1000,
+      );
+      const detail = asArray<BSEDetailRow>(detailJson)[0];
+      if (!detail) {
+        logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
+        continue;
       }
+      const ipo = mapBSEToScrapedIPO(row, detail);
+      result.ipos.push(ipo);
+      await reportUnreadBseNotice(ipo, detail);
+
+      // Stage C: best-effort subscription capture (a failure must not drop the IPO).
+      try {
+        const sub = await fetchBSESubscription(row.IPO_NO, ipo.companyName, detail);
+        if (sub) result.subscriptions.push(sub);
+      } catch (subErr) {
+        const msg = subErr instanceof Error ? subErr.message : String(subErr);
+        logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE subscription fetch failed');
+        result.errors.push(`subscription ${row.IPO_NO}: ${msg}`);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      logger.warn({ ipoNo: row.IPO_NO, error: msg }, 'BSE detail fetch failed');
+      result.errors.push(`detail ${row.IPO_NO}: ${msg}`);
     }
-    logger.info(
-      { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
-      'BSE API scrape completed',
-    );
-    return result;
-  } catch (e) {
-    const msg = e instanceof Error ? e.message : String(e);
-    logger.error({ error: msg }, 'BSE API scrape failed');
-    result.errors.push(`scrape: ${msg}`);
-    return result;
   }
+  logger.info(
+    { mapped: result.ipos.length, subscriptions: result.subscriptions.length, errors: result.errors.length },
+    'BSE API scrape completed',
+  );
+  return result;
 }

@@ -150,7 +150,7 @@ test('the daily line passes only when both were checked and both are zero', () =
 // The workflow's own database guard, run as written: a stub `pg` answers current_database().
 function runStep(databaseName, url) {
   const yml = readFileSync(new URL('../../.github/workflows/document-gaps-reading.yml', import.meta.url), 'utf8');
-  const step = yml.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const step = yml.split('        run: |\n')[1].split('\n\n  #')[0].replace(/^ {10}/gm, '');
   const root = mkdtempSync(join(tmpdir(), 'gaps-step-'));
   const release = join(root, 'current');
   mkdirSync(join(release, 'web'), { recursive: true });

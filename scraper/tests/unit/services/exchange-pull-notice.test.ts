@@ -10,11 +10,12 @@ import type { LiveIpoTarget } from '../../../src/scheduler/live-dates-status.js'
 import type { OpeningDayPayload } from '../../../src/scheduler/opening-day-discovery.js';
 import { asArray, mapBSEToScrapedIPO, type BSEDetailRow } from '../../../src/scrapers/bse-api-scraper.js';
 import type { ScrapedIPO } from '../../../src/types/index.js';
+import { logger } from '../../../src/utils/logger.js';
 
-vi.mock('../../../src/utils/logger.js', () => ({
-  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-  logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
-}));
+vi.mock('../../../src/utils/logger.js', () => {
+  const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
+  return { default: log, logger: log };
+});
 
 const recorded = (n: number): BSEDetailRow =>
   asArray<BSEDetailRow>(
@@ -57,6 +58,21 @@ const nsePayload = (over: Partial<OpeningDayPayload> = {}): OpeningDayPayload =>
   offeringType: 'IPO',
   sourceKeys: [],
   ...over,
+});
+
+describe('checkPullNotice: a refused band is recorded (requirement 4.3)', () => {
+  it.each(['SME', 'MAINBOARD'] as const)('logs the refusal on the %s record and still writes the status', async (segment) => {
+    const detail = { ...recorded(7794), Price_Band: '120.00-100.00' };
+    const recordRefused = vi.fn(async () => {});
+    const { d, writeStatus } = deps(7794, { readBseDetail: async () => detail, recordRefusedBand: recordRefused });
+    await checkPullNotice(target({ segment }), { rows: {} }, d);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ job: 'pull-notice', priceBand: '120.00-100.00', reason: expect.stringContaining('BAND_MAX_BELOW_MIN') }),
+      'BSE price band refused, not saved',
+    );
+    expect(writeStatus.mock.calls[0][1].sourceKeys[0].attrs).toMatchObject({ priceMin: null, priceMax: null });
+    expect(recordRefused.mock.calls).toEqual([['ipo-1', { printed: '120.00-100.00', reason: 'BAND_MAX_BELOW_MIN: band max 100 is below min 120' }]]);
+  });
 });
 
 describe('checkPullNotice: BSE', () => {

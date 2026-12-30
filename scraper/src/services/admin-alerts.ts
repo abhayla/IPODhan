@@ -28,6 +28,7 @@ import { SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-rep
 import { RELAUNCH_CLEARED_AUDIT_ACTION, type RelaunchClearSummary } from '@ipodhan/shared/services/relaunch-admin-clear';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
+import { fitOverwritePart } from './locked-write-report.js';
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
 /** 09:00 IST, minutes after IST midnight (OD-112). */
@@ -36,19 +37,22 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed' | 'admin-value-overwritten';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
   'new-disagreement': 'New disagreement',
   'newer-document-disagrees': 'Newer document disagrees with an admin value',
   'relaunch-cleared': 'Relaunch cleared admin values',
+  'listing-price-unconfirmed': 'Listing price not confirmed after 2 trading days',
   'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',
   'sme-nii-market-maker': "NII still counts the market maker's shares",
   // A failed-job line that did not fit, kept for the next message; `record` holds the whole line.
   'job-failed': 'Job failed',
+  // Requirement 8.2: a locked_write_attempts record, listed in its own part of the digest.
+  'admin-value-overwritten': 'Written over an admin value',
 };
 
 /**
@@ -127,8 +131,11 @@ export interface RecordedAdminEvent {
   companyName?: string;
   /** A refused symbol join: the record that was not joined (the event's IPO is the page holding the symbol). */
   record?: string;
-  /** audit_logs.id for an audit-row event (the digest dedupes the overlap by it); absent on store events. */
+  /** audit_logs.id (or 'lock-<id>' for a guard record); the digest dedupes the overlap by it. Absent on store events. */
   auditId?: string;
+  /** A guard record: the value before the write and the value it asked for, and the row of a row table. */
+  change?: { from: string; to: string };
+  rowKey?: string;
 }
 
 type Send = (
@@ -482,6 +489,8 @@ export function eventDay(at: string): string {
 function eventKey(e: RecordedAdminEvent): string {
   // A refusal is a standing condition that comes back every day: one record and page is one line.
   if (isRefusal(e)) return `${e.ipoId}|${e.type}|${e.record ?? e.detail}`;
+  // Each guard record is its own fact: two are never merged into one carried entry.
+  if (e.type === 'admin-value-overwritten' && e.auditId) return e.auditId;
   return `${e.ipoId}|${e.type}|${e.field.split('.').pop()}|${eventDay(e.at)}|${e.record ?? ''}`;
 }
 
@@ -521,6 +530,9 @@ function fitCarried(carried: RecordedAdminEvent[], room: number): { lines: strin
 /** Events kept for a later message. Beyond this the oldest go, refusals first: audit_logs still holds them. */
 export const DIGEST_MAX_CARRIED = 100;
 
+/** Guard records have their own, higher cap: the audit log does not hold them, so a dropped one is never listed. */
+export const DIGEST_MAX_CARRIED_OVERWRITES = 2000;
+
 /** One saved event per line, the latest, and never more than the cap. */
 function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
   const lines = new Map<string, RecordedAdminEvent>();
@@ -528,14 +540,22 @@ function carryForward(cut: RecordedAdminEvent[]): RecordedAdminEvent[] {
     const held = lines.get(eventKey(e));
     if (!held || held.at <= e.at) lines.set(eventKey(e), e);
   }
-  const kept = [...lines.values()];
+  const guard = [...lines.values()].filter((e) => e.type === 'admin-value-overwritten');
+  if (guard.length > DIGEST_MAX_CARRIED_OVERWRITES) {
+    logger.warn(
+      { dropped: guard.length - DIGEST_MAX_CARRIED_OVERWRITES },
+      'Admin digest: too many writes over admin values to list - the oldest are only in locked_write_attempts'
+    );
+  }
+  const keptGuard = guard.sort((a, b) => a.at.localeCompare(b.at)).slice(-DIGEST_MAX_CARRIED_OVERWRITES);
+  const kept = [...lines.values()].filter((e) => e.type !== 'admin-value-overwritten');
   const over = kept.length - DIGEST_MAX_CARRIED;
-  if (over <= 0) return kept;
+  if (over <= 0) return [...kept, ...keptGuard];
   const dropped = new Set(
     [...kept].sort((a, b) => Number(isRefusal(b)) - Number(isRefusal(a)) || a.at.localeCompare(b.at)).slice(0, over)
   );
   logger.warn({ dropped: over, cap: DIGEST_MAX_CARRIED }, 'Admin digest: more left-out events than are kept - the oldest are only in the audit log');
-  return kept.filter((e) => !dropped.has(e));
+  return [...kept.filter((e) => !dropped.has(e)), ...keptGuard];
 }
 
 /**
@@ -693,14 +713,19 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
   const jobPart = fitJobPart(jobLines);
-  const room = DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - jobPart.lines.join('\n').length;
+  // Requirement 8.2: writes over admin values have their own part, so the IPO list's limits never hide them.
+  const isOverwrite = (e: RecordedAdminEvent): boolean => e.type === 'admin-value-overwritten';
+  const overwrites = [...carried.filter(isOverwrite), ...events.filter(isOverwrite)];
+  const overwritePart = fitOverwritePart(overwrites, (slug) => editorLink(slug));
+  const room = DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - [...jobPart.lines, ...overwritePart.lines].join('\n').length;
   const smePart = deps.loadSmePart ? await deps.loadSmePart(now) : null;
   // The SME heading, its failure line and its closing line are printed whatever room is left.
   const smeFixed = smePart ? fitSmePart(smePart, 0).lines.join('\n').length + DIGEST_REST_LINE_CHARS : 0;
-  const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room - smeFixed - DIGEST_REST_LINE_CHARS);
+  const earlier = fitCarried(carried.filter((e) => !isRefusal(e) && !isOverwrite(e)), room - smeFixed - DIGEST_REST_LINE_CHARS);
   const sme = fitSmePart(smePart, room - earlier.lines.join('\n').length);
-  const before = [...jobPart.lines, ...earlier.lines, ...sme.lines].join('\n');
-  const digest = buildAdminDigest(counts, events, {
+  const top = [...jobPart.lines, ...overwritePart.lines, ...earlier.lines, ...sme.lines];
+  const before = top.join('\n');
+  const digest = buildAdminDigest(counts, events.filter((e) => !isOverwrite(e)), {
     env,
     day,
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
@@ -709,8 +734,10 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     maxBodyChars: DIGEST_MAX_BODY_CHARS - before.length - 1,
   });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
-  const body = [...jobPart.lines, ...earlier.lines, ...sme.lines, digest.body].join('\n');
-  const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
+  const body = [...top, digest.body].join('\n');
+  const failed = jobLines.length === 0 ? '' : `, ${jobLines.length} job(s) failed`;
+  const overwritten = overwrites.length === 0 ? '' : `, ${overwrites.length} write(s) over admin values`;
+  const title = `${digest.title}${failed}${overwritten}`;
   // P1 and no `type`: the Notifier queues P2 into its own digest, which prints titles only, and it keeps the
   // channels a type was first seen with. It answers before Telegram does, so a later refusal is not seen here.
   const out = await deps.send('P1', title, { body, dedupeKey: key });
@@ -722,7 +749,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     await deps.claim(key);
     // Saved before the window moves: if this write fails the next digest reads the same window again.
     // Job lines first: they are listed first in the next message.
-    const cut = [...jobPart.left.map((line) => jobEvent(line, now)), ...earlier.left, ...digest.omitted];
+    const cut = [...jobPart.left.map((line) => jobEvent(line, now)), ...overwritePart.left, ...earlier.left, ...digest.omitted];
     if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
     if (deps.markSent) await deps.markSent(now);
     const cutIds = new Set(cut.map((e) => e.auditId));

@@ -13,6 +13,7 @@
 
 'use client';
 
+import { useReaderStatus } from '@/components/listing/ipo-status';
 import { BrokerButton } from './BrokerButton';
 import { affiliateConfig } from '@/lib/config/affiliate-links';
 
@@ -24,9 +25,14 @@ interface AffiliateSectionProps {
   openDate?: string | null;
   /** IST calendar day (YYYY-MM-DD) from the server render; an open date behind it is not worded as "opens". */
   todayIst?: string;
+  /** With the IPO's own cut-off, removes the block from an open or cached page once bidding ends. */
+  closeDate?: string | null;
+  upiCutoffTime?: string | null;
 }
 
-export function AffiliateSection({ ipoId, status, openDate, todayIst }: AffiliateSectionProps) {
+export function AffiliateSection({ ipoId, status, openDate, todayIst, closeDate, upiCutoffTime }: AffiliateSectionProps) {
+  const readerNow = useReaderStatus(status ?? '', closeDate, upiCutoffTime);
+  if (status === 'OPEN' && readerNow === 'CLOSED') return null;
   const upcoming = status === 'UPCOMING';
   const opens = openDate
     ? new Date(openDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Kolkata' })

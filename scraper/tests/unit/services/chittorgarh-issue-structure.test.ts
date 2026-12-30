@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readChittorgarhIssueStructure, pickCompanyWebsite } from '../../../src/scrapers/chittorgarh-detail-issue-structure.js';
 import { planIssueStructureFill, reservationFingerprint, type StoredStructure, type LastWritten } from '../../../src/services/chittorgarh-issue-structure-plan.js';
 import { runIssueStructureFillJob, type StructureFillDeps } from '../../../src/services/chittorgarh-issue-structure-fill.js';
@@ -198,6 +198,40 @@ describe('runIssueStructureFillJob', () => {
   it('writes from the IPO\'s own page and counts what it wrote', async () => {
     const s = await runIssueStructureFillJob(deps(KWICK));
     expect(s.written).toEqual({ 'ipo_details.sharesPreIssue': 1 });
+  });
+
+  describe('refund and credit dates are judged against the stored close date', () => {
+    const run = async (closeDate: string) => {
+      const apply = vi.fn(async (..._args: Parameters<StructureFillDeps['apply']>) => [] as string[]);
+      const stored: StoredStructure = { ...empty(), ipos: { ...empty().ipos, closeDate } };
+      const s = await runIssueStructureFillJob(deps(KWICK, {
+        loadStored: async () => ({ stored, last: nothingMine, anchor: { stored: null, lastWritten: undefined, priceMin: null, priceMax: null, openDate: null } }),
+        apply,
+      }));
+      return { refused: s.refused.map((r) => r.reason).filter((r) => /Date/.test(r)), details: apply.mock.calls[0][1].ipo_details as Record<string, unknown> };
+    };
+    afterEach(() => { delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS; });
+
+    it('refuses nothing while the switch is off', async () => {
+      const { refused, details } = await run('2099-01-01');
+      expect(refused).toEqual([]);
+      expect(details.initiationOfRefundsDate).toBeDefined();
+    });
+
+    it('the existing date-order rule sees both dates (shown by enforce mode)', async () => {
+      process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+      const { refused, details } = await run('2099-01-01');
+      expect(refused.join(' ')).toContain('initiationOfRefundsDate');
+      expect(refused.join(' ')).toContain('creditOfSharesDate');
+      expect(details.initiationOfRefundsDate).toBeUndefined();
+    });
+
+    it('keeps right dates, after close', async () => {
+      process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+      const { refused, details } = await run('2000-01-01');
+      expect(refused).toEqual([]);
+      expect(details.initiationOfRefundsDate).toBeDefined();
+    });
   });
 
   it('writes nothing from another company\'s page', async () => {

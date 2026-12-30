@@ -170,3 +170,36 @@ describe('verifyDocumentIdentity: verifier-rung exchange documents (E1680)', () 
     expect(v).toEqual({ verdict: 'not_checked' });
   });
 });
+
+// E1680b, requirement 3.1: a CIN names the company, not its spelling (state, year, registration number).
+describe('verifyDocumentIdentity reads a company\'s own prospectus after its CIN changed (E1680b)', () => {
+  // Monomark Engineering: staging stores U29221..., its final Prospectus prints U33200... (26 Dec 2026).
+  const monomark = { cin: 'U29221RJ2005PLC021373', openDate: '2026-12-02', closeDate: '2026-12-04', listingDate: '2026-12-09' };
+  const check = (cin: string) =>
+    verifyDocumentIdentity({
+      source: 'SEBI',
+      docType: 'PROSPECTUS',
+      ipo: monomark,
+      coverText: `PROSPECTUS Dated December 5, 2026 Corporate Identification Number: ${cin}`,
+    });
+
+  it.each([
+    ['industry code', 'U33200RJ2005PLC021373'],
+    ['listing letter', 'L29221RJ2005PLC021373'],
+    ['company class', 'U29221RJ2005PTC021373'],
+  ])('reads it when only the %s differs', (_part, cin) => {
+    expect(check(cin)).toEqual({ verdict: 'bound', by: 'cin+date' });
+  });
+
+  it.each([
+    ['state', 'U29221GJ2005PLC021373'],
+    ['year', 'U29221RJ2006PLC021373'],
+    ['registration number', 'U29221RJ2005PLC021374'],
+  ])('refuses it when the %s differs, naming both CINs', (_part, cin) => {
+    expect(check(cin)).toMatchObject({
+      verdict: 'refused',
+      reason: 'identity_cin_mismatch',
+      detail: `cover CIN ${cin} is not the IPO's ${monomark.cin}`,
+    });
+  });
+});

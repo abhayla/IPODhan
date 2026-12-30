@@ -217,7 +217,7 @@ describe('IPO Detail Page', () => {
           '@type': 'ListItem',
           position: 2,
           name: 'IPOs',
-          item: 'https://ipodhan.com/ipos',
+          item: 'https://ipodhan.com/dashboard',
         },
         {
           '@type': 'ListItem',

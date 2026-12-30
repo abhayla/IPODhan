@@ -196,7 +196,7 @@ test('a live values waiver needs the run line and one line per value on this hea
   const waiver = (n, run, ...values) => `${good.replace(`PASS @ ${sha}`, `WAIVED @ ${sha} - ${n} values, read in the RHP ${by}`)}\n${run}\n`
     + values.map(([v, at = sha]) => `Live value waived @ ${at}: ${v} :: RHP page 12, offer table row ${by}`).join('\n');
   const bad = (body) => reading({ pr: { body } }).bad.join('; ');
-  const run = `Live values run: @ ${sha} 2 values need a waiver`;
+  const run = `Live values run: @ ${sha} 2 values need a waiver; IPOs not judged: none`;
   assert.equal(bad(waiver(2, run, ['a ipos.x'], ['a ipos.y'])), '');
   assert.match(bad(waiver(0, '')), /needs the script's line/);
   assert.match(bad(waiver(0, run)), /needs 2 values waived/);
@@ -215,7 +215,7 @@ test('a read or save path change needs the live values line on the exact head', 
   assert.match(bad(good.replace('PASS @', 'PARTIAL-PASS @'), undefined), /live-value-check/);
   assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'CANNOT-JUDGE @ bbbbbbbbbbbb'), undefined), /live-value-check/);
   assert.match(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - looks fine'), undefined), /live-value-check/);
-  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - 0 values, exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST\nLive values run: @ bbbbbbbbbbbb 0 values need a waiver'), undefined), '');
+  assert.equal(bad(good.replace('PASS @ bbbbbbbbbbbb', 'WAIVED @ bbbbbbbbbbbb - 0 values, exchange scraper only, the save step is not reached coordinator (owner) 10:30 IST\nLive values run: @ bbbbbbbbbbbb 0 values need a waiver; IPOs not judged: none'), undefined), '');
 });
 
 test('exempt and script-only PRs are not sent to a reviewer', () => {

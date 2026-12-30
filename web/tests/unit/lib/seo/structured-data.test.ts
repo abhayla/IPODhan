@@ -32,10 +32,8 @@ describe('Structured Data (JSON-LD) Generation', () => {
       expect(schema.sameAs.length).toBeGreaterThan(0);
     });
 
-    it('should include contact point', () => {
-      const schema = generateOrganizationSchema();
-      expect(schema.contactPoint).toBeDefined();
-      expect(schema.contactPoint?.['@type']).toBe('ContactPoint');
+    it('should not include a contact point (no contact is received)', () => {
+      expect(generateOrganizationSchema()).not.toHaveProperty('contactPoint');
     });
   });
 
@@ -123,7 +121,7 @@ describe('Structured Data (JSON-LD) Generation', () => {
   describe('generateBreadcrumbSchema', () => {
     const mockBreadcrumbs: BreadcrumbItem[] = [
       { name: 'Home', url: 'https://ipodhan.com' },
-      { name: 'IPOs', url: 'https://ipodhan.com/ipos' },
+      { name: 'IPOs', url: 'https://ipodhan.com/dashboard' },
       { name: 'Test Company IPO', url: 'https://ipodhan.com/ipos/test-company' },
     ];
 
@@ -207,7 +205,7 @@ describe('Structured Data (JSON-LD) Generation', () => {
         const breadcrumbs = generateIPODetailBreadcrumbs('Test Company', 'test-company-ipo');
 
         expect(breadcrumbs[0].url).toMatch(/\/$/); // Home
-        expect(breadcrumbs[1].url).toContain('/ipos');
+        expect(breadcrumbs[1].url).toContain('/dashboard');
         expect(breadcrumbs[2].url).toContain('test-company-ipo');
       });
     });

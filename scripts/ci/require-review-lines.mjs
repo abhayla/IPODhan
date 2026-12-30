@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { pathToFileURL } from 'node:url';
+import { isReaderPath } from './release-brief.mjs';
 import { RANK, TIER_OF_RANK, classifyFiles, safePath } from './review-tiers.mjs';
 
 export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: older PRs pass with a note
@@ -14,7 +15,7 @@ export const RULE_CUTOFF = '2026-12-14T03:45:00Z'; // merge of PR 1661, R6: olde
 // already queued for the 26 or 27 Dec release is blocked. The pre-review script asks for them at once.
 export const PAPERWORK_FROM = '2026-12-28T00:00:00+05:30';
 
-const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values'];
+const KEYS = ['review tier', 'tracker row', 'design review', 'diff review', 'review', 'hotfix', 'live values', 'reader release'];
 
 // Strips CR, HTML comments and fenced code. Returns {text} or {error} when a comment or fence is left open.
 export function cleanBody(body) {
@@ -108,16 +109,32 @@ export function parseBody(body) {
   return { lines, errors };
 }
 
-// The script's count for a head, and one waiver line per value on that head:
-// 'Live values run: @ <sha> <N> values need a waiver'
+// The script's count for a head, and one waiver line per value and per IPO it did not judge on that head:
+// 'Live values run: @ <sha> <N> values need a waiver; IPOs not judged: <slug, slug | none>[; cannot judge][; try-out only]'
 // 'Live value waived @ <sha>: <as the script printed it> :: <evidence> coordinator (owner) HH:MM IST'
+// 'Live IPO not judged @ <sha>: <slug> :: <reason> coordinator (owner) HH:MM IST'
+const RUN_SCOPE = /^\s*(\d+) values? need a waiver\s*;\s*IPOs not judged\s*:\s*([a-z0-9-]+(?:\s*,\s*[a-z0-9-]+)*)(\s*;\s*cannot judge)?(\s*;\s*try-out only)?\s*$/i;
+
 export function waivedValues(body, headSha) {
   const text = cleanBody(body).text ?? '';
   const onHead = (sha) => headSha.toLowerCase().startsWith(sha.toLowerCase());
-  const run = [...text.matchAll(/^\s{0,3}live values run\s*:\s*@\s*([0-9a-f]{7,40})\s+(\d+) values? need a waiver\b/gim)].filter((m) => onHead(m[1]));
+  // Every run line for this head counts. One that does not read in full makes the scope unknown, so a second line
+  // cannot drop what the first one says. A line whose sha cannot be read is treated as this head's.
+  const runs = [...text.matchAll(/^\s{0,3}live values run\s*:(.*)$/gim)]
+    .map((m) => /^\s*@\s*([0-9a-f]{7,40})\b(.*)$/i.exec(m[1]) ?? [null, null, m[1]])
+    .filter((m) => m[1] === null || onHead(m[1]))
+    .map((m) => ({ count: /^\s*(\d+) values? need a waiver\b/i.exec(m[2]), scope: m[1] === null ? null : RUN_SCOPE.exec(m[2]), rest: m[2] }));
   const lines = [...text.matchAll(/^\s{0,3}live value waived\s*@\s*([0-9a-f]{7,40})\s*:\s*(.+?)\s+::\s+\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  const reasons = [...text.matchAll(/^\s{0,3}live IPO not judged\s*@\s*([0-9a-f]{7,40})\s*:\s*([a-z0-9-]+)\s+::\s+(?!<)\S.{18,}coordinator \(owner\)\s+\d{1,2}:\d{2}\s*IST\b/gim)];
+  const explained = new Set(reasons.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase()));
+  const named = runs.flatMap((r) => (r.scope ? r.scope[2].toLowerCase().split(',').map((s) => s.trim()) : [])).filter((s) => s !== 'none');
+  const counts = runs.filter((r) => r.count).map((r) => Number(r.count[1]));
   return {
-    needed: run.length ? Math.max(...run.map((m) => Number(m[2]))) : null,
+    // null: no run line on this head, or one that does not say which IPOs were judged.
+    unexplained: runs.length && runs.every((r) => r.scope) ? [...new Set(named)].filter((s) => !explained.has(s)) : null,
+    tryOut: runs.some((r) => /try-out only/i.test(r.rest)),
+    cannotJudge: runs.some((r) => /cannot judge/i.test(r.rest)),
+    needed: counts.length ? Math.max(...counts) : null,
     given: new Set(lines.filter((m) => onHead(m[1])).map((m) => m[2].toLowerCase().replace(/\s+/g, ' '))).size,
   };
 }
@@ -133,12 +150,72 @@ export function liveValueErrors({ lines, filenames, headSha, body }) {
     return ["this PR touches the read or save path: run scripts/ci/live-value-check.py and carry its line 'Live values: PASS @ <head sha>' (or 'WAIVED @ <sha> - <N> values, <reason> coordinator (owner) <IST time>')"];
   }
   if (!headSha.toLowerCase().startsWith(l.sha)) return [`Live values sha ${l.sha} is not the head ${headSha.slice(0, 12)}: run the check again`];
-  if (!l.waived) return [];
-  const { needed, given } = waivedValues(body, headSha);
-  if (needed === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver' for this head"];
-  return needed === l.values && given === needed
-    ? []
-    : [`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`];
+  const { needed, given, unexplained, tryOut, cannotJudge } = waivedValues(body, headSha);
+  if (!l.waived) {
+    return needed > 0 || tryOut || cannotJudge
+      ? ["Live values: PASS does not match the 'Live values run:' line for this head (values need a waiver, IPOs could not be judged, or a try-out): run the check again"]
+      : [];
+  }
+  if (needed === null || unexplained === null) return ["a Live values waiver needs the script's line 'Live values run: @ <head sha> <N> values need a waiver; IPOs not judged: ...' for this head, as the current script prints it"];
+  const errors = [];
+  if (tryOut) errors.push('Live values: a try-out run (--slugs or --base) cannot be waived: run the full check');
+  if (needed !== l.values || given !== needed) errors.push(`Live values: the run needs ${needed} values waived, the waiver says ${l.values} and carries ${given} 'Live value waived @ <sha>: <value> :: <evidence> coordinator (owner) HH:MM IST' lines: one per value`);
+  if (unexplained.length) errors.push(`Live values: the run did not judge ${unexplained.map(safePath).join(', ')}: add one line each, 'Live IPO not judged @ <sha>: <slug> :: <reason> coordinator (owner) HH:MM IST'`);
+  return errors;
+}
+
+// Row E-reader-merge-order (D180): a reader change ships in its own release and releases are cut from main, so once
+// merged it holds back every other fix. The author names that release; the gate cannot check the row is still open.
+export function readerReleaseErrors({ lines, filenames }) {
+  const reader = filenames.filter(isReaderPath);
+  if (!reader.length || lines['reader release']?.row) return [];
+  return [`this PR changes the document reader (${reader.map(safePath).join(', ')}), which goes live in its own release: do not merge it until the coordinator names that release, then add the line 'Reader release: <tracker row of that release>' to the PR body, for example 'Reader release: E-release-2'`];
+}
+
+// Row W13-02 (requirement 13.10): a change of data or of what a reader sees merges only with 'Tester: PASS @ <head>',
+// from a tester who did not build it. Test files and documentation are never asked; of the root scripts/ only those
+// that repair stored data are. 'Tester ran @ <sha>: <file>' is the live values tester-gate's own line, not this one.
+const TESTER_PATHS = [
+  /^scraper\/(src|scripts|config)\//,
+  /^packages\/shared\/src\//,
+  /^web\/(app|components|contexts|drizzle|hooks|lib|providers|public)\//,
+  /^web\/(middleware|next\.config|postcss\.config|instrumentation|sentry)[\w.-]*$/,
+  /^(web|scraper|packages\/shared)\/package\.json$/,
+  /^scripts\/(?!ci\/|tests\/)(?:.*\/)?(fix-|repair|backfill|reconcile)[^/]*$/,
+];
+const TEST_OR_DOC = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests|__tests__|fixtures)\/|(^|\/)test_[^/]*\.py$|\.md$/;
+
+export const needsTester = (f) => TESTER_PATHS.some((re) => re.test(f)) && !TEST_OR_DOC.test(f);
+
+export function testerLines(body) {
+  const text = cleanBody(body).text ?? '';
+  return [...text.matchAll(/^\s{0,3}tester\s*:\s*(PASS|FAIL)\s*@\s*([0-9a-f]{7,40})\b/gim)]
+    .map((m) => ({ word: m[1].toUpperCase(), sha: m[2].toLowerCase() }));
+}
+
+// A tested commit still stands when every file a tester is asked about has the same content in it as on the head: a
+// merge of main, or a later test or document commit, costs no new test. Each list is GitHub's file list of the diff.
+export function sameTestedFiles(headFiles, testedFiles) {
+  const key = (files) => files.filter((x) => needsTester(x.filename) || needsTester(x.previous_filename ?? ''))
+    .map((x) => `${x.status} ${x.previous_filename ?? ''} ${x.filename} ${x.sha}`).sort().join('\n');
+  const head = key(headFiles);
+  return head !== '' && head === key(testedFiles);
+}
+
+// held: shas from the body that are older than the head and passed sameTestedFiles.
+export function testerErrors({ body, filenames, headSha, held = [] }) {
+  const asked = filenames.filter(needsTester);
+  if (!asked.length) return [];
+  const holds = (l) => headSha.toLowerCase().startsWith(l.sha) || held.includes(l.sha);
+  const lines = testerLines(body);
+  const ask = `a tester who did not build it runs it on their own copy, then the PR body carries 'Tester: PASS @ ${headSha.slice(0, 12)}' (requirement 13.10)`;
+  if (lines.some((l) => l.word === 'FAIL' && holds(l))) return [`the tester failed this version: fix it and have it tested again; ${ask}`];
+  if (lines.some((l) => l.word === 'PASS' && holds(l))) return [];
+  const old = lines.filter((l) => l.word === 'PASS').map((l) => l.sha);
+  const more = asked.length > 3 ? ` and ${asked.length - 3} more` : '';
+  return [old.length
+    ? `Tester pass ${old.join(', ')} is not for this version (head ${headSha.slice(0, 12)}; the files it covers changed): ${ask}`
+    : `this PR changes data or what readers see (${asked.slice(0, 3).map(safePath).join(', ')}${more}): ${ask}`];
 }
 
 function parseValue(key, v) {
@@ -146,7 +223,7 @@ function parseValue(key, v) {
     const m = /^(1|2|exempt)\b/i.exec(v);
     return m ? { tier: m[1].toLowerCase() } : { bad: v };
   }
-  if (key === 'tracker row') {
+  if (key === 'tracker row' || key === 'reader release') {
     // Tracker ids start with a group letter A-E, then a digit (B27, E1667) or a dash and a name (E-A36c), either with dash-separated suffixes (A46-W6).
     // Backlog ids are W<workflow>-<number>: workflows 1 to 14, with 2 split into 2A and 2B (W5-01, W2A-07, W13-01).
     const m = /^([A-E](?:\d[A-Za-z0-9]*|-[A-Za-z0-9]+)(?:-[A-Za-z0-9]+)*|W(?:1[0-4]|2[AB]|[13-9])-\d{2,3}(?:-[A-Za-z0-9]+)*)\b/i.exec(v);
@@ -175,9 +252,13 @@ export function checkBody(pr, computed) {
   const { lines, error, errors: perr = [] } = parseBody(pr.body);
   const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
   const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
+  const readerErrors = readerReleaseErrors({ lines, filenames: readPaths });
+  const untested = testerErrors({ body: pr.body, filenames: readPaths, headSha: pr.headSha, held: pr.testerHeld });
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
-    // The age exemption covers the review lines only: an old PR still writes to today's live values.
-    return { ok: liveErrors.length === 0, errors: liveErrors, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
+    // The age exemption covers the review lines only: an old PR still writes to today's live values and release.
+    const conflicts = perr.filter((e) => e === "conflicting 'live values' lines" || e === "conflicting 'reader release' lines");
+    const old = [...conflicts, ...liveErrors, ...readerErrors, ...untested];
+    return { ok: old.length === 0, errors: old, warnings, notes: ['PR was created before the review rule merged (R6): review lines not checked'] };
   }
   if (error) errors.push(error);
   errors.push(...perr);
@@ -221,7 +302,7 @@ export function checkBody(pr, computed) {
       }
     }
   }
-  errors.push(...liveErrors);
+  errors.push(...liveErrors, ...readerErrors, ...untested);
   if (Date.parse(pr.createdAt) >= Date.parse(PAPERWORK_FROM)) errors.push(...paperworkErrors(pr, computed));
   return { ok: errors.length === 0, errors, warnings, notes };
 }
@@ -262,7 +343,15 @@ async function main() {
     files.map((f) => ({ filename: f.filename, previous_filename: f.previous_filename, status: f.status, patch: f.patch })),
     io, { changedFiles: pr.changed_files },
   );
-  const res = checkBody({ body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
+  const testerHeld = [];
+  const older = testerLines(pr.body).filter((l) => !pr.head.sha.toLowerCase().startsWith(l.sha));
+  // GitHub lists at most 300 files in a comparison, so a larger PR is tested on its head.
+  for (const sha of files.length < 300 ? new Set(older.map((l) => l.sha)) : []) {
+    const compared = await gh([`repos/${repo}/compare/${pr.base.sha}...${sha}`]);
+    if (compared && sameTestedFiles(files, JSON.parse(compared).files ?? [])) testerHeld.push(sha);
+  }
+  for (const sha of testerHeld) console.log(`note: tester result ${sha} holds: the files it covers are unchanged since`);
+  const res = checkBody({ testerHeld, body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
   console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
   const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
   for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);

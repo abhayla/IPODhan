@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,7 +62,7 @@ test('a blank on the page is reported when the advert prints it, and dates and n
   assert.match(out, /DIFFERS\s+close date: page shows 31 Dec \(advert prints 30 Dec\)/);
   assert.match(out, /DIFFERS\s+registrar/);
   assert.match(out, /OK: price band, open date/);
-  assert.match(out, /OPENING_DAY ipos=1 differs=2 blank=1/);
+  assert.match(out, /OPENING_DAY ipos=1 differs=2 /);
 });
 
 // lines of the same adverts that carry the labelled amounts and P/E
@@ -121,4 +122,150 @@ test('the anchor day is never read as the opening or closing date', () => {
     assert.match(out, /DIFFERS\s+open date: page shows 24 Dec \(advert prints 28 Dec\)/, anchor);
     assert.match(out, /DIFFERS\s+close date: page shows 24 Dec \(advert prints 30 Dec\)/, anchor);
   }
+});
+
+// W12-01, requirement 12.7: share counts, fixed price issues, the run record and which IPOs are picked
+const SHARES = `PRICE BAND: 77 TO 81. INITIAL PUBLIC OFFER OF UP TO 26,01 ,600 EQUITY SHARES OF FACE VALUE 10 EACH
+AN OFFER FOR SALE OF UP TO 4,933,766 EQUITY SHARES OF FACE VALUE OF 5 EACH BY MANAK CHAND TALERA
+Surendra Talera Promoter Group Selling Shareholder Up to 1,434,234 Equity Shares`;
+const sellers = (first, second) => ['Who is selling shares', 'Seller Type Offered (up to)',
+  `Manak Chand Talera Promoter group ${first} shares`, `Surendra Talera Promoter group ${second} shares`, 'From the offer document.'];
+
+test('share counts are compared with the advert: issue size in shares and each selling shareholder', () => {
+  const right = run(['Issue size in shares', '26,01,600 shares At the upper price', ...sellers('49,33,766', '14,34,234')].join('\n'), SHARES);
+  assert.match(right, /OK: .*issue size in shares, selling shareholder/);
+  assert.match(right, /differs=0/);
+  const wrong = run(['Issue size in shares', '26,10,600 shares At the upper price', ...sellers('49,33,766', '14,34,000')].join('\n'), SHARES);
+  assert.match(wrong, /DIFFERS\s+issue size in shares: page shows 26,10,600 shares .*advert prints 2601600/);
+  assert.match(wrong, /DIFFERS\s+selling shareholder: page shows Surendra Talera 14,34,000 .*advert prints 1434234/);
+  assert.match(wrong, /differs=2/);
+  assert.match(run('Price band\n₹77 to ₹81', SHARES), /BLANK\s+issue size in shares/);
+  assert.match(run(sellers('49,33,766', '14,34,234').join('\n'), 'PRICE BAND: 77 TO 81'), /NOT CHECKED\s+selling shareholder/);
+});
+
+test('a fixed price issue is compared on its issue price', () => {
+  const advert = 'PUBLIC ISSUE AT A PRICE OF Rs 84 PER EQUITY SHARE. ISSUE PRICE: 84';
+  assert.match(run('Issue price\n₹84', advert), /OK: issue price/);
+  const wrong = run('Issue price\n₹85', advert);
+  assert.match(wrong, /DIFFERS\s+issue price: page shows ₹85 \(advert prints 84\)/);
+  assert.doesNotMatch(wrong, /NOT CHECKED\s+price band/);
+});
+
+test('the run record lists every field with its status; one changed figure gives one difference', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opening-'));
+  writeFileSync(join(dir, 'page.txt'), page(['Fresh issue', '₹120.84 Cr', 'Issue reservation', 'Employee Reservation Up to 1,00,000 shares', 'IPO lot size']));
+  writeFileSync(join(dir, 'advert.txt'), SHRIRAM);
+  const out = join(dir, 'record.json');
+  const r = spawnSync('python3', [script, '--page', join(dir, 'page.txt'), '--advert', join(dir, 'advert.txt'), '--out', out], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const record = JSON.parse(readFileSync(out, 'utf8'));
+  const fields = record.ipos[0].fields;
+  assert.deepEqual(fields.filter((f) => f.status === 'DIFFERS').map((f) => f.field), ['fresh issue']);
+  assert.equal(record.ipos[0].unread, null);
+  for (const f of fields) assert.match(f.status, /^(OK|DIFFERS|BLANK|NOT CHECKED)$/);
+  assert.equal(record.counts.differs, 1);
+});
+
+/** A stand-in for the site: a two-page IPO list, one IPO page, its API and a scanned advert. */
+async function site(list, run) {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const base = `http://127.0.0.1:${server.address().port}`;
+    if (url.pathname === '/api/ipos') {
+      const n = Number(url.searchParams.get('page') || 1);
+      return res.end(JSON.stringify({ data: list[n - 1] ?? [], meta: { page: n, hasMore: n < list.length } }));
+    }
+    if (url.pathname.startsWith('/api/ipos/')) return res.end(JSON.stringify({ data: { documents: [{ type: 'PRICE_BAND_AD', url: `${base}/ad.pdf` }] } }));
+    if (url.pathname === '/ad.pdf') return res.end('%PDF-1.4 a scanned page with no text layer');
+    return res.end('<div>Price band</div><div>₹100 to ₹106</div>');
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try { return await run(`http://127.0.0.1:${server.address().port}`); } finally { server.close(); }
+}
+
+function check(args) {
+  return new Promise((done) => {
+    const child = spawn('python3', [script, ...args], { env: { ...process.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' } });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    child.on('close', (status) => done({ status, out }));
+  });
+}
+
+test('an IPO on a later page of the list is picked up, and its scanned advert is NOT CHECKED, never OK', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'opening-'));
+  writeFileSync(join(dir, 'ocr.py'), 'print(\'{"pages": []}\')');
+  await site([[{ slug: 'old', openDate: '2026-01-05' }], [{ slug: 'soon', openDate: '2026-12-31' }]], async (base) => {
+    const out = join(dir, 'record.json');
+    const r = await check(['--base', base, '--date', '2026-12-30', '--ocr', join(dir, 'ocr.py'), '--work', dir, '--out', out]);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /NOT CHECKED\s+the whole page/);
+    assert.doesNotMatch(r.out, /^OK:/m);
+    const record = JSON.parse(readFileSync(out, 'utf8'));
+    assert.deepEqual(record.ipos.map((i) => i.slug), ['soon']);
+    assert.ok(record.ipos[0].unread);
+  });
+});
+
+test('no IPO opening is 0 IPOs and a pass; an empty IPO list is a failure, not a pass', async () => {
+  await site([[{ slug: 'old', openDate: '2026-01-05' }]], async (base) => {
+    const r = await check(['--base', base, '--date', '2026-12-30']);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /OPENING_DAY ipos=0 differs=0/);
+  });
+  await site([[]], async (base) => {
+    assert.notEqual((await check(['--base', base, '--date', '2026-12-30'])).status, 0);
+  });
+});
+
+test('a share count OCR broke (commas out of place) is not read, so it proves no difference', () => {
+  // as OCR read the Shriram advert: 2,64,00,000 came out as "264,0000"
+  const out = run('Issue size in shares\n2,64,00,000 shares At the upper price', 'PRICE BAND: 52 TO 57. INITIAL PUBLIC OFFERINGOF UP TO264,0000 EQUITY SHARES');
+  assert.match(out, /NOT CHECKED\s+issue size in shares/);
+  assert.doesNotMatch(out, /DIFFERS/);
+});
+
+// the site leaves out the whole row of a value it does not have, so an absent line is the usual blank
+const FULL = `PRICE BAND: 100 TO 106 PER EQUITY SHARE. MINIMUM OF 141 EQUITY SHARES
+BID/OFFER OPENS ON: DECEMBER 28, 2026 BID/OFFER CLOSES ON: DECEMBER 30, 2026 COMMENCEMENT OF TRADING: JANUARY 4, 2027
+AGGREGATING UP TO 3,000.00 MILLION BY OUR COMPANY (THE "FRESH ISSUE")
+BOOK RUNNING LEAD MANAGER REGISTRAR TO THE OFFER
+THE LOWER END OF THE PRICE BAND IS 65.33 TIMES. PRICE TO EARNINGS
+QIB PORTION: NOT MORE THAN 50% NON-INSTITUTIONAL PORTION: NOT LESS THAN 15% RETAIL PORTION: NOT LESS THAN 35%`;
+
+test('a value the page leaves out altogether is BLANK when the advert prints it', () => {
+  const out = run('Share Add to My IPOs', FULL);
+  for (const f of ['price band', 'lot size', 'open date', 'close date', 'listing date', 'fresh issue', 'issue size', 'QIB share', 'NII share',
+    'retail share', 'P/E', 'registrar', 'lead managers']) assert.match(out, new RegExp(`BLANK\\s+${f.replace('/', '\\/')}:`), f);
+  assert.doesNotMatch(out, /BLANK\s+(offer for sale|allotment date|market cap|holding)/); // not printed, so not a blank
+});
+
+test('the actual share of a category is checked against the limit the advert prints', () => {
+  const table = (qib, retail) => page(['Issue reservation', 'Qualified Institutional Buyers (QIB)', 'Institutional investors', `${qib}% 12,28,800 No fixed number`,
+    'Individual Investors', 'Applications for exactly 2 lots', `${retail}% 8,67,200 271*`, 'IPO lot size']);
+  assert.match(run(table('49.74', '35.10'), FULL), /OK: .*QIB share, retail share/);
+  const wrong = run(table('50.60', '34.00'), FULL);
+  assert.match(wrong, /DIFFERS\s+QIB share/);
+  assert.match(wrong, /DIFFERS\s+retail share/);
+  assert.match(run(page(['Issue reservation', 'Retail Individual Investors (RII) At least 35.00%', 'IPO lot size']), FULL), /OK: .*retail share/);
+});
+
+test('a shown market cap has a line, and a post-issue heading with no figure proves no blank', () => {
+  assert.match(run(page(['Market cap', '₹2,303.4 Cr']), 'PRICE BAND: 100 TO 106'), /NOT CHECKED\s+market cap: page shows ₹2,303\.4 Cr/);
+  assert.match(run(page(['Market cap', '₹230.34 Cr']), 'PRICE BAND: 100 TO 106. MARKET CAPITALISATION (R IN MILLION) 2,303.40'), /OK: .*market cap/);
+  const blankPost = page(['Promoter Holding , Post Issue (expected)', 'Post-IPO data not available yet']);
+  assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Pre-Offer and post-Offer shareholding of our Promoters [.] [.]'), /NOT CHECKED\s+holding after the issue/);
+  assert.match(run(blankPost, 'PRICE BAND: 100 TO 106. Post-Offer shareholding\nPromoters\nA B 57,404,226 30.37 57,404,226 26.21'), /BLANK\s+holding after the issue/);
+});
+
+// review finding W6 on PR 2508: one part of the issue is not the issue size
+test('with no total row and one part unread, the issue size is compared with nothing, but still reads blank when left out', () => {
+  const advert = 'PRICE BAND: 100 TO 106. AGGREGATING UP TO 3,000.00 MILLION BY OUR COMPANY (THE "FRESH ISSUE") AND AN OFFER FOR SALE OF 1,00,000 EQUITY SHARES';
+  for (const shown of ['₹500.00 Cr', '₹300.00 Cr']) {
+    const out = run(page(['Issue size', shown]), advert);
+    assert.match(out, /NOT CHECKED\s+issue size/, shown);
+    assert.doesNotMatch(out, /DIFFERS\s+issue size/, shown);
+  }
+  assert.match(run('Share Add to My IPOs', advert), /BLANK\s+issue size:/);
 });

@@ -56,8 +56,8 @@ const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000);
 function row(overrides: Record<string, unknown>) {
   return {
     id: 'ipo-1',
-    close_date: null,
-    status: 'OPEN',
+    close_date: daysAgo(10),
+    status: 'CLOSED',
     unread_count: 0,
     textless_count: 0,
     newest_extracted_at: null,

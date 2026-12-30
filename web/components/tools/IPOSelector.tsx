@@ -228,7 +228,7 @@ export function IPOSelector({
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
             {filteredCount} IPO{filteredCount > 1 ? 's' : ''} filtered due to
-            invalid slugs. Contact support if you expected to see more IPOs.
+            invalid slugs.
           </AlertDescription>
         </Alert>
       )}

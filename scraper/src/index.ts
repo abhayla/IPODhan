@@ -57,6 +57,7 @@ import {
   redisCarriedEvents,
   redisConflictPairs,
 } from './services/admin-alerts.js';
+import { dbLockedWriteLoader, lockedWritesListedKey, pruneLockedWrites, LOCKED_WRITE_RETENTION_DAYS } from './services/locked-write-report.js';
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
 import {
   runDocumentCycle,
@@ -99,6 +100,7 @@ import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './schedule
 import { openingDaySkipReason, markOpeningDayDone } from './scheduler/opening-day-repeat.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
+import { runListingDayQuoteWake } from './scheduler/listing-day-quote-wake.js';
 import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
 import { runBseCircularStep, runLiveDatesStep } from './scheduler/live-dates-wiring.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
@@ -429,6 +431,7 @@ const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
 const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
+const FOREIGN_DOCUMENT_CADENCE_KEY = 'due-step-foreign-documents';
 const WITHDRAWAL_CADENCE_KEY = 'due-step-withdrawal-read';
 
 /**
@@ -498,7 +501,7 @@ export const LIVE_JOB_DEADLINE_MS = 3.5 * 60 * 1000;
  * `price` (S5, OD-29) is the post-listing price job — the §2.1 `live` lock
  * (`scraper:live`, shared with the live-figures job), every 15 minutes in market hours.
  */
-export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as const;
+export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price', 'listing'] as const;
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
@@ -1587,6 +1590,24 @@ async function runDueStepCycle(
 
   logger.info(cgPages.summary(), 'chittorgarh pages this cycle');
 
+  // W11-01 (requirement 11.3): once a day, another company's document is cleared. Last, so no writer of this wake runs beside it.
+  if (await isCatchUpCadenceDue(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const foreignOk = await runCycleStep('repair:FOREIGN_DOCUMENTS', async () => {
+      // Loaded here: the repair reads the schema when it is imported, which the CLI's other sources never need.
+      const [{ runForeignDocumentJob }, { CacheInvalidator }] = await Promise.all([
+        import('./scheduler/jobs/foreign-document-job.js'),
+        import('./scheduler/cache-invalidator.js'),
+      ]);
+      const summary = await runForeignDocumentJob({
+        db: db as unknown as Parameters<typeof runForeignDocumentJob>[0]['db'], apply: FEATURE_FLAGS.ENABLE_FOREIGN_DOCUMENT_CLEAR, now, logger,
+        notify: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'foreign-document-cleared', dedupeKey }),
+        invalidate: (slugs) => new CacheInvalidator(redis).invalidateAfterScrape('ALL', slugs),
+      });
+      return summary.failed.length > 0 ? { success: false, errors: summary.failed } : { success: true };
+    });
+    if (foreignOk) await markCatchUpCadenceRan(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
+
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the
   // scrape either (the retry storm that fix created).
@@ -1915,6 +1936,19 @@ export async function main() {
       await endJobRun(priceExitCode);
       await finishRun();
       process.exit(priceExitCode);
+      return;
+    }
+
+    // Requirement 1.11: the listing-day price reads. A written price moves the status and refreshes the pages now.
+    if (job === 'listing') {
+      const listing = await runListingDayQuoteWake();
+      if (listing.written.length > 0) {
+        await triggerStatusUpdate();
+        await triggerPageRevalidation();
+      }
+      await endJobRun(listing.exitCode);
+      await finishRun();
+      process.exit(listing.exitCode);
       return;
     }
 
@@ -2340,6 +2374,7 @@ export async function triggerListingPerformanceUpdate(): Promise<StepResult> {
   try {
     const result = await updateListingPerformance();
     logger.info({ result }, 'Listing performance update triggered from one-shot cycle');
+    if (result.sourceReadFailure) return { status: 'failed', reason: result.sourceReadFailure };
     return { status: 'ok' };
   } catch (error) {
     logger.error(
@@ -2861,9 +2896,12 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const claims = redisClaims(redis);
   const store = redisDigestStore(redis, env);
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
+  const loadLockedWrites = dbLockedWriteLoader(db as unknown as Parameters<typeof dbLockedWriteLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
   await sweepFailedJobs();
+  // Records made before the first digest that lists them are not lost: until one is accepted, all are read.
+  const lockedListed = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], lockedWritesListedKey(env), null);
   const carried = redisCarriedEvents(redis as unknown as Parameters<typeof redisCarriedEvents>[0], env);
   const r = await runAdminDigest({
     loadCarried: carried.get,
@@ -2871,7 +2909,10 @@ async function triggerAdminDigest(): Promise<StepResult> {
     loadJobFailureLines: jobFailureDigestLines,
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
-    markSent: lastSent.set,
+    markSent: async (at) => {
+      await lastSent.set(at);
+      await lockedListed.set(at);
+    },
     env,
     isClaimed: claims.isClaimed,
     claim: claims.claim,
@@ -2879,7 +2920,11 @@ async function triggerAdminDigest(): Promise<StepResult> {
     loadQueueCounts: dbQueueCountsLoader(db as unknown as Parameters<typeof dbQueueCountsLoader>[0]),
     // #1312 item 1: the store is read from the exact window start; audit rows with an overlap, deduped by id.
     loadEvents: (since) => store.readSince(since),
-    loadAuditEvents: loadAudit,
+    // Requirement 8.2: guard records share the audit window and the once-only id list.
+    loadAuditEvents: async (since) => [
+      ...(await loadAudit(since)),
+      ...(await loadLockedWrites((await lockedListed.get()) ? since : new Date(0))),
+    ],
     sentAuditIds: sentAudit.get,
     markSentAuditIds: sentAudit.set,
   });
@@ -2927,6 +2972,10 @@ async function pruneScraperLogs(): Promise<StepResult> {
     const deleted = await db.delete(scraperLogs).where(lt(scraperLogs.createdAt, cutoff)).returning({ id: scraperLogs.id });
     if (deleted.length > 0) {
       logger.info({ deleted: deleted.length, retentionDays: SCRAPER_LOG_RETENTION_DAYS }, 'Pruned old scraper_logs');
+    }
+    const lockedWrites = await pruneLockedWrites(db as unknown as Parameters<typeof pruneLockedWrites>[0]);
+    if (lockedWrites > 0) {
+      logger.info({ deleted: lockedWrites, retentionDays: LOCKED_WRITE_RETENTION_DAYS }, 'Pruned old locked_write_attempts');
     }
     return { status: 'ok' };
   } catch (error) {

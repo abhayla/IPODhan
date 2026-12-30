@@ -21,6 +21,7 @@
  * The field plan is planted by the scraper's next document cycle (PASS 2.5 plants every live IPO
  * without one, OD-76); the other values are typed in the editor under item 12 (OD-108).
  */
+import { markAdminTransaction } from './admin-txn-mark';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 import * as schema from '../db/schema';
@@ -40,7 +41,7 @@ import {
   type SourceKeyType,
 } from '../repositories/ipo-source-keys';
 import { IdentityHeldForReviewError } from '../errors/repository-errors';
-import { normalizeCin } from '../utils/cin';
+import { normalizeCin, sameCinCompany } from '../utils/cin';
 import { normalizeCompanyNameForMatching } from '../utils/company-name-normalizer';
 import { generateIPOSlug } from '../utils/slug';
 import { logger } from '../logger';
@@ -218,6 +219,7 @@ export async function createIpoByAdmin(db: Db, input: AdminIpoCreateInput, redis
   try {
     // Every hold recorded inside this scope is tagged admin-create (#1299), whichever path reaches it.
     outcome = await withHoldOrigin('admin-create', () => db.transaction(async (tx) => {
+      await markAdminTransaction(tx as never);
       await lockIdentifierValues(tx as never, lockKeys);
       const txRepo = new IPORepository(tx, noRedis);
       // A refusal RETURNS (the transaction commits), so a hold the resolver records stays recorded.
@@ -354,7 +356,7 @@ async function whyBound(
   id: { cin: string | null; symbol: string | null; keys: SourceKeyRef[] }
 ): Promise<string> {
   const rowCin = typeof row.cin === 'string' ? row.cin.trim().toUpperCase() : null;
-  if (id.cin && rowCin === id.cin) return `the CIN ${id.cin} you gave is on it`;
+  if (id.cin && sameCinCompany(rowCin, id.cin)) return `the CIN ${id.cin} you gave is on it`;
   const rowSymbol = typeof row.symbol === 'string' ? row.symbol.trim().toUpperCase() : null;
   if (id.symbol && rowSymbol === id.symbol.toUpperCase()) return `the symbol ${id.symbol} you gave is on it`;
   if (id.keys.length > 0) {
