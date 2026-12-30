@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { saveSourceRow, type FieldCell } from '@ipodhan/shared/write-path';
+import { refusedCell, saveSourceRow, type FieldCell } from '@ipodhan/shared/write-path';
 import { FEATURE_FLAGS } from '../../src/config/feature-flags';
 import { recordRefusedBand, recordScrapedRefusal, recordWebAnswers } from '../../src/services/source-answers';
 import { mapBSEToScrapedIPO } from '../../src/scrapers/bse-api-scraper';
@@ -56,12 +56,13 @@ describe('saveSourceRow: a repeat read of one source', () => {
     await save(ipo, FIRST, { lot_size: stated(130), face_value: stated(10), open_date: stated('2027-01-02') });
     await save(ipo, SECOND, {
       lot_size: { status: 'FAILED', value: null, errorCode: 'FETCH_FAILED' },
-      face_value: { status: 'FAILED', value: -1, errorCode: 'WRITE_CHECK' },
+      face_value: refusedCell('WRITE_CHECK', 'not a valid positive value; the source said -1'),
       open_date: { status: 'NOT_PRINTED', value: null },
     });
     const [{ fields }] = await rows(ipo);
     expect(fields.lot_size).toEqual({ status: 'STATED', value: 130, readAt: FIRST });
-    expect(fields.face_value).toMatchObject({ status: 'FAILED', value: -1, readAt: SECOND });
+    expect(fields.face_value).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK', readAt: SECOND });
+    expect(fields.face_value).not.toHaveProperty('value');
     expect(fields.open_date).toEqual({ status: 'NOT_PRINTED', value: null, readAt: SECOND });
   });
 
@@ -70,6 +71,39 @@ describe('saveSourceRow: a repeat read of one source', () => {
     await save(ipo, FIRST, { lot_size: { status: 'NOT_FOUND', value: null } });
     await save(ipo, SECOND, { lot_size: { status: 'FAILED', value: null, errorCode: 'FETCH_FAILED' } });
     expect((await rows(ipo))[0].fields.lot_size).toEqual({ status: 'FAILED', value: null, errorCode: 'FETCH_FAILED', readAt: SECOND });
+  });
+
+  it('a refusal stays through a later failed fetch and a later silence, and a good value replaces it', async () => {
+    const ipo = await seedIpo();
+    await save(ipo, FIRST, { lot_size: refusedCell('LOT_NOT_WHOLE_NUMBER', 'lot 12.5') });
+    await save(ipo, SECOND, { lot_size: { status: 'FAILED', value: null, errorCode: 'FETCH_FAILED' } });
+    await save(ipo, SECOND, { lot_size: { status: 'NOT_FOUND', value: null } });
+    expect((await rows(ipo))[0].fields.lot_size).toMatchObject({ errorCode: 'LOT_NOT_WHOLE_NUMBER', readAt: FIRST });
+    await save(ipo, SECOND, { lot_size: stated(130) });
+    expect((await rows(ipo))[0].fields.lot_size).toEqual({ status: 'STATED', value: 130, readAt: SECOND });
+  });
+
+  it('a merging read with no published date keeps the known one', async () => {
+    const ipo = await seedIpo();
+    const read = (publishedDate: string | null) => saveSourceRow(db, {
+      ipoId: ipo, sourceType: 'NSE', link: LINK, publishedDate, dateUnknown: publishedDate === null, readAt: FIRST, fields: { lot_size: stated(130) },
+    });
+    await read('2026-11-30');
+    await read(null);
+    const [row] = (await db.execute(sql`SELECT published_date::text AS d, date_unknown AS u FROM ipo_source_rows WHERE ipo_id = ${ipo}`)).rows;
+    expect(row).toEqual({ d: '2026-11-30', u: false });
+  });
+
+  it('a document read with no file hash merges into the stored row', async () => {
+    const ipo = await seedIpo();
+    const read = (fingerprint: string | null, value: number) => saveSourceRow(db, {
+      ipoId: ipo, sourceType: 'RHP', link: LINK, dateUnknown: true, readAt: FIRST, fingerprint, fields: { lot_size: stated(value) },
+    });
+    await read('a'.repeat(64), 130);
+    await read(null, 140);
+    expect((await rows(ipo))[0].fields.lot_size).toMatchObject({ value: 140 });
+    await db.execute(sql`DELETE FROM ipo_source_rows WHERE ipo_id = ${ipo}`);
+    await expect(read(null, 130)).rejects.toThrow();
   });
 
   it('a value saved before read times existed keeps the time its row was read', async () => {
@@ -151,14 +185,14 @@ describe.each([
     expect(row.link).toMatch(/^https:/);
     expect(row.fields.lot_size).toMatchObject({ status: 'STATED', value: lot, readAt: expect.any(String) });
     expect(row.fields.issue_size_shares).toMatchObject({ status: 'STATED', value: 500000 });
-    expect(row.fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK', readAt: expect.any(String) });
+    expect(row.fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'DATE_FORMAT_AMBIGUOUS', readAt: expect.any(String) });
     expect(row.fields.open_date).not.toHaveProperty('value');
   });
 });
 
 describe('a refused BSE price band leaves one FAILED source record (requirement 4.3)', () => {
   const band = { printed: '120.00-100.00', reason: 'BAND_MAX_BELOW_MIN: band max 100 is below min 120' };
-  const failed = { status: 'FAILED', value: band.printed, errorCode: 'BAND_MAX_BELOW_MIN', reason: band.reason };
+  const failed = { status: 'FAILED', errorCode: 'BAND_MAX_BELOW_MIN', reason: `${band.reason}; the source said "${band.printed}"`, refused: true };
 
   it.each(['MAINBOARD', 'SME'])('scrape record and job reads land on one row, %s', async (segment) => {
     flags.ENABLE_SOURCE_ROWS = true;
@@ -174,5 +208,68 @@ describe('a refused BSE price band leaves one FAILED source record (requirement 
     expect(after).toHaveLength(1);
     expect(after[0].fields.price_range_min).toMatchObject(failed);
     expect(after[0].fields.price_range_max).toMatchObject(failed);
+    expect(after[0].fields.price_range_max).not.toHaveProperty('value');
+  });
+});
+
+// W5-08 (requirement 5.4): a value that fails its check is kept as failed, by the Workflow 4 check.
+describe.each([
+  ['mainboard', 'MAINBOARD', 'NSE', 130],
+  ['NSE SME', 'SME', 'NSE', 1200],
+  ['BSE SME', 'SME', 'BSE', 2000],
+] as const)('a refused value is kept as failed (%s)', (_type, segment, source, lot) => {
+  const answer = async (ipoId: string, values: Record<string, unknown>) => {
+    await recordWebAnswers(db, { ipoId, source, values });
+    return (await rows(ipoId))[0].fields;
+  };
+  const expectRefused = (cell: any, errorCode: string, given: string) => {
+    expect(cell).toMatchObject({ status: 'FAILED', errorCode, refused: true, readAt: expect.any(String) });
+    expect(cell).not.toHaveProperty('value');
+    expect(cell.reason).toContain(given);
+  };
+
+  it('bad dates, a part lot and a reversed band each fail with a code and the refused text', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const fields = await answer(await seedIpo({ segment }), {
+      open_date: '2026-02-31', close_date: '2026-13-45', initiation_of_refunds_date: '2026-12-31junk',
+      lot_size: 12.5, price_range_min: 110, price_range_max: 100, issue_size_shares: 500000,
+    });
+    expectRefused(fields.open_date, 'DATE_INVALID', '2026-02-31');
+    expectRefused(fields.close_date, 'DATE_INVALID', '2026-13-45');
+    expectRefused(fields.initiation_of_refunds_date, 'WRITE_CHECK', '2026-12-31junk');
+    expectRefused(fields.lot_size, 'LOT_NOT_WHOLE_NUMBER', '12.5');
+    expectRefused(fields.price_range_min, 'BAND_MAX_BELOW_MIN', '110');
+    expectRefused(fields.price_range_max, 'BAND_MAX_BELOW_MIN', '100');
+    expect(fields.issue_size_shares).toMatchObject({ status: 'STATED', value: 500000 });
+  });
+
+  it('a bad value replaces that source\'s earlier one; a blank one does not; the others are saved', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const ipo = await seedIpo({ segment });
+    await answer(ipo, { lot_size: lot, face_value: 10 });
+    const fields = await answer(ipo, { lot_size: -5, face_value: '  ', issue_size_shares: 500000 });
+    expectRefused(fields.lot_size, 'LOT_NOT_WHOLE_NUMBER', '-5');
+    expect(fields.face_value).toMatchObject({ status: 'STATED', value: 10 });
+    expect(fields.issue_size_shares).toMatchObject({ status: 'STATED' });
+    const read = (await db.execute(sql`SELECT read_status FROM ipo_source_rows WHERE ipo_id = ${ipo}`)).rows[0];
+    expect(read.read_status).toBe('PARTIAL');
+    expect((await answer(ipo, { lot_size: lot })).lot_size).toMatchObject({ status: 'STATED', value: lot });
+  });
+
+  it('a verified limit refuses here as in Workflow 4; an unverified one keeps the value', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const limit = (verified: boolean) => db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)
+      VALUES ('price_band_cap_max_pct_of_floor', 'ALL', '{"max_pct": 120}'::jsonb, '2000-01-01', ${verified}, 'ICDR 29(2)')`);
+    const clear = () => db.execute(sql`DELETE FROM regulatory_limits`);
+    await clear();
+    const band = { price_range_min: 100, price_range_max: 130 };
+    await limit(false);
+    expect((await answer(await seedIpo({ segment }), band)).price_range_max).toMatchObject({ status: 'STATED', value: 130 });
+    await clear();
+    await limit(true);
+    const fields = await answer(await seedIpo({ segment }), band);
+    expectRefused(fields.price_range_min, 'BAND_CAP_OVER_120PCT', '100');
+    expectRefused(fields.price_range_max, 'BAND_CAP_OVER_120PCT', '130');
+    await clear();
   });
 });

@@ -1,7 +1,11 @@
 // Every source's own answer, the losing one too, in ipo_source_rows (write-path spec S2, D4, D34).
 // Nothing here is shown on a page or picks a winner. A failed save is logged and never stops the caller.
 import { sql } from 'drizzle-orm';
-import { checkSourceCells, saveSourceRow, type AdminClaimDb, type FieldCell, type SourceRowInput } from '@ipodhan/shared/write-path';
+import {
+  checkSourceCells, dbLimitsLoader, refusedCell, rejects, saveSourceRow, validateFieldRules,
+  type AdminClaimDb, type FieldCell, type FieldRuleContext, type FieldRuleIssue, type IpoFieldInput, type SourceRowInput,
+} from '@ipodhan/shared/write-path';
+import { istDateIso } from '../scheduler/due-step-cycle.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { logger } from '../utils/logger.js';
 
@@ -42,7 +46,7 @@ const WEB_LINKS = {
 export type WebSource = keyof typeof WEB_LINKS;
 
 const present = (v: unknown): boolean =>
-  v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && v.length === 0);
+  v !== null && v !== undefined && !(typeof v === 'string' && !v.trim()) && !(Array.isArray(v) && v.length === 0);
 
 const num = (v: unknown): number => (typeof v === 'number' ? v : Number(String(v).replace(/,/g, '')));
 
@@ -50,7 +54,10 @@ function passes(check: Check, v: unknown): boolean {
   switch (check) {
     case 'positive': return Number.isFinite(num(v)) && num(v) > 0;
     case 'percent': return Number.isFinite(num(v)) && num(v) >= 0 && num(v) <= 100;
-    case 'date': return v instanceof Date ? !Number.isNaN(v.getTime()) : /^\d{4}-\d{2}-\d{2}/.test(String(v));
+    // The whole value is the date: trailing text is not a date.
+    case 'date': return v instanceof Date
+      ? !Number.isNaN(v.getTime())
+      : /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(String(v).trim());
     case 'list': return Array.isArray(v) && v.every((x) => typeof x === 'string' && x.trim() !== '');
     case 'by-year': return typeof v === 'object' && Object.values(v as object).every((x) => Number.isFinite(num(x)));
   }
@@ -59,9 +66,52 @@ function passes(check: Check, v: unknown): boolean {
 export function answerCell(key: string, value: unknown, extra: Partial<FieldCell> = {}): FieldCell {
   const field = TRACKED_FIELDS.find((f) => f.key === key);
   const ok = field ? passes(field.check, value) : true;
-  return ok
-    ? { status: 'STATED', value, ...extra }
-    : { status: 'FAILED', errorCode: 'WRITE_CHECK', reason: `not a valid ${field?.check} value` };
+  return ok ? { status: 'STATED', value, ...extra } : refusal('WRITE_CHECK', `not a valid ${field?.check} value`, value);
+}
+
+// The reason quotes what the source gave; the cell itself holds no value (requirement 5.4).
+const refusal = (errorCode: string, reason: string, given: unknown): FieldCell =>
+  refusedCell(errorCode, `${reason}; the source said ${String(JSON.stringify(given)).slice(0, 200)}`);
+
+// The values the Workflow 4 check (validateFieldRules) judges: stored column name, the name the rule reports,
+// and its input. This path has no second rule of its own for them.
+const RULE_FIELDS: ReadonlyArray<{ key: string; rule: string; input: keyof IpoFieldInput; date?: boolean }> = [
+  { key: 'open_date', rule: 'open_date', input: 'openDate', date: true },
+  { key: 'close_date', rule: 'close_date', input: 'closeDate', date: true },
+  { key: 'allotment_date', rule: 'allotment_date', input: 'allotmentDate', date: true },
+  { key: 'initiation_of_refunds_date', rule: 'refund_date', input: 'refundDate', date: true },
+  { key: 'listing_date', rule: 'listing_date', input: 'listingDate', date: true },
+  { key: 'price_range_min', rule: 'price_min', input: 'priceMin' },
+  { key: 'price_range_max', rule: 'price_max', input: 'priceMax' },
+  { key: 'final_price', rule: 'final_price', input: 'finalPrice' },
+  { key: 'face_value', rule: 'face_value', input: 'faceValue' },
+  { key: 'lot_size', rule: 'lot_size', input: 'lotSize' },
+  { key: 'issue_size', rule: 'issue_size', input: 'issueSizeInr' },
+];
+// A fault of the band refuses both ends the answer gave: neither can be trusted alone.
+const BAND_CODES = new Set(['PRICE_BAND_HALF', 'BAND_MAX_BELOW_MIN', 'BAND_CAP_OVER_120PCT', 'BAND_CAP_UNDER_105PCT']);
+
+/** The first refusal Workflow 4 gives each value of one answer, by stored column name. */
+function ruleRefusals(values: Record<string, unknown>, ctx: FieldRuleContext): Map<string, FieldRuleIssue> {
+  const input: Record<string, string | number> = {};
+  for (const f of RULE_FIELDS) {
+    const v = values[f.key];
+    if (!present(v)) continue;
+    input[f.input] = !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : String(v);
+  }
+  const refused = new Map<string, FieldRuleIssue>();
+  for (const issue of rejects(validateFieldRules(input as IpoFieldInput, ctx))) {
+    const hit = RULE_FIELDS.filter((f) => (BAND_CODES.has(issue.code) ? f.rule.startsWith('price_') : f.rule === issue.field));
+    for (const f of hit) if (present(values[f.key]) && !refused.has(f.key)) refused.set(f.key, issue);
+  }
+  return refused;
+}
+
+/** The board decides which of the dated limits apply (requirement 4.3). A failed limits read saves nothing. */
+async function ruleContext(db: AdminClaimDb, ipoId: string): Promise<FieldRuleContext> {
+  const found = (await db.execute(sql`SELECT segment FROM ipos WHERE id = ${ipoId}`)) as { rows: Array<{ segment: string | null }> };
+  const board = found.rows[0]?.segment;
+  return { segment: board === 'MAINBOARD' || board === 'SME' ? board : null, limits: await dbLimitsLoader(db)(), today: istDateIso(new Date()) };
 }
 
 /**
@@ -90,21 +140,23 @@ export async function recordWebAnswers(
   db: unknown,
   input: {
     ipoId: string | null | undefined; source: WebSource; link?: string | null; values: Record<string, unknown>; units?: Record<string, string>;
-    /** Cells the reader already refused. Saved as given: the check below would drop the printed value. */
+    /** Cells the reader already refused (refusedCell), saved as given. */
     refused?: Record<string, FieldCell>;
   }
 ): Promise<void> {
   const { ipoId, source } = input;
   if (!FEATURE_FLAGS.ENABLE_SOURCE_ROWS || !ipoId) return;
   try {
-    const fields: Record<string, FieldCell> = {};
-    for (const [key, value] of Object.entries(input.values)) {
-      if (!present(value)) continue;
-      const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
-      fields[key] = answerCell(key, value, unit ? { unit } : {});
-    }
-    if (Object.keys(fields).length === 0 && !input.refused) return;
+    const given = Object.entries(input.values).filter(([, value]) => present(value));
+    if (given.length === 0 && !input.refused) return;
     const store = db as AdminClaimDb;
+    const faults = given.length ? ruleRefusals(input.values, await ruleContext(store, ipoId)) : new Map<string, FieldRuleIssue>();
+    const fields: Record<string, FieldCell> = {};
+    for (const [key, value] of given) {
+      const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
+      const fault = faults.get(key);
+      fields[key] = fault ? refusal(fault.code, fault.message, value) : answerCell(key, value, unit ? { unit } : {});
+    }
     const link = source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId, input.link) : input.link || WEB_LINKS[source];
     const row: SourceRowInput = {
       ipoId,
@@ -117,10 +169,15 @@ export async function recordWebAnswers(
     };
     // Cell by cell (requirement 5.3): checkSourceRow would refuse the whole answer for one bad value.
     const checked = checkSourceCells(row);
-    if (checked.issues.length) {
-      logger.warn({ ipoId, sourceType: source, refused: checked.issues.map((i) => `${i.field}:${i.code}`) }, '[source-rows] values refused');
+    for (const issue of checked.issues) {
+      if (issue.field) checked.fields[issue.field] = refusal(issue.code, issue.message, input.values[issue.field]);
     }
-    await saveSourceRow(store, { ...row, fields: { ...checked.fields, ...input.refused } });
+    const saved = { ...checked.fields, ...input.refused };
+    const failed = Object.entries(saved).filter(([, cell]) => cell.status === 'FAILED');
+    if (failed.length) {
+      logger.warn({ ipoId, sourceType: source, refused: failed.map(([name, cell]) => `${name}:${cell.errorCode}`) }, '[source-rows] values refused');
+    }
+    await saveSourceRow(store, { ...row, fields: saved }, { readStatus: failed.length ? 'PARTIAL' : 'OK' });
   } catch (error) {
     const cause = (error as { cause?: { message?: string; code?: string } }).cause;
     logger.warn({ ipoId, sourceType: source, error: (error as Error).message, cause: cause?.message, code: cause?.code }, '[source-rows] answer not saved');
@@ -128,8 +185,8 @@ export async function recordWebAnswers(
 }
 
 /**
- * A price band a source printed and we refused (requirement 4.3, D36 rule 5). The cells keep what was printed,
- * so they replace that source's earlier band; a later good read replaces them. Never throws.
+ * A price band a source printed and we refused (requirements 4.3 and 5.4). The reason quotes what was printed
+ * and the cells replace that source's earlier band; a later good read replaces them. Never throws.
  */
 export async function recordRefusedBand(
   db: unknown,
@@ -137,7 +194,7 @@ export async function recordRefusedBand(
   source: WebSource,
   band: { printed: unknown; reason: string }
 ): Promise<void> {
-  const cell: FieldCell = { status: 'FAILED', value: band.printed, errorCode: band.reason.split(':')[0], reason: band.reason };
+  const cell = refusal(band.reason.split(':')[0], band.reason, band.printed);
   await recordWebAnswers(db, { ipoId, source, values: {}, refused: { price_range_min: cell, price_range_max: cell } });
 }
 

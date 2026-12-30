@@ -1,15 +1,24 @@
 import { sql, type SQL } from 'drizzle-orm';
+import type { FieldCell } from './field-cell';
 import type { SourceRowInput } from './source-row';
 import type { AdminClaimDb } from './admin-claim';
 
-// A stored cell that holds something a later, emptier read must not remove: a stated or withdrawn answer,
-// or a refused value.
+/**
+ * A value the source gave and our check refused (requirement 5.4). It carries no value, and unlike a failed
+ * fetch or reading it is the source's latest answer, so it replaces that source's earlier value.
+ */
+export function refusedCell(errorCode: string, reason: string): FieldCell {
+  const cell: FieldCell & { refused: true } = { status: 'FAILED', errorCode, reason, refused: true };
+  return cell;
+}
+
+// A cell that is an answer: stated, withdrawn or refused. A later read without one must not remove it.
 const HOLDS_ANSWER = (cell: SQL): SQL => sql`(COALESCE(${cell}->>'status' IN ('STATED','NOT_PRINTED'), false)
-  OR COALESCE(${cell}->'value', 'null'::jsonb) <> 'null'::jsonb)`;
+  OR COALESCE(${cell}->>'refused' = 'true', false))`;
 
 // Saves one source row, one per (IPO, type, link): latest answer only (D8). Every value carries the time it
 // was read. A later read that does not find a value, or fails to read it, keeps the earlier value with its
-// earlier time (D15: silence never blanks). A different file at the same link replaces the whole row; a read
+// earlier time (D15: silence never blanks); a refused value replaces it (requirement 5.4). A different file at the same link replaces the whole row; a read
 // with no file hash proves no new file, so it merges and keeps the stored hash.
 // Callers validate with checkSourceRow first; this only stores.
 export async function saveSourceRow(
@@ -40,11 +49,18 @@ export async function saveSourceRow(
       -- The cover CIN belongs to the file: a new file never inherits the old one's.
       cover_cin = CASE WHEN ${newFile} THEN EXCLUDED.cover_cin
         ELSE COALESCE(EXCLUDED.cover_cin, ipo_source_rows.cover_cin) END,
-      read_at = EXCLUDED.read_at, published_date = EXCLUDED.published_date,
-      date_unknown = EXCLUDED.date_unknown, read_status = EXCLUDED.read_status, updated_at = now()`;
+      read_at = EXCLUDED.read_at,
+      -- A merging read that prints no date keeps the known one.
+      published_date = CASE WHEN ${newFile} OR EXCLUDED.published_date IS NOT NULL THEN EXCLUDED.published_date
+        ELSE ipo_source_rows.published_date END,
+      date_unknown = CASE WHEN ${newFile} OR EXCLUDED.published_date IS NOT NULL THEN EXCLUDED.date_unknown
+        ELSE ipo_source_rows.published_date IS NULL END, read_status = EXCLUDED.read_status, updated_at = now()`;
   await db.execute(sql`
     INSERT INTO ipo_source_rows (ipo_id, source_type, link, published_date, date_unknown, fingerprint, cover_cin, read_at, read_status, fields)
-    VALUES (${row.ipoId}, ${row.sourceType}, ${row.link}, ${row.publishedDate ?? null}, ${row.dateUnknown === true}, ${row.fingerprint ?? null}, ${row.coverCin ?? null}, ${row.readAt}, ${status}, ${JSON.stringify(fields)}::jsonb)
+    VALUES (${row.ipoId}, ${row.sourceType}, ${row.link}, ${row.publishedDate ?? null}, ${row.dateUnknown === true},
+      -- A read with no file hash keeps the stored one; the document check is applied before the conflict is.
+      COALESCE(${row.fingerprint ?? null}::text, (SELECT fingerprint FROM ipo_source_rows
+        WHERE ipo_id = ${row.ipoId} AND source_type = ${row.sourceType} AND link = ${row.link})), ${row.coverCin ?? null}, ${row.readAt}, ${status}, ${JSON.stringify(fields)}::jsonb)
     ON CONFLICT ON CONSTRAINT unique_ipo_source_row ${onConflict}
   `);
 }
