@@ -35,14 +35,16 @@ A command without `--stage` runs everything in one go: only for a release alread
 
 ## Running the check on GitHub (requirement 14.5)
 
-The same stages run in `release-brief.yml`, which needs no thread once started. Make the files as above, then:
+The same stages run in `release-brief.yml`, which needs no thread once started. The repository is public, so no tracker
+file goes there, and the run alone never says GO-READY.
 
-1. `node scripts/ci/release-reviews.mjs pack --candidate <C> --out <dir> --reviews <page> ... --known-red <file> --tests-prod <file> --tests-candidate <file> --last-old-tests <file|none> --live-values <lv.json> --push`.
-   It prints `inputs=release-inputs/<...>`. The repository is public: only the fields the checks read are sent.
-2. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f inputs=<that branch> -f stage=1`.
-   For stage 2 add `-f stage=2 -f stage1_run=<run id of stage 1>` and pack again if the review records changed
-   (the release review GO is a review record).
-3. The brief is in the run summary and the `release-brief-<C>` artifact. A check whose file was not sent reads INPUT MISSING.
+1. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f stage=<empty|1|2>`.
+   Checks that need the review records, the old red list, the test lists or the live-values report read INPUT MISSING.
+2. Later, in any thread: `gh run download <run id> -D <run>` and
+   `node scripts/ci/release-brief.mjs --complete <run>/release-brief-<C> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
+   Only what the run could not judge is judged again; the rest stays as the run wrote it. It refuses when live or the
+   test site moved, the run is another version's or a shadow's, or it is over 24 h old. Stage 1 finished this way
+   writes `stage1.json`; finishing a stage 2 run needs it (`--stage1`).
 
 A candidate whose `ci.yml` run skipped Build or Lighthouse reads CI FAIL: run `ci.yml` on a version that has them run
 after a red browser step.

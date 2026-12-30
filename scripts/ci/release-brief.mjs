@@ -25,7 +25,10 @@
 //   --stage 1 [--live-values <report of live-value-check.py>]   before taking the test site, also while another release
 //             holds it: CI on the version, live values, pre-flight and every git and record check. Asks the test site
 //             for nothing. Writes <out>/stage1.json. Exit 0 = passed.
-//   --inputs <folder>  the files above packed by `release-reviews.mjs pack`; how release-brief.yml gets them.
+// Run by release-brief.yml (requirement 14.5) it has no tracker file and the repository is public, so none is sent:
+// those checks read INPUT MISSING there. The thread finishes that run here, where the files stay:
+//   --complete <folder of the run's artifact> --reviews ... [--known-red ...] [--tests-prod ...] [--live-values ...]
+// It judges again only what the run could not, and keeps every other result as the run wrote it.
 //   --stage 2 --stage1 <out>/stage1.json   once the version is on the test site. Refuses unless stage 1 passed for
 //             this version within 24 h. Its brief carries stage 1's results and is the one the release review reads.
 // Without --stage every check runs in one go, for a release that began before the stages existed.
@@ -39,7 +42,7 @@ import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
 import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
-import { exportProblem, groupMembers, inputArgs, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
+import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
 const PROD = 'https://ipodhan.com';
@@ -295,6 +298,38 @@ export function judgeLiveValues({ report, candidate, prodSha, now }) {
 
 // GitHub drops the older waiting run of a queue when a new one arrives, so a waiting run means: wait.
 export const queueBusy = (runs) => runs.some((r) => ['queued', 'pending', 'waiting', 'requested'].includes(r.status));
+
+// ---- finishing a run made on GitHub ----
+
+const STAGE_1 = 'Stage 1 passed on this version';
+const TESTS_CHECK = 'Code tests on production and the candidate (D178)';
+const COMPARISON = 'Chittorgarh list comparison (staging against production)';
+const AUDITS = 'Coverage and substance audits';
+const SITE_AUDIT = 'Public-site audit (audit:prod)';
+const PICKS = 'Cherry-picked changes are the reviewed ones';
+const UNREVIEWED = 'Changes without a review record';
+// Without the accepted red list these fail on an item the list may hold, so any result but PASS is judged again.
+const NEEDS_KNOWN_RED = [COMPARISON, AUDITS, SITE_AUDIT];
+
+/** Why the saved run may not be finished, or null. Its results hold only for what it read. */
+export function completeRefusal({ saved, candidate, prodSha, stagingSha, shadow, now }) {
+  if (saved.candidate !== candidate) return `it checked the other version ${String(saved.candidate).slice(0, 12)}`;
+  if (saved.prodSha !== prodSha) return `production moved from ${String(saved.prodSha).slice(0, 12)} to ${prodSha.slice(0, 12)}: run it again`;
+  if (saved.stagingSha !== stagingSha) return `the test site moved from ${String(saved.stagingSha).slice(0, 12)} to ${String(stagingSha).slice(0, 12)}: run it again`;
+  if (saved.shadow && !shadow) return 'it was a shadow run, which is never a release verdict';
+  if (tooOld(saved.finishedAt, now)) return `it finished ${saved.finishedAt}, older than 24 h: run it again`;
+  return null;
+}
+
+/** Every saved result stays, except one that lacked a file only the thread holds. */
+export async function finishChecks(saved, again) {
+  const out = [];
+  for (const c of saved) {
+    const redo = c.status === 'INPUT MISSING' || (NEEDS_KNOWN_RED.includes(c.name) && c.status !== 'PASS');
+    out.push(redo && again[c.name] ? await again[c.name]() : c);
+  }
+  return out;
+}
 
 // ---- collectors ----
 
@@ -698,7 +733,7 @@ async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, 
 const noRun = (slot, since) => `no finished ${slot} run of this candidate since ${ist(new Date(since))}`;
 
 async function comparison(ref, mode) {
-  const name = 'Chittorgarh list comparison (staging against production)';
+  const name = COMPARISON;
   const lines = [];
   let status = 'PASS';
   // Production first: the staging run is judged against the stored production run.
@@ -732,7 +767,7 @@ async function comparison(ref, mode) {
 }
 
 async function auditRuns(ref, mode) {
-  const name = 'Coverage and substance audits';
+  const name = AUDITS;
   const read = {};
   const links = [];
   let stagingLog = '';
@@ -765,7 +800,7 @@ async function auditRuns(ref, mode) {
 }
 
 async function auditProd(known, knownRedGiven) {
-  const name = 'Public-site audit (audit:prod)';
+  const name = SITE_AUDIT;
   const failures = {};
   for (const [slot, base] of [['prod', PROD], ['staging', STAGING]]) {
     const { code, out } = await runNode('scripts/audit-prod.mjs', [], { BASE_URL: base });
@@ -783,7 +818,7 @@ async function auditProd(known, knownRedGiven) {
 const readJson = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : null);
 
 export function codeTests(args, { prodSha, candidate, knownRed }) {
-  const name = 'Code tests on production and the candidate (D178)';
+  const name = TESTS_CHECK;
   const absent = [['tests-prod', 'the test result list of what production serves'], ['tests-candidate', 'the test result list of the candidate']].filter(([flag]) => !args[flag]);
   if (absent.length) return inputMissing(name, absent.map(([flag, what]) => `input missing: --${flag} <file> (${what})`));
   const last = args['last-old-tests'];
@@ -840,7 +875,7 @@ async function main() {
       'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
       stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
-      inputs: { type: 'string' }, // a folder made by `release-reviews.mjs pack`, for a run that has no thread files
+      complete: { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false },
     },
   });
   const { stage } = args;
@@ -853,36 +888,45 @@ async function main() {
     process.exit(2);
   }
   const { shadow } = args;
+  const saved = args.complete ? readJson(`${args.complete}/checks.json`) : null;
+  // A completion is the stage of the run it finishes, whatever was typed.
+  const runStage = saved ? saved.stage : stage;
   const started = new Date();
   mkdirSync(args.out, { recursive: true });
   const candidate = git(['rev-parse', `${args.candidate}^{commit}`]);
   const prodSha = git(['rev-parse', `${args['prod-sha'] ?? (await servedSha(PROD))}^{commit}`]);
-  const packed = args.inputs ? inputArgs(args.inputs, candidate) : { args: {}, warnings: [] };
-  for (const [flag, value] of Object.entries(packed.args)) if (!args[flag]?.length) args[flag] = value;
   let record = null;
-  if (stage === '2') {
+  if (runStage === '2' && !args['stage1-off-github']) {
     record = args.stage1 && existsSync(args.stage1) ? readJson(args.stage1) : null;
     const refusal = stageRefusal({ record, candidate, prodSha, now: Date.now(), contains: isAncestor });
     if (refusal) throw new Error(`stage 2 refused: ${refusal}`);
   }
   // Stage 1 asks the test site nothing: another release may hold it.
-  const stagingSha = stage === '1' ? null : await servedSha(STAGING);
+  const stagingSha = runStage === '1' ? null : await servedSha(STAGING);
   const mode = { shadow, candidate, prodSha, prodIsCandidate: candidate.startsWith(await servedSha(PROD)), since: new Date(args.since ?? git(['show', '-s', '--format=%cI', candidate])).toISOString().slice(0, 19) + 'Z' };
   mode.knownRed = readKnownRed(args['known-red']);
   mode.knownRedGiven = Boolean(args['known-red']);
-  mode.warnings = [...packed.warnings];
+  mode.warnings = [];
+  if (saved) {
+    const refusal = completeRefusal({ saved, candidate, prodSha, stagingSha, shadow, now: Date.now() });
+    if (refusal) throw new Error(`cannot finish that run: ${refusal}`);
+    // Finishing starts nothing: it reads the runs that run made.
+    mode.shadow = true;
+  }
   if (args.reviews.length) {
     const stale = staleExportWarning(newestRecord(readReviews(args.reviews)), git(['show', '-s', '--format=%cI', candidate]));
     if (stale) mode.warnings.push(stale);
   }
-  if (!shadow) {
+  if (!mode.shadow) {
     const head = (await api(`commits/${encodeURIComponent(args.ref)}`)).sha;
     if (head !== candidate) throw new Error(`--ref ${args.ref} is at ${head.slice(0, 12)}, not at the candidate: the runs it starts would check other code`);
   }
 
   const change = await changes(candidate, prodSha, args.reviews);
   const finish = (checks) => {
-    const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, stage, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
+    const state = { candidate, prodSha, stagingSha, stage: runStage ?? null, shadow, finishedAt: new Date().toISOString(), run: process.env.GITHUB_RUN_ID ?? null, checks };
+    writeFileSync(`${args.out}/checks.json`, `${JSON.stringify(state, null, 1)}\n`);
+    const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, stage: runStage, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
     writeFileSync(`${args.out}/brief.md`, brief);
     console.log('-----BEGIN RELEASE BRIEF-----');
     console.log(brief);
@@ -890,33 +934,65 @@ async function main() {
     return verdict(checks);
   };
 
+  const liveValues = () => guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() }));
+  const writeStage1 = (checks, v) => {
+    const early = checks.filter((c) => [CI_CHECK, LIVE_CHECK].includes(c.name));
+    const out = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: new Date().toISOString(), checks: early };
+    writeFileSync(`${args.out}/stage1.json`, `${JSON.stringify(out, null, 1)}\n`);
+  };
+
+  if (saved) {
+    const tests = () => guarded(TESTS_CHECK, () => codeTests(args, mode));
+    const again = {
+      [LIVE_CHECK]: liveValues,
+      [TESTS_CHECK]: tests,
+      [REVIEW_GO]: () => guarded(REVIEW_GO, () => reviewGo(candidate, args)),
+      [COMPARISON]: () => guarded(COMPARISON, () => comparison(args.ref, mode)),
+      [AUDITS]: () => guarded(AUDITS, () => auditRuns(args.ref, mode)),
+      [SITE_AUDIT]: () => guarded(SITE_AUDIT, () => auditProd(mode.knownRed, mode.knownRedGiven)),
+      [STAGE_1]: async () => {
+        const got = args.stage1 && existsSync(args.stage1) ? readJson(args.stage1) : null;
+        const refusal = stageRefusal({ record: got, candidate, prodSha, now: Date.now(), contains: isAncestor });
+        record = refusal ? null : got;
+        return refusal ? inputMissing(STAGE_1, [refusal]) : check(STAGE_1, 'PASS', [`finished ${got.finishedAt}`]);
+      },
+    };
+    for (const c of change.checks) if (c.name === PICKS || c.name === UNREVIEWED) again[c.name] = async () => c;
+    const checks = await finishChecks(saved.checks, again);
+    // Stage 1's own results travel with its pass, as in a stage 2 run that was given the record.
+    if (record) checks.unshift(...record.checks.filter((c) => !checks.some((have) => have.name === c.name)));
+    const v = finish(checks);
+    if (runStage === '1') writeStage1(checks, v);
+    process.exit(v.ready ? 0 : 1);
+  }
+
   if (stage === '1') {
     const early = [
       await guarded(CI_CHECK, () => ciCheck(candidate, args.ref, shadow)),
-      await guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() })),
+      await liveValues(),
     ];
     const rest = [
       await guarded(PREFLIGHT, () => preflight(candidate, args.ref, shadow, { waitForQueue: true })),
-      await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)),
+      await guarded(TESTS_CHECK, () => codeTests(args, mode)),
       await guarded('Rollback', () => rollback(candidate, prodSha)),
       await noGmp(),
       ...change.checks,
     ];
     const v = finish([...early, ...rest]);
-    const saved = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: new Date().toISOString(), checks: early };
-    writeFileSync(`${args.out}/stage1.json`, `${JSON.stringify(saved, null, 1)}\n`);
+    writeStage1(early, v);
     process.exit(v.ready ? 0 : 1);
   }
 
   // Stage 2 carries what stage 1 ran and cannot cheaply run again; git and record checks are read again, since
   // live and the review records may have changed while the test site was held by another release.
   const checks = [...(record?.checks ?? [])];
+  if (args['stage1-off-github']) checks.push(inputMissing(STAGE_1, ['stage 1 is finished by the release thread, which holds its files: --complete with --stage1']));
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
   checks.push(await guarded(PREFLIGHT, () => preflight(candidate, args.ref, shadow, { fresh: Boolean(record) && record.prodSha !== prodSha })));
-  checks.push(await guarded('Chittorgarh list comparison (staging against production)', () => comparison(args.ref, mode)));
-  checks.push(await guarded('Coverage and substance audits', () => auditRuns(args.ref, mode)));
-  checks.push(await guarded('Public-site audit (audit:prod)', () => auditProd(mode.knownRed, mode.knownRedGiven)));
-  checks.push(await guarded('Code tests on production and the candidate (D178)', () => codeTests(args, mode)));
+  checks.push(await guarded(COMPARISON, () => comparison(args.ref, mode)));
+  checks.push(await guarded(AUDITS, () => auditRuns(args.ref, mode)));
+  checks.push(await guarded(SITE_AUDIT, () => auditProd(mode.knownRed, mode.knownRedGiven)));
+  checks.push(await guarded(TESTS_CHECK, () => codeTests(args, mode)));
   checks.push(await guarded('Rollback', () => rollback(candidate, prodSha)));
   checks.push(await guarded(REVIEW_GO, () => reviewGo(candidate, args)));
   checks.push(await guarded('Current IPO documents read by the new reader (D177)', () => rereads(candidate, prodSha, mode)));

@@ -1,18 +1,7 @@
 // The tracker's review records, as the release brief reads them. A script cannot read the tracker, so the thread
 // that runs the release exports the "reviews" collection (db_query with as_file, every page) and passes the files
 // with --reviews. A "Review: PASS" line in a PR body is a claim; only a record here counts.
-//
-// A GitHub runner cannot read the tracker either, so the same files reach release-brief.yml on a branch that holds
-// only them (requirement 14.5). The repository is public: every file is cut down to what the checks read.
-//   node scripts/ci/release-reviews.mjs pack --candidate <sha> --out <dir> [--reviews <file> ...] [--known-red <file>]
-//       [--tests-prod <file>] [--tests-candidate <file>] [--last-old-tests <file>|none] [--live-values <file>] [--push]
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { parseArgs } from 'node:util';
-
-import { readKnownRed } from './release-known-red.mjs';
+import { readFileSync } from 'node:fs';
 
 export const MAX_EXPORT_AGE_H = 24;
 
@@ -74,105 +63,4 @@ export function reviewOf(pull, records, pulls, contains) {
   }
   const other = latest(code.filter((r) => numbersIn(r.pr).includes(pull.number)));
   return { ok: false, why: `no review record at head ${head.slice(0, 12)}${other ? ` (latest for this PR: ${other.verdict} ${other.id} at ${String(other.sha).slice(0, 12)})` : ''}` };
-}
-
-// ---- the inputs a runner is given ----
-
-const pick = (from, keys) => Object.fromEntries(keys.filter((k) => from?.[k] !== undefined).map((k) => [k, from[k]]));
-const short = (v) => (typeof v === 'string' ? v.slice(0, 80) : v);
-
-const publicReview = ({ id, updatedAt, ...d }) => ({
-  id,
-  updatedAt,
-  data: Object.fromEntries(Object.entries(pick(d, ['stage', 'sha', 'pr', 'verdict', 'go_at', 'proof_done', 'audit_done', 'blockers'])).map(([k, v]) => [k, short(v)])),
-});
-
-// The checks only ask whether a cause is written, so its words stay on the tracker.
-const publicKnown = (e) => ({ ...pick(e, ['check', 'item', 'items', 'site', 'row', 'owner']), cause: typeof e.cause === 'string' && e.cause.trim() ? 'see the row' : '' });
-
-const INPUTS = {
-  reviews: { file: 'reviews.txt' },
-  'known-red': { file: 'known-red.txt' },
-  'tests-prod': { file: 'tests-prod.json', cut: (l) => ({ ...pick(l, ['sha', 'listed', 'declared_skipped']), results: (l.results ?? []).map((r) => pick(r, ['size', 'name', 'status'])) }) },
-  'tests-candidate': { file: 'tests-candidate.json', cut: (l) => INPUTS['tests-prod'].cut(l) },
-  'last-old-tests': { file: 'last-old-tests.json', cut: (l) => pick(l, ['candidate', 'items']) },
-  'live-values': {
-    file: 'live-values.json',
-    cut: (r) => ({
-      ...pick(r, ['head', 'base', 'takenAt', 'verdict', 'partial', 'slugs', 'unexercised', 'unjudged']),
-      findings: (r.findings ?? []).map((f) => pick(f, ['verdict', 'at', 'why'])),
-    }),
-  },
-};
-
-export function packInputs({ candidate, reviews = [], knownRed, testsProd, testsCandidate, lastOld, liveValues, outDir }) {
-  if (!/^[0-9a-f]{40}$/.test(candidate ?? '')) throw new Error('--candidate must be the full sha');
-  mkdirSync(outDir, { recursive: true });
-  const manifest = { candidate, files: [] };
-  const write = (flag, text) => {
-    writeFileSync(join(outDir, INPUTS[flag].file), text);
-    manifest.files.push(flag);
-  };
-  if (reviews.length) write('reviews', readReviews(reviews).map((r) => JSON.stringify(publicReview(r))).join('\n'));
-  if (knownRed) write('known-red', JSON.stringify({ data: { known_red: readKnownRed(knownRed).map(publicKnown) } }));
-  if (lastOld === 'none') manifest.firstOldList = true;
-  for (const [flag, source] of [['tests-prod', testsProd], ['tests-candidate', testsCandidate], ['last-old-tests', lastOld === 'none' ? undefined : lastOld], ['live-values', liveValues]]) {
-    if (source) write(flag, JSON.stringify(INPUTS[flag].cut(JSON.parse(readFileSync(source, 'utf8')))));
-  }
-  writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest));
-  return manifest;
-}
-
-/** The brief's flags for a packed folder. Anything wrong leaves the flag unset, so its check reads INPUT MISSING. */
-export function inputArgs(dir, candidate) {
-  const none = (why) => ({ args: {}, warnings: [`no inputs were read: ${why}`] });
-  const manifestFile = join(dir, 'manifest.json');
-  if (!existsSync(manifestFile)) return none(`no manifest.json in ${dir}`);
-  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
-  if (manifest.candidate !== candidate) return none(`they were packed for ${String(manifest.candidate).slice(0, 12)}, not ${candidate.slice(0, 12)}`);
-  const args = {};
-  for (const flag of manifest.files) {
-    const file = INPUTS[flag] && resolve(dir, INPUTS[flag].file);
-    if (file && existsSync(file)) args[flag] = flag === 'reviews' ? [file] : file;
-  }
-  if (manifest.firstOldList) args['last-old-tests'] = 'none';
-  return { args, warnings: [] };
-}
-
-/** Puts the folder alone on the branch release-inputs/<candidate>: no workflow file is on it, so nothing runs. */
-export function pushInputs(dir, candidate, { cwd = process.cwd(), remote = 'origin' } = {}) {
-  const git = (args, input) => execFileSync('git', args, { cwd, encoding: 'utf8', input }).trim();
-  const entries = readdirSync(dir).sort().map((name) => `100644 blob ${git(['hash-object', '-w', resolve(dir, name)])}\t${name}`);
-  const tree = git(['mktree'], `${entries.join('\n')}\n`);
-  const commit = git(['commit-tree', tree, '-m', `chore: release check inputs for ${candidate.slice(0, 12)}`]);
-  const branch = `release-inputs/${candidate.slice(0, 12)}-${commit.slice(0, 8)}`;
-  git(['push', '-q', remote, `${commit}:refs/heads/${branch}`]);
-  return branch;
-}
-
-function cli() {
-  const { values: a, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      candidate: { type: 'string' }, out: { type: 'string' }, push: { type: 'boolean', default: false },
-      reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
-      'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' }, 'live-values': { type: 'string' },
-    },
-  });
-  if (positionals[0] !== 'pack' || !a.candidate || !a.out) throw new Error('usage: release-reviews.mjs pack --candidate <sha> --out <dir> [inputs] [--push]');
-  const manifest = packInputs({
-    candidate: a.candidate, reviews: a.reviews, knownRed: a['known-red'], testsProd: a['tests-prod'],
-    testsCandidate: a['tests-candidate'], lastOld: a['last-old-tests'], liveValues: a['live-values'], outDir: a.out,
-  });
-  console.log(`packed ${manifest.files.join(', ') || 'nothing'} into ${a.out}`);
-  if (a.push) console.log(`inputs=${pushInputs(a.out, a.candidate)}`);
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  try {
-    cli();
-  } catch (err) {
-    console.error(err.message);
-    process.exit(2);
-  }
 }

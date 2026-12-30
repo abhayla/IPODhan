@@ -4,9 +4,9 @@ run-name: Release brief ${{ inputs.candidate }}
 # Runs every check a release needs for one candidate and writes one brief that says GO-READY or names the failing
 # check; the release review (REL) reads that brief. It starts release-preflight.yml, reference-diff-guard.yml and
 # audit-readings.yml and reads their results. It never deploys: deploy-linux.yml stays the only door, with its own gates.
-# A runner cannot read the tracker. The release thread sends the tracker records and test lists as `inputs`, a
-# branch made by `release-reviews.mjs pack --push`, then may end: this run finishes alone and keeps the brief.
-# Without `inputs` those checks read INPUT MISSING.
+# A runner cannot read the tracker and this repository is public, so no tracker file is ever sent here: the checks
+# that need one read INPUT MISSING, and this run alone never says GO-READY. It runs with no thread alive; the release
+# thread later finishes it off GitHub with `release-brief.mjs --complete <this run's artifact>`.
 # Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
 # It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
 on:
@@ -20,18 +20,10 @@ on:
         description: 'Branch whose head is the candidate (main or release/prod-<date>)'
         type: string
         default: main
-      inputs:
-        description: 'Branch or sha made by release-reviews.mjs pack (tracker records and test lists)'
-        type: string
-        default: ''
       stage:
-        description: 'Empty = every check in one run; 1 = before the test site; 2 = once on the test site'
+        description: 'Empty = every check in one run; 1 = before the test site; 2 = on the test site (stage 1 is proven when finishing)'
         type: choice
         options: ['', '1', '2']
-        default: ''
-      stage1_run:
-        description: 'Stage 2 only: the run id of this workflow that ran stage 1'
-        type: string
         default: ''
       shadow:
         description: 'Shadow a release: start no other run; read the runs it made; verdict says "would be"'
@@ -45,7 +37,7 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  actions: write # starts the CI, pre-flight, comparison and audit runs; reads the stage 1 run's brief
+  actions: write # starts the CI, pre-flight, comparison and audit runs
 
 jobs:
   brief:
@@ -61,25 +53,6 @@ jobs:
           node-version: '20'
       - name: Tools for reading offer documents
         run: sudo apt-get update -q && sudo apt-get install -yq poppler-utils unzip
-      - name: Take the inputs
-        if: inputs.inputs != ''
-        env:
-          INPUTS: ${{ inputs.inputs }}
-        run: |
-          set -euo pipefail
-          # Data only, never run: the files are copied out of the fetched commit, not checked out.
-          git fetch -q --depth=1 origin "$INPUTS"
-          mkdir -p "$RUNNER_TEMP/in"
-          for f in manifest.json reviews.txt known-red.txt tests-prod.json tests-candidate.json last-old-tests.json live-values.json; do
-            git cat-file -e "FETCH_HEAD:$f" 2>/dev/null && git show "FETCH_HEAD:$f" > "$RUNNER_TEMP/in/$f" || true
-          done
-      - uses: actions/download-artifact@v4
-        if: inputs.stage == '2'
-        with:
-          name: release-brief-${{ inputs.candidate }}
-          path: stage1
-          run-id: ${{ inputs.stage1_run }}
-          github-token: ${{ github.token }}
       - name: Build the brief
         env:
           GH_TOKEN: ${{ github.token }}
@@ -91,9 +64,8 @@ jobs:
           set -uo pipefail
           args=(--candidate "$CANDIDATE" --ref "$REF" --out release-brief)
           [ "$SHADOW" = "true" ] && args+=(--shadow)
-          [ -d "$RUNNER_TEMP/in" ] && args+=(--inputs "$RUNNER_TEMP/in")
           [ -n "$STAGE" ] && args+=(--stage "$STAGE")
-          [ "$STAGE" = "2" ] && args+=(--stage1 stage1/stage1.json)
+          [ "$STAGE" = "2" ] && args+=(--stage1-off-github)
           code=0
           node scripts/ci/release-brief.mjs "${args[@]}" || code=$?
           [ -f release-brief/brief.md ] && head -c 900000 release-brief/brief.md >> "$GITHUB_STEP_SUMMARY"

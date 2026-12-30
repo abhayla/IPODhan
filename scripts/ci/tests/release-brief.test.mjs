@@ -2,13 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck } from '../release-brief.mjs';
-import { exportProblem, inputArgs, latestFor, packInputs, readReviews, staleExportWarning } from '../release-reviews.mjs';
-import { readKnownRed } from '../release-known-red.mjs';
-import { judgeReleaseGo } from '../release-gaps.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks } from '../release-brief.mjs';
+import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
@@ -421,8 +419,13 @@ function runBrief(args) {
   const preload = new URL('./fixtures-release-stage-fetch.mjs', import.meta.url).href;
   const script = fileURLToPath(new URL('../release-brief.mjs', import.meta.url));
   // install-order-ok: the preload and release-brief.mjs import node builtins and repo scripts only
-  const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...args], { cwd: dir, env, encoding: 'utf8' });
-  return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  const again = (more) => {
+    writeFileSync(log, '');
+    // install-order-ok: the same script and preload as above
+    const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...more], { cwd: dir, env, encoding: 'utf8' });
+    return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  };
+  return { ...again(args), again };
 }
 
 test('stage 1 runs while another release holds the test site and starts nothing on it', () => {
@@ -481,68 +484,49 @@ test('a failed fresh pre-flight reads FAIL even when an older pass exists', asyn
   assert.equal((await preflightCheck({ candidate: C, list: async () => [older], start, shadow: true })).status, 'PASS');
 });
 
-const jsonLines = (dir, name, docs) => {
-  const file = join(dir, name);
-  writeFileSync(file, docs.map((d) => JSON.stringify(d)).join('\n'));
-  return file;
-};
-
-function threadInputs() {
-  const dir = mkdtempSync(join(tmpdir(), 'inputs-'));
-  const reviews = jsonLines(dir, 'reviews.txt', [
-    { id: '20261230-R-X-1', updatedAt: '2026-12-30T10:00:00Z', data: { stage: 'R', sha: C, pr: 1200, verdict: 'PASS', findings: [{ note: 'PRIVATE finding text' }] } },
-    { id: '20261230-REL-X-1', updatedAt: '2026-12-30T11:00:00Z', data: { stage: 'REL', sha: C, verdict: 'GO', go_at: '2026-12-30T16:00:00+05:30', proof_done: '2026-12-30T15:00:00+05:30', audit_done: '2026-12-30T15:00:00+05:30', blockers: 'none', note: 'PRIVATE note' } },
-  ]);
-  const known = { check: 'tests', item: 'desktop | a', row: 'E-1', owner: 'Coordinator', cause: 'PRIVATE cause' };
-  const knownRed = jsonLines(dir, 'known.txt', [{ id: 'r', data: { known_red: [known, { ...known, item: 'desktop | b', cause: '' }], history: 'PRIVATE history' } }]);
-  const list = (sha) => ({ sha, listed: 3, declared_skipped: 0, results: [{ size: 'desktop', name: 'a', status: 'failed', error: 'PRIVATE trace' }, { size: 'desktop', name: 'b', status: 'failed' }, { size: 'phone', name: 'a', status: 'passed' }] });
-  const testsProd = jsonLines(dir, 'live.json', [list(P)]);
-  const testsCandidate = jsonLines(dir, 'new.json', [list(C)]);
-  const lastOld = jsonLines(dir, 'old.json', [{ candidate: P, items: ['desktop | a', 'desktop | b'] }]);
-  const liveValues = jsonLines(dir, 'lv.json', [{ head: C, base: P, verdict: 'PASS', takenAt: new Date().toISOString(), findings: [], unexercised: [], snapshot: 'PRIVATE rows' }]);
-  return { dir, files: { reviews: [reviews], knownRed, testsProd, testsCandidate, lastOld, liveValues } };
-}
-
-test('the inputs sent to GitHub give the same verdict as the thread\'s files and carry no tracker text', () => {
-  const { dir, files } = threadInputs();
-  const out = join(dir, 'bundle');
-  packInputs({ candidate: C, ...files, outDir: out });
-  for (const f of readdirSync(out)) assert.doesNotMatch(readFileSync(join(out, f), 'utf8'), /PRIVATE/, f);
-
-  const got = inputArgs(out, C);
-  assert.deepEqual(got.warnings, []);
-  const now = Date.parse('2026-12-30T12:00:00Z');
-  const verdicts = (a) => {
-    const records = readReviews(a.reviews);
-    const tests = codeTests({ ...a, out: mkdtempSync(join(tmpdir(), 'o-')) }, { prodSha: P, candidate: C, knownRed: readKnownRed(a['known-red']) });
-    return [exportProblem(records, now), judgeReleaseGo({ records, candidate: C }).ok, latestFor(records, 1200).verdict, tests.status,
-      tests.lines.filter((l) => !l.startsWith('old failure ')),
-      judgeLiveValues({ report: JSON.parse(readFileSync(a['live-values'], 'utf8')), candidate: C, prodSha: P, now: Date.now() }).status];
-  };
-  const asThread = { reviews: files.reviews, 'known-red': files.knownRed, 'tests-prod': files.testsProd, 'tests-candidate': files.testsCandidate, 'last-old-tests': files.lastOld, 'live-values': files.liveValues };
-  assert.deepEqual(verdicts(got.args), verdicts(asThread));
-  // An entry with no cause stays refused after packing.
-  assert.equal(verdicts(got.args)[3], 'FAIL');
+test('finishing a GitHub run judges again only what it could not', async () => {
+  const known = 'Coverage and substance audits';
+  const saved = [check('CI on the version', 'FAIL'), check('Rollback', 'PASS'), check('Changes without a review record', 'INPUT MISSING'), check(known, 'FAIL'), check('Public-site audit (audit:prod)', 'PASS')];
+  const redo = (name) => [name, async () => check(name, 'PASS', ['again'])];
+  const got = await finishChecks(saved, Object.fromEntries(saved.map((c) => redo(c.name))));
+  assert.deepEqual(got.map((c) => [c.status, c.lines[0] === 'again']), [['FAIL', false], ['PASS', false], ['PASS', true], ['PASS', true], ['PASS', false]]);
+  // A check the thread cannot judge either stays not passed.
+  assert.equal((await finishChecks(saved, {}))[2].status, 'INPUT MISSING');
 });
 
-test('a missing input still reads INPUT MISSING, and inputs packed for another version count as missing', () => {
-  const { dir, files } = threadInputs();
-  const out = join(dir, 'bundle');
-  packInputs({ candidate: C, reviews: files.reviews, lastOld: 'none', outDir: out });
-  const got = inputArgs(out, C);
-  assert.deepEqual(Object.keys(got.args).sort(), ['last-old-tests', 'reviews']);
-  assert.equal(got.args['last-old-tests'], 'none');
-  const other = inputArgs(out, P);
-  assert.deepEqual(other.args, {});
-  assert.match(other.warnings[0], /packed for/);
-  assert.match(inputArgs(join(dir, 'absent'), C).warnings[0], /no manifest/);
+test('a GitHub run is finished only while what it read still holds', () => {
+  const saved = { candidate: C, prodSha: P, stagingSha: C, shadow: false, finishedAt: '2026-12-30T10:00:00Z' };
+  const why = (over, args = {}) => completeRefusal({ saved: { ...saved, ...over }, candidate: C, prodSha: P, stagingSha: C, shadow: false, now: NOW, ...args });
+  assert.equal(why({}), null);
+  assert.match(why({ candidate: P }), /other version/);
+  assert.match(why({}, { prodSha: C }), /production moved/);
+  assert.match(why({}, { stagingSha: P }), /test site moved/);
+  assert.match(why({ shadow: true }), /shadow/);
+  assert.match(why({ finishedAt: '2026-12-29T10:00:00Z' }), /older than 24 h/);
 });
 
-test('a brief run with no inputs reads them as missing, and one with inputs for it reads them', () => {
-  const bare = runBrief(['--stage', '1', '--out', 'out']);
-  assert.match(bare.stdout, /Live values: this version against live \(D179\) \| INPUT MISSING/);
-  assert.match(bare.stdout, /Changes without a review record \| (INPUT MISSING|FAIL)/);
-  const wrong = runBrief(['--stage', '1', '--out', 'out', '--inputs', 'absent']);
-  assert.match(wrong.stdout, /WARNING: no inputs were read: no manifest/);
-  assert.match(wrong.stdout, /Live values: this version against live \(D179\) \| INPUT MISSING/);
+test('a run with no thread files reads them as missing, and finishing it with them fills only those', () => {
+  const first = runBrief(['--stage', '1', '--out', 'out']);
+  assert.match(first.stdout, /Live values: this version against live \(D179\) \| INPUT MISSING/);
+  assert.doesNotMatch(first.stdout, /GO-READY/);
+  const saved = JSON.parse(readFileSync(join(first.dir, 'out', 'checks.json'), 'utf8'));
+  const report = join(first.dir, 'lv.json');
+  writeFileSync(report, JSON.stringify({ head: saved.candidate, base: saved.prodSha, verdict: 'PASS', takenAt: new Date().toISOString(), findings: [], unexercised: [] }));
+  const done = first.again(['--complete', 'out', '--live-values', report, '--out', 'done']);
+  assert.notEqual(done.status, 2, done.stderr);
+  const after = JSON.parse(readFileSync(join(first.dir, 'done', 'checks.json'), 'utf8'));
+  const status = (s, name) => s.checks.find((c) => c.name.startsWith(name)).status;
+  assert.equal(status(after, 'Live values'), 'PASS');
+  for (const c of saved.checks.filter((x) => x.status !== 'INPUT MISSING')) assert.equal(status(after, c.name), c.status);
+  assert.deepEqual(done.requests.filter((r) => r.startsWith('POST')), []);
+  // The same verdict as one run in a thread that had the file all along.
+  const whole = first.again(['--stage', '1', '--live-values', report, '--out', 'whole']);
+  assert.notEqual(whole.status, 2, whole.stderr);
+  const direct = JSON.parse(readFileSync(join(first.dir, 'whole', 'checks.json'), 'utf8'));
+  assert.deepEqual(after.checks.map((c) => [c.name, c.status]), direct.checks.map((c) => [c.name, c.status]));
+});
+
+test('stage 2 on GitHub runs without the stage 1 record and reads it as missing', () => {
+  const got = runBrief(['--stage', '2', '--stage1-off-github', '--shadow', '--out', 'out']);
+  assert.match(got.stdout, /Stage 1 passed on this version \| INPUT MISSING/, got.stderr);
 });
