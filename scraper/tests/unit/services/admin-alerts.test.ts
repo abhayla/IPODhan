@@ -31,6 +31,8 @@ import {
   type AdminInstantEvent,
   type QueueCountRow,
   type RecordedAdminEvent,
+  type AdminEventType,
+  type DigestSmePart,
 } from '../../../src/services/admin-alerts.js';
 
 interface Received {
@@ -985,5 +987,99 @@ describe('refusals that repeat every day do not push out IPO or SME lines', () =
       });
     }
     expect(bodies.map((b) => b.includes('Once Ltd'))).toEqual([true, true, false]);
+  });
+});
+
+// The Notifier cuts a body at 4,000 characters without a word (src/server.ts), and the window moves on after a send.
+describe('the whole body stays at 3,800 characters or less and nothing left out is lost', () => {
+  const DAY1 = new Date('2026-09-29T03:30:00.000Z');
+  const liveCounts = (n: number): QueueCountRow[] =>
+    Array.from({ length: n }, (_, i) => ({
+      ipoId: `open-${i}`, slug: `open-ipo-${String(i).padStart(2, '0')}-ltd`, companyName: `Open Company ${i} Limited`,
+      status: 'UPCOMING', nearest: '2026-10-05', disagreements: 1, missing: 0,
+    }));
+  const event = (i: number, type: AdminEventType, at: Date): RecordedAdminEvent => ({
+    at: at.toISOString(), type, ipoId: `x-${type}-${i}`, slug: `left-out-company-${i}-limited`, status: 'UPCOMING',
+    field: 'ipos.openDate', detail: 'a -> b', companyName: `Left Out Company ${i} Limited`,
+    record: type === 'symbol-join-refused' ? `Refused Record ${i} Limited` : undefined,
+  });
+
+  async function send(opts: {
+    carried?: RecordedAdminEvent[];
+    jobs?: string[];
+    sme?: DigestSmePart | null;
+    audit?: RecordedAdminEvent[];
+    counts?: QueueCountRow[];
+    days?: number;
+  }) {
+    let carried = opts.carried ?? [];
+    let lastSent: Date | null = null;
+    const claimed = new Set<string>();
+    const bodies: string[] = [];
+    for (let day = 0; day < (opts.days ?? 1); day++) {
+      await runAdminDigest({
+        now: new Date(DAY1.getTime() + day * 86_400_000),
+        env: 'staging',
+        isClaimed: async (k) => claimed.has(k),
+        claim: async (k) => void claimed.add(k),
+        send: async (_s, _t, o) => {
+          bodies.push(o.body ?? '');
+          return { sent: true };
+        },
+        loadQueueCounts: async () => opts.counts ?? liveCounts(40),
+        loadEvents: async () => [],
+        loadAuditEvents: async () => (day === 0 ? (opts.audit ?? []) : []),
+        loadJobFailureLines: async () => (day === 0 ? (opts.jobs ?? []) : []),
+        loadSmePart: async () => opts.sme ?? null,
+        lastSentAt: async () => lastSent,
+        markSent: async (at) => void (lastSent = at),
+        loadCarried: async () => carried,
+        saveCarried: async (e) => void (carried = e),
+      });
+    }
+    return bodies;
+  }
+
+  const smePart = (n: number, failure: string | null): DigestSmePart => ({
+    failure,
+    entries: Array.from({ length: n }, (_, i) => ({ line: `- SME Company ${i} Limited: NII blank ${'y'.repeat(60)}`, accepted: async () => {} })),
+  });
+
+  it("the tester's case: 34 left-out events, a failed SME check and 8 SME lines keep the closing lines", async () => {
+    const [body] = await send({
+      carried: Array.from({ length: 34 }, (_, i) => event(i, 'relaunch-cleared', DAY1)),
+      sme: smePart(8, 'SME category check did not finish: connection refused'),
+      audit: Array.from({ length: 5 }, (_, i) => event(i, 'symbol-join-refused', new Date(DAY1.getTime() - 3_600_000))),
+    });
+    expect(body.length).toBeLessThanOrEqual(3800);
+    expect(body).toMatch(/more IPO\(s\).*\/admin\/conflicts/);
+    expect(body).toContain('check for a second page (5');
+    expect(body).toContain('/admin/audit');
+  });
+
+  it('stays within 3,800 for any mix of jobs, left-out events, SME lines, refusals and IPOs', async () => {
+    let seed = 7;
+    const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let run = 0; run < 400; run++) {
+      const [body] = await send({
+        carried: Array.from({ length: rand(60) }, (_, i) => event(i, rand(3) === 0 ? 'symbol-join-refused' : 'relaunch-cleared', DAY1)),
+        jobs: Array.from({ length: rand(15) }, (_, i) => `- Job ${i} failed once: ${'z'.repeat(rand(250))}`),
+        sme: rand(2) ? smePart(rand(20), rand(2) ? `SME category check did not finish: ${'r'.repeat(rand(220))}` : null) : null,
+        audit: Array.from({ length: rand(20) }, (_, i) => event(i, rand(2) === 0 ? 'symbol-join-refused' : 'relaunch-cleared', new Date(DAY1.getTime() - 3_600_000))),
+        counts: liveCounts(rand(60)),
+      });
+      expect(body.length, `run ${run}`).toBeLessThanOrEqual(3800);
+      expect(body, `run ${run}`).toContain('IPO(s) need attention');
+    }
+  });
+
+  it('a failed-job line that did not fit comes again the next day, once', async () => {
+    const names = ['Data', 'Live', 'Opening', 'Closed', 'Listing', 'Documents', 'Backup', 'Cleanup', 'Sitemap', 'Audit', 'Price', 'Withdrawn'];
+    const jobs = names.map((n) => `- ${n} job failed once, last on 29 Sep 2026, 08:00 IST: ${'e'.repeat(120)}`);
+    const bodies = await send({ jobs, days: 3, counts: [] });
+    expect(bodies[0]).toMatch(/and \d+ more failed job line\(s\), in the next message/);
+    expect(bodies[0]).not.toContain('Withdrawn job failed');
+    for (const n of names) expect(bodies.filter((b) => b.includes(`- ${n} job failed`))).toHaveLength(1);
+    expect(bodies[1]).toContain('- Withdrawn job failed');
   });
 });
