@@ -297,6 +297,27 @@ test('live values: a waiver names every IPO the run did not judge, with its reas
   assert.equal(lv([waived, run, `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: none`]).ok, false);
 });
 
+test('live values: every run line for the head must read in full, and PASS must agree with it', () => {
+  const at = SHA.slice(0, 12);
+  const waived = `Live values: WAIVED @ ${at} - 0 values, the run could not judge two IPOs coordinator (owner) 10:30 IST`;
+  const run = (tail) => `Live values run: @ ${at} 0 values need a waiver${tail}`;
+  const why = `Live IPO not judged @ ${at}: alpha :: its advert is a scan the reader cannot open coordinator (owner) 10:31 IST`;
+  const none = run('; IPOs not judged: none');
+  for (const [name, lines] of [
+    ['trailing text then none', [run('; IPOs not judged: alpha, beta; note'), none]],
+    ['old format then none', [run(''), none]],
+    ['wrapped list', [run('; IPOs not judged: alpha,'), 'beta', why]],
+    ['only a comma', [run('; IPOs not judged: ,')]],
+    ['unreadable sha then none', ['Live values run: the head 0 values need a waiver', none]],
+  ]) assert.equal(lv([waived, ...lines]).ok, false, name);
+  assert.equal(lv([waived, run('; IPOs not judged: alpha; cannot judge'), why]).ok, true);
+  const pass = `Live values: PASS @ ${at}`;
+  assert.equal(lv([pass, run('; IPOs not judged: no-document-ipo')]).ok, true, 'a PASS may list an IPO with no document');
+  assert.equal(lv([pass, `Live values run: @ ${at} 2 values need a waiver; IPOs not judged: none`]).ok, false);
+  assert.equal(lv([pass, run('; IPOs not judged: alpha; cannot judge')]).ok, false);
+  assert.equal(lv([pass, run('; IPOs not judged: none; try-out only')]).ok, false);
+});
+
 test('live values: a try-out run (--slugs or --base) cannot be waived', () => {
   const at = SHA.slice(0, 12);
   const r = lv([`Live values: WAIVED @ ${at} - 0 values, tried out on one IPO only coordinator (owner) 10:30 IST`,
