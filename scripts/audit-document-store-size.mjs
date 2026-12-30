@@ -196,9 +196,11 @@ async function main() {
   if (!url) return console.log('REASONS UNMEASURED: no DATABASE_URL');
   const { decideIpoPurge } = await (await import(pathToFileURL(createRequire(join(release, 'scraper/package.json')).resolve('tsx/esm/api')).href))
     .tsImport(pathToFileURL(join(release, 'scraper/src/services/document-store.ts')).href, import.meta.url);
-  const pg = createRequire(join(release, 'scraper/package.json'))('pg');
-  const client = new pg.Client({ connectionString: url, options: '-c timezone=UTC' });
-  await client.connect();
+  // The release's copy, so `pg` resolves from the release: this checkout has no node_modules.
+  const { createUtcPool, installUtcTimestampParsing } = await import(pathToFileURL(join(release, 'scripts/lib/pg-utc.mjs')).href);
+  installUtcTimestampParsing();
+  const pool = createUtcPool({ connectionString: url, max: 1 });
+  const client = await pool.connect();
   let rows;
   let docs;
   let currentRows;
@@ -216,7 +218,8 @@ async function main() {
     )).rows;
     await client.query('ROLLBACK');
   } finally {
-    await client.end();
+    client.release();
+    await pool.end();
   }
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const env = process.env;
