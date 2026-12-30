@@ -75,6 +75,39 @@ describe('SearchBar keeps what the reader typed', () => {
     expect(pushed()).toEqual([]);
   });
 
+  it('keeps the search of a shared or reloaded link', async () => {
+    mockSearchParams = new URLSearchParams('search=tech&page=1');
+    render(<SearchBar />);
+    await wait(1000);
+    expect(box().value).toBe('tech');
+    expect(pushed()).toEqual([]);
+  });
+
+  it('sends the search again when a filter click replaces it on the way', async () => {
+    const { rerender } = render(<SearchBar />);
+    type('adv');
+    await wait();
+    mockSearchParams = new URLSearchParams('segment=MAINBOARD&page=1');
+    rerender(<SearchBar />);
+    expect(box().value).toBe('adv');
+    expect(pushed().at(-1)).toBe('/dashboard?segment=MAINBOARD&page=1&search=adv');
+  });
+
+  it('lets Back win over a search still on the way', async () => {
+    mockSearchParams = new URLSearchParams('page=2');
+    const { rerender } = render(<SearchBar />);
+    type('adv');
+    await wait();
+    act(() => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    mockSearchParams = new URLSearchParams();
+    rerender(<SearchBar />);
+    await wait();
+    expect(box().value).toBe('');
+    expect(pushed()).toHaveLength(1);
+  });
+
   it('searches for text typed before the page was ready', async () => {
     const container = document.createElement('div');
     container.innerHTML = renderToString(<SearchBar />);

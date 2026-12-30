@@ -370,7 +370,10 @@ test.describe('Phase 5: Personalization Engine', () => {
     const count = Math.min(await cards.count(), 3);
 
     for (let i = 0; i < count; i++) {
-      await openCardAndGoBack(page, cards.nth(i));
+      await cards.nth(i).click();
+      await page.waitForTimeout(300);
+      await page.goBack();
+      await page.waitForTimeout(200);
     }
 
     // Check localStorage

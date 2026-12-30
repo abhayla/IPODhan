@@ -93,12 +93,12 @@ test.describe('Mainboard IPO Prospectus Page', () => {
       await nextButton.click();
 
       // Check URL updated to page 2
-      await page.waitForTimeout(300);
-      expect(page.url()).toContain('page=2');
+      await expect(page).toHaveURL(/page=2/);
 
       // Check Previous button now enabled
       const prevButton = page.locator('button:has-text("Previous")');
       await expect(prevButton).toBeEnabled();
+      expect(page.url()).toContain('page=2');
     }
   });
 

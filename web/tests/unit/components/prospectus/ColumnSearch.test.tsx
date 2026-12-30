@@ -31,6 +31,19 @@ describe('ColumnSearch text box', () => {
     expect(onChange).toHaveBeenCalledWith('abc');
   });
 
+  it('reports the text again when another click replaces it on the way', async () => {
+    const onChange = vi.fn();
+    const box = (addressKey: string) => (
+      <ColumnSearch type="text" value="" addressKey={addressKey} onChange={onChange} />
+    );
+    const { rerender } = render(box(''));
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'abc' } });
+    await wait();
+    rerender(box('page=2'));
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(onChange).toHaveBeenLastCalledWith('abc');
+  });
+
   it('keeps newer letters when the older value comes back from the address', async () => {
     const onChange = vi.fn();
     const { rerender } = render(<ColumnSearch type="text" value="" onChange={onChange} />);

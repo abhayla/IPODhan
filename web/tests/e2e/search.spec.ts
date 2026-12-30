@@ -131,13 +131,17 @@ test.describe('Search Functionality', () => {
     await searchInput.fill('tech');
     await page.waitForTimeout(400);
 
-    const url = page.url();
-    expect(url).toContain('search=tech');
+    await expect(page).toHaveURL(/search=tech/);
 
     // Reload page with same URL
     await page.reload();
 
     // Search input should be populated
+    await expect(searchInput).toHaveValue('tech');
+
+    // A reloaded link used to lose its search after the 300ms pause.
+    await page.waitForTimeout(1500);
+    await expect(page).toHaveURL(/search=tech/);
     await expect(searchInput).toHaveValue('tech');
   });
 
@@ -154,9 +158,8 @@ test.describe('Search Functionality', () => {
     await searchInput.fill('tech');
     await page.waitForTimeout(400);
 
-    // URL should contain both params
-    const url = page.url();
-    expect(url).toContain('search=tech');
+    // URL should contain both params (the page change takes a server round trip)
+    await expect(page).toHaveURL(/search=tech/);
   });
 
   test('should reset page to 1 when search changes', async ({ page }) => {

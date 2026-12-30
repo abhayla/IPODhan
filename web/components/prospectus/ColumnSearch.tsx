@@ -26,6 +26,8 @@ interface ColumnSearchProps {
   type: 'text' | 'select';
   placeholder?: string;
   value: string;
+  /** The page's query string; see useUrlSyncedText. */
+  addressKey?: string;
   onChange: (value: string) => void;
   options?: { label: string; value: string }[];
   debounceMs?: number;
@@ -43,6 +45,7 @@ export function ColumnSearch({
   type,
   placeholder = '',
   value,
+  addressKey,
   onChange,
   options = [],
   debounceMs = 300,
@@ -53,7 +56,7 @@ export function ColumnSearch({
     text,
     containerRef,
     type: typeText,
-  } = useUrlSyncedText({ urlValue: value, onWrite: onChange, delayMs: debounceMs });
+  } = useUrlSyncedText({ urlValue: value, addressKey, onWrite: onChange, delayMs: debounceMs });
 
   // Text Input
   if (type === 'text') {

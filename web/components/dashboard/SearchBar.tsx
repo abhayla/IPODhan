@@ -65,6 +65,7 @@ export function SearchBar() {
     commit,
   } = useUrlSyncedText({
     urlValue: searchParams.get('search') || '',
+    addressKey: searchParams.toString(),
     onWrite: updateSearchParam,
     toUrlValue: toSearchParam,
   });
