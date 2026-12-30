@@ -36,7 +36,7 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
@@ -47,6 +47,8 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',
   'sme-nii-market-maker': "NII still counts the market maker's shares",
+  // A failed-job line that did not fit, kept for the next message; `record` holds the whole line.
+  'job-failed': 'Job failed',
 };
 
 /**
@@ -130,7 +132,7 @@ export interface RecordedAdminEvent {
 }
 
 type Send = (
-  severity: 'P2',
+  severity: 'P1' | 'P2',
   title: string,
   opts: { body?: string; type?: string; dedupeKey?: string }
 ) => Promise<OwnerAlertResult>;
@@ -393,10 +395,33 @@ export const DIGEST_MAX_IPOS = 25;
 
 /** A message is one Telegram message; the job lines and the SME part are kept inside it. */
 export const DIGEST_MAX_CHARS = 4096;
-/** Room for the title, the IPO list's first line and its closing "more IPO(s)" line. */
-const DIGEST_FIXED_CHARS = 500;
-/** The title and the line break under it. */
-const DIGEST_TITLE_CHARS = 120;
+/** The Notifier cuts a body at 4,000 characters without a word, so ours stays below that. */
+export const DIGEST_MAX_BODY_CHARS = 3800;
+/** Room for the IPO list's first line, its closing "more IPO(s)" line and the refusals' first line. */
+const DIGEST_FIXED_CHARS = 600;
+/** Room for one section's closing "... and N more" line. */
+const DIGEST_REST_LINE_CHARS = 80;
+/** The most the failed-job lines take, so the rest of the digest always has room. */
+const DIGEST_MAX_JOB_CHARS = 1500;
+
+/** The failed-job lines that fit; the ones left out are counted and returned, to be kept for the next message. */
+function fitJobPart(jobLines: string[]): { lines: string[]; left: string[] } {
+  if (jobLines.length === 0) return { lines: [], left: [] };
+  const lines = ['Jobs that failed:'];
+  let used = lines[0].length;
+  for (const line of jobLines) {
+    if (used + line.length + 1 > DIGEST_MAX_JOB_CHARS) break;
+    used += line.length + 1;
+    lines.push(line);
+  }
+  const left = jobLines.slice(lines.length - 1);
+  if (left.length > 0) lines.push(`... and ${left.length} more failed job line(s), in the next message`);
+  return { lines, left };
+}
+
+const jobEvent = (line: string, at: Date): RecordedAdminEvent => ({
+  at: at.toISOString(), type: 'job-failed', ipoId: 'job', slug: 'job', status: '', field: '', detail: '', record: line,
+});
 
 export interface DigestSmeEntry {
   line: string;
@@ -415,7 +440,7 @@ function fitSmePart(part: DigestSmePart | null, room: number): { lines: string[]
   if (!part || (!part.failure && part.entries.length === 0)) return { lines: [], listed: [] };
   const lines = ['SME category figures:', ...(part.failure ? [part.failure] : [])];
   const listed: DigestSmeEntry[] = [];
-  let used = lines.join('\n').length;
+  let used = lines.join('\n').length + DIGEST_REST_LINE_CHARS;
   for (const entry of part.entries) {
     if (used + entry.line.length + 1 > room) break;
     used += entry.line.length + 1;
@@ -476,7 +501,10 @@ function fitCarried(carried: RecordedAdminEvent[], room: number): { lines: strin
   let missing = 0;
   for (const group of groups.values()) {
     const e = group[0];
-    const line = `- ${e.companyName ?? e.slug} (${e.status}): ${eventLabel(e)} on ${eventDay(e.at)} - ${editorLink(e.slug)}`;
+    const line =
+      e.type === 'job-failed' && e.record
+        ? e.record
+        : `- ${e.companyName ?? e.slug} (${e.status}): ${eventLabel(e)} on ${eventDay(e.at)} - ${editorLink(e.slug)}`;
     if (missing === 0 && used + line.length + 1 <= room) {
       used += line.length + 1;
       lines.push(line);
@@ -518,7 +546,7 @@ function refusalPart(refusals: RecordedAdminEvent[][], room: number): { lines: s
   if (refusals.length === 0) return { lines: [], omitted: [] };
   const lines = [`Not joined by symbol, check for a second page (${refusals.length}): ${publicBaseUrl()}/admin/audit`];
   const omitted: RecordedAdminEvent[] = [];
-  let used = lines[0].length;
+  let used = lines[0].length + DIGEST_REST_LINE_CHARS;
   for (const group of refusals) {
     const e = group[group.length - 1];
     const line = `- ${e.record ?? e.detail} not joined to ${e.companyName ?? e.slug} (${e.status}), ${eventDay(e.at)} - ${editorLink(e.slug)}`;
@@ -529,6 +557,8 @@ function refusalPart(refusals: RecordedAdminEvent[][], room: number): { lines: s
       omitted.push(...group);
     }
   }
+  const unshown = refusals.length - (lines.length - 1);
+  if (unshown > 0) lines.push(`... and ${unshown} more not shown here, in the next message`);
   return { lines, omitted };
 }
 
@@ -662,23 +692,28 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
-  const jobPart = jobLines.length === 0 ? [] : ['Jobs that failed:', ...jobLines];
-  const room = DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - jobPart.join('\n').length;
-  const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room);
-  const sme = fitSmePart(deps.loadSmePart ? await deps.loadSmePart(now) : null, room - earlier.lines.join('\n').length);
-  const before = [...jobPart, ...earlier.lines, ...sme.lines].join('\n');
+  const jobPart = fitJobPart(jobLines);
+  const room = DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - jobPart.lines.join('\n').length;
+  const smePart = deps.loadSmePart ? await deps.loadSmePart(now) : null;
+  // The SME heading, its failure line and its closing line are printed whatever room is left.
+  const smeFixed = smePart ? fitSmePart(smePart, 0).lines.join('\n').length + DIGEST_REST_LINE_CHARS : 0;
+  const earlier = fitCarried(carried.filter((e) => !isRefusal(e)), room - smeFixed - DIGEST_REST_LINE_CHARS);
+  const sme = fitSmePart(smePart, room - earlier.lines.join('\n').length);
+  const before = [...jobPart.lines, ...earlier.lines, ...sme.lines].join('\n');
   const digest = buildAdminDigest(counts, events, {
     env,
     day,
     windowLabel: last ? `since the last digest (${since.toISOString()})` : undefined,
     // A line past the channel's limit is cut or refused there, after it was counted as sent.
-    maxListChars: DIGEST_MAX_CHARS - DIGEST_FIXED_CHARS - before.length,
-    maxBodyChars: DIGEST_MAX_CHARS - DIGEST_TITLE_CHARS - before.length,
+    maxListChars: DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - before.length,
+    maxBodyChars: DIGEST_MAX_BODY_CHARS - before.length - 1,
   });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
-  const body = [...jobPart, ...earlier.lines, ...sme.lines, digest.body].join('\n');
+  const body = [...jobPart.lines, ...earlier.lines, ...sme.lines, digest.body].join('\n');
   const title = jobLines.length === 0 ? digest.title : `${digest.title}, ${jobLines.length} job(s) failed`;
-  const out = await deps.send('P2', title, { body, type: 'admin-digest', dedupeKey: key });
+  // P1 and no `type`: the Notifier queues P2 into its own digest, which prints titles only, and it keeps the
+  // channels a type was first seen with. It answers before Telegram does, so a later refusal is not seen here.
+  const out = await deps.send('P1', title, { body, dedupeKey: key });
   if (!out.sent) {
     logger.warn({ key, reason: out.reason }, 'Admin digest NOT sent - will retry on the next data wake');
     return { ...base, due: true, ipos: digest.ipos, reason: out.reason ?? 'unknown' };
@@ -686,7 +721,8 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   try {
     await deps.claim(key);
     // Saved before the window moves: if this write fails the next digest reads the same window again.
-    const cut = [...earlier.left, ...digest.omitted];
+    // Job lines first: they are listed first in the next message.
+    const cut = [...jobPart.left.map((line) => jobEvent(line, now)), ...earlier.left, ...digest.omitted];
     if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
     if (deps.markSent) await deps.markSent(now);
     const cutIds = new Set(cut.map((e) => e.auditId));
