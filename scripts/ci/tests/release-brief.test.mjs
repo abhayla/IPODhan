@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
@@ -486,7 +486,7 @@ test('a failed fresh pre-flight reads FAIL even when an older pass exists', asyn
 
 test('finishing a GitHub run judges again only what it could not', async () => {
   const known = 'Coverage and substance audits';
-  const saved = [check('CI on the version', 'FAIL'), check('Rollback', 'PASS'), check('Changes without a review record', 'INPUT MISSING'), check(known, 'FAIL'), check('Public-site audit (audit:prod)', 'PASS')];
+  const saved = [check('CI on the version', 'FAIL'), check('Rollback', 'PASS'), check('Changes without a review record', 'INPUT MISSING'), { ...check(known, 'FAIL'), listCouldClear: true }, check('Public-site audit (audit:prod)', 'PASS')];
   const redo = (name) => [name, async () => check(name, 'PASS', ['again'])];
   const got = await finishChecks(saved, Object.fromEntries(saved.map((c) => redo(c.name))));
   assert.deepEqual(got.map((c) => [c.status, c.lines[0] === 'again']), [['FAIL', false], ['PASS', false], ['PASS', true], ['PASS', true], ['PASS', false]]);
@@ -529,4 +529,59 @@ test('a run with no thread files reads them as missing, and finishing it with th
 test('stage 2 on GitHub runs without the stage 1 record and reads it as missing', () => {
   const got = runBrief(['--stage', '2', '--stage1-off-github', '--shadow', '--out', 'out']);
   assert.match(got.stdout, /Stage 1 passed on this version \| INPUT MISSING/, got.stderr);
+});
+
+// ---- review 20261230-R-W14-03-1: three ways to a false pass ----
+
+test('B1: stage 2 on GitHub starts a fresh pre-flight, since no stage 1 record says live has not moved', () => {
+  assert.equal(needsFreshPreflight({ offGithub: true, record: null, prodSha: P }), true);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: { prodSha: C }, prodSha: P }), true);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: { prodSha: P }, prodSha: P }), false);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: null, prodSha: P }), false);
+});
+
+test('B2: finishing judges only the saved runs, never a newer one', async () => {
+  const asked = [];
+  const send = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url).split('/repos/abhayla/IPODhan/')[1]);
+    const body = String(url).includes('/jobs?') ? { jobs: [] } : { id: 5, status: 'completed', conclusion: 'failure' };
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  try {
+    const mode = { shadow: true, pinned: { staging: 5 }, since: '2026-12-30T00:00:00Z', candidate: C };
+    assert.equal(await slotRun('reference-diff-guard.yml', 'main', 'staging', { slot: 'staging' }, mode), null);
+    assert.equal(await slotRun('reference-diff-guard.yml', 'main', 'prod', { slot: 'prod' }, mode), null);
+  } finally {
+    globalThis.fetch = send;
+  }
+  assert.deepEqual(asked, ['actions/runs/5', 'actions/runs/5/jobs?per_page=50']);
+});
+
+test('B2: a saved FAIL is judged again only when the missing accepted list could clear it', async () => {
+  const name = 'Coverage and substance audits';
+  const again = { [name]: async () => check(name, 'PASS') };
+  assert.equal((await finishChecks([check(name, 'FAIL')], again))[0].status, 'FAIL');
+  assert.equal((await finishChecks([{ ...check(name, 'FAIL'), listCouldClear: true }], again))[0].status, 'PASS');
+});
+
+test('B2: the public-site audit is judged again from the failures the run read', () => {
+  const failures = { staging: [['pages up', '3 rows']], prod: [['pages up', '3 rows']] };
+  const entry = { check: 'audit-prod', item: 'pages up', site: '3 rows', cause: 'c', row: 'r', owner: 'o' };
+  assert.equal(judgeSaved(failures, [entry], true).status, 'PASS');
+  assert.equal(judgeSaved(failures, [], true).status, 'FAIL');
+  assert.equal(judgeSaved({ staging: [['new one', '1']], prod: [] }, [entry], true).status, 'FAIL');
+});
+
+test('B3: finishing keeps the time of the run it finishes', () => {
+  const first = runBrief(['--stage', '1', '--out', 'out']);
+  const file = join(first.dir, 'out', 'checks.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const old = new Date(Date.now() - 23 * 3_600_000).toISOString();
+  writeFileSync(file, JSON.stringify({ ...saved, startedAt: old, finishedAt: old, run: '77' }));
+  const done = first.again(['--complete', 'out', '--out', 'done']);
+  assert.notEqual(done.status, 2, done.stderr);
+  for (const name of ['checks.json', 'stage1.json']) assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', name), 'utf8')).finishedAt, old, name);
+  assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', 'checks.json'), 'utf8')).run, '77');
+  assert.match(done.stdout, /run 77/);
 });

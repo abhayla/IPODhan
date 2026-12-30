@@ -21,7 +21,7 @@ on:
         type: string
         default: main
       stage:
-        description: 'Empty = every check in one run; 1 = before the test site; 2 = on the test site (stage 1 is proven when finishing)'
+        description: 'Empty = one run without the CI and live-values checks; 1 = before the test site; 2 = on the test site (stage 1 is proven when finishing)'
         type: choice
         options: ['', '1', '2']
         default: ''

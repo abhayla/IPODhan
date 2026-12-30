@@ -301,6 +301,9 @@ export const queueBusy = (runs) => runs.some((r) => ['queued', 'pending', 'waiti
 
 // ---- finishing a run made on GitHub ----
 
+/** An earlier pre-flight pass stands only while live is what stage 1 read; without that record nobody can tell. */
+export const needsFreshPreflight = ({ offGithub, record, prodSha }) => Boolean(offGithub) || (Boolean(record) && record.prodSha !== prodSha);
+
 const STAGE_1 = 'Stage 1 passed on this version';
 const TESTS_CHECK = 'Code tests on production and the candidate (D178)';
 const COMPARISON = 'Chittorgarh list comparison (staging against production)';
@@ -308,8 +311,6 @@ const AUDITS = 'Coverage and substance audits';
 const SITE_AUDIT = 'Public-site audit (audit:prod)';
 const PICKS = 'Cherry-picked changes are the reviewed ones';
 const UNREVIEWED = 'Changes without a review record';
-// Without the accepted red list these fail on an item the list may hold, so any result but PASS is judged again.
-const NEEDS_KNOWN_RED = [COMPARISON, AUDITS, SITE_AUDIT];
 
 /** Why the saved run may not be finished, or null. Its results hold only for what it read. */
 export function completeRefusal({ saved, candidate, prodSha, stagingSha, shadow, now }) {
@@ -321,12 +322,12 @@ export function completeRefusal({ saved, candidate, prodSha, stagingSha, shadow,
   return null;
 }
 
-/** Every saved result stays, except one that lacked a file only the thread holds. */
+/** Every saved result stays, except one that lacked a file, or failed only on items the missing list may hold. */
 export async function finishChecks(saved, again) {
   const out = [];
   for (const c of saved) {
-    const redo = c.status === 'INPUT MISSING' || (NEEDS_KNOWN_RED.includes(c.name) && c.status !== 'PASS');
-    out.push(redo && again[c.name] ? await again[c.name]() : c);
+    const redo = c.status === 'INPUT MISSING' || c.listCouldClear === true;
+    out.push(redo && again[c.name] ? await again[c.name](c) : c);
   }
   return out;
 }
@@ -713,7 +714,7 @@ function preflight(candidate, ref, shadow, { fresh = false, waitForQueue = false
 
 // The run of one slot to judge, with its log. A live brief starts it; a shadow takes the newest finished one the
 // release already made. Either way the log must name the slot, so another slot's run is never read in its place.
-async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, prodSha }) {
+export async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, prodSha, pinned }) {
   // The comparison guard prints its code folder, not what production serves, so only the audit run is tied to it.
   const tied = workflow === 'audit-readings.yml' ? prodSha : undefined;
   const names = (log) => runMatches(log, { slot, candidate, releaseGate: inputs.release_gate === 'true', prodSha: tied });
@@ -721,6 +722,8 @@ async function slotRun(workflow, ref, slot, inputs, { shadow, since, candidate, 
     const job = (await jobLogs(run.id)).find((j) => names(j.log));
     return job ? { run, log: job.log, conclusion: job.conclusion } : null;
   };
+  // Finishing a saved run reads that run's own runs: a later one may pass where they did not.
+  if (pinned) return pinned[slot] ? jobOf(await api(`actions/runs/${pinned[slot]}`)) : null;
   if (!shadow) return jobOf(await dispatch(workflow, ref, inputs));
   const done = (await runsOf(workflow)).filter((r) => r.status === 'completed' && !['cancelled', 'skipped'].includes(r.conclusion) && r.created_at >= since);
   for (const run of done.slice(0, 8)) {
@@ -736,6 +739,7 @@ async function comparison(ref, mode) {
   const name = COMPARISON;
   const lines = [];
   let status = 'PASS';
+  const runs = {};
   // Production first: the staging run is judged against the stored production run.
   for (const inputs of [{ slot: 'prod' }, { slot: 'staging', release_gate: 'true' }]) {
     if (inputs.slot === 'prod' && mode.prodIsCandidate) {
@@ -750,6 +754,7 @@ async function comparison(ref, mode) {
       lines.push(noRun(inputs.slot, mode.since));
       continue;
     }
+    runs[inputs.slot] = got.run.id;
     const log = guardLines(got.log);
     lines.push(`${inputs.slot}: ${got.conclusion} ${got.run.html_url}`, ...capped(log.map((l) => `${inputs.slot} ${l.trim()}`), 30));
     if (inputs.slot === 'staging' && got.conclusion !== 'success') {
@@ -763,7 +768,7 @@ async function comparison(ref, mode) {
     }
     if (inputs.slot === 'prod' && !log.some((l) => l.startsWith('Against '))) status = 'FAIL';
   }
-  return check(name, status, lines);
+  return { ...check(name, status, lines), runs };
 }
 
 async function auditRuns(ref, mode) {
@@ -771,10 +776,12 @@ async function auditRuns(ref, mode) {
   const read = {};
   const links = [];
   let stagingLog = '';
+  const runs = {};
   for (const slot of ['prod', 'staging']) {
     const got = await slotRun('audit-readings.yml', ref, slot, { slot }, mode);
     if (!got && slot === 'prod') mode.warnings.push(`no production audit run matched this cut since ${ist(new Date(mode.since))}: staging cannot be judged against production`);
     if (!got) return check(name, mode.shadow ? 'NOT RUN' : 'FAIL', [mode.shadow ? noRun(slot, mode.since) : `the ${slot} run is not of this slot and candidate`]);
+    runs[slot] = got.run.id;
     read[slot] = auditReadings(got.log);
     if (slot === 'staging') stagingLog = got.log;
     links.push(`${slot}: ${got.run.html_url}`);
@@ -790,13 +797,14 @@ async function auditRuns(ref, mode) {
   const { worse, shared } = compareFailures(staging, prod, failureSize);
   const judged = judgeAuditFailures(staging, prod, stagingLog, mode.knownRed);
   const status = knownRedStatus(judged.ok, { knownRedGiven: mode.knownRedGiven, worse: worse.length });
-  return check(name, status, [
+  const listCouldClear = status === 'FAIL' && !mode.knownRedGiven;
+  return { runs, listCouldClear, ...check(name, status, [
     ...(status === 'INPUT MISSING' ? [KNOWN_RED_MISSING] : []),
     ...links,
     ...judged.lines,
     ...worse.map((n) => `new or larger on staging: ${n} (staging ${staging.get(n)}, production ${prod.get(n) ?? 0})`),
     ...shared.map((n) => `failing on production too: ${n} (staging ${staging.get(n)}, production ${prod.get(n)})`),
-  ]);
+  ]) };
 }
 
 async function auditProd(known, knownRedGiven) {
@@ -809,10 +817,18 @@ async function auditProd(known, knownRedGiven) {
     const broken = finished ? auditBroken(code, failures[slot]) : `did not finish (exit ${code})`;
     if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${out.trim().slice(-200)}`]);
   }
-  const judged = judgeSiteFailures(failures.staging, failures.prod, known, failureSize);
-  const worse = [...failures.staging].filter(([n, v]) => !failures.prod.has(n) || failureSize(v) > failureSize(failures.prod.get(n))).length;
+  return judgeSaved({ staging: [...failures.staging], prod: [...failures.prod] }, known, knownRedGiven);
+}
+
+/** The public-site audit's verdict from the failures a run read, so finishing it never reads the sites again. */
+export function judgeSaved(failures, known, knownRedGiven) {
+  const staging = new Map(failures.staging);
+  const prod = new Map(failures.prod);
+  const judged = judgeSiteFailures(staging, prod, known, failureSize);
+  const worse = [...staging].filter(([n, v]) => !prod.has(n) || failureSize(v) > failureSize(prod.get(n))).length;
   const status = knownRedStatus(judged.ok, { knownRedGiven, worse });
-  return check(name, status, status === 'INPUT MISSING' ? [KNOWN_RED_MISSING, ...judged.lines] : judged.lines);
+  const lines = status === 'INPUT MISSING' ? [KNOWN_RED_MISSING, ...judged.lines] : judged.lines;
+  return { ...check(SITE_AUDIT, status, lines), failures, listCouldClear: status === 'FAIL' && !knownRedGiven };
 }
 
 const readJson = (file) => (file ? JSON.parse(readFileSync(file, 'utf8')) : null);
@@ -923,10 +939,17 @@ async function main() {
   }
 
   const change = await changes(candidate, prodSha, args.reviews);
+  // A finished run is only as fresh as the run it finishes: its 24 h never start again.
+  const ranAt = () => ({
+    startedAt: saved ? (saved.startedAt ?? saved.finishedAt) : started.toISOString(),
+    finishedAt: saved ? saved.finishedAt : new Date().toISOString(),
+    run: saved ? saved.run : (process.env.GITHUB_RUN_ID ?? null),
+  });
   const finish = (checks) => {
-    const state = { candidate, prodSha, stagingSha, stage: runStage ?? null, shadow, finishedAt: new Date().toISOString(), run: process.env.GITHUB_RUN_ID ?? null, checks };
+    const state = { candidate, prodSha, stagingSha, stage: runStage ?? null, shadow, ...ranAt(), checks };
     writeFileSync(`${args.out}/checks.json`, `${JSON.stringify(state, null, 1)}\n`);
-    const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, stage: runStage, startedIst: ist(started), finishedIst: ist(), checks, prLines: change.prLines, warnings: mode.warnings });
+    const warnings = saved ? [...mode.warnings, `finished ${ist()} from run ${saved.run ?? '(made in a thread)'}; the times below are that run's`] : mode.warnings;
+    const brief = renderBrief({ candidate, prodSha, stagingSha, shadow, stage: runStage, startedIst: ist(new Date(state.startedAt)), finishedIst: ist(new Date(state.finishedAt)), checks, prLines: change.prLines, warnings });
     writeFileSync(`${args.out}/brief.md`, brief);
     console.log('-----BEGIN RELEASE BRIEF-----');
     console.log(brief);
@@ -937,7 +960,7 @@ async function main() {
   const liveValues = () => guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() }));
   const writeStage1 = (checks, v) => {
     const early = checks.filter((c) => [CI_CHECK, LIVE_CHECK].includes(c.name));
-    const out = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: new Date().toISOString(), checks: early };
+    const out = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: ranAt().finishedAt, checks: early };
     writeFileSync(`${args.out}/stage1.json`, `${JSON.stringify(out, null, 1)}\n`);
   };
 
@@ -947,9 +970,9 @@ async function main() {
       [LIVE_CHECK]: liveValues,
       [TESTS_CHECK]: tests,
       [REVIEW_GO]: () => guarded(REVIEW_GO, () => reviewGo(candidate, args)),
-      [COMPARISON]: () => guarded(COMPARISON, () => comparison(args.ref, mode)),
-      [AUDITS]: () => guarded(AUDITS, () => auditRuns(args.ref, mode)),
-      [SITE_AUDIT]: () => guarded(SITE_AUDIT, () => auditProd(mode.knownRed, mode.knownRedGiven)),
+      [COMPARISON]: (c) => guarded(COMPARISON, () => comparison(args.ref, { ...mode, pinned: c.runs ?? {} })),
+      [AUDITS]: (c) => guarded(AUDITS, () => auditRuns(args.ref, { ...mode, pinned: c.runs ?? {} })),
+      [SITE_AUDIT]: (c) => (c.failures ? judgeSaved(c.failures, mode.knownRed, mode.knownRedGiven) : c),
       [STAGE_1]: async () => {
         const got = args.stage1 && existsSync(args.stage1) ? readJson(args.stage1) : null;
         const refusal = stageRefusal({ record: got, candidate, prodSha, now: Date.now(), contains: isAncestor });
@@ -988,7 +1011,7 @@ async function main() {
   const checks = [...(record?.checks ?? [])];
   if (args['stage1-off-github']) checks.push(inputMissing(STAGE_1, ['stage 1 is finished by the release thread, which holds its files: --complete with --stage1']));
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
-  checks.push(await guarded(PREFLIGHT, () => preflight(candidate, args.ref, shadow, { fresh: Boolean(record) && record.prodSha !== prodSha })));
+  checks.push(await guarded(PREFLIGHT, () => preflight(candidate, args.ref, shadow, { fresh: needsFreshPreflight({ offGithub: args['stage1-off-github'], record, prodSha }) })));
   checks.push(await guarded(COMPARISON, () => comparison(args.ref, mode)));
   checks.push(await guarded(AUDITS, () => auditRuns(args.ref, mode)));
   checks.push(await guarded(SITE_AUDIT, () => auditProd(mode.knownRed, mode.knownRedGiven)));
