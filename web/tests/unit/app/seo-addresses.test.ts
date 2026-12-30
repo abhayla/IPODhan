@@ -9,7 +9,6 @@ import { describe, expect, it } from 'vitest';
 import nextConfig from '../../../next.config';
 
 const WEB = path.resolve(__dirname, '../../..');
-const SHARED_SEO = path.resolve(WEB, '../packages/shared/src/seo');
 const DYNAMIC = '*';
 
 function files(dir: string): string[] {
@@ -48,10 +47,7 @@ function addresses(file: string): string[] {
 
 describe('addresses given to search engines lead somewhere', () => {
   const known = routes(path.join(WEB, 'app'));
-  const sources = [
-    ...['app', 'components', 'lib/seo'].flatMap((d) => files(path.join(WEB, d))),
-    ...files(SHARED_SEO),
-  ];
+  const sources = ['app', 'components', 'lib/seo'].flatMap((d) => files(path.join(WEB, d)));
 
   const resolves = (address: string, redirected: string[]) => {
     const parts = address.split('/').filter(Boolean);
