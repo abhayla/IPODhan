@@ -79,17 +79,24 @@ async function ingest(rec: {
   symbol?: string | null;
   isin?: string | null;
 }, override?: { by: string; reason: string }): Promise<'bound' | 'created' | 'held'> {
-  const bound = await resolveIpoRow(repo!, {
-    companyName: rec.companyName,
-    normalizedName: normalizeCompanyNameForMatching(rec.companyName),
-    slug: generateIPOSlug(rec.companyName),
-    symbol: rec.symbol ?? null,
-    isin: rec.isin ?? null,
-    openDate: rec.openDate,
-    priceRangeMin: rec.priceRangeMin,
-    segment: rec.segment,
-  });
-  if (bound) return 'bound';
+  // With the join switch on the resolver itself may hold (requirement 1.18), also on a price band alone beside a
+  // listed page (S2: held, as with the switch off); a human override then creates.
+  try {
+    const bound = await resolveIpoRow(repo!, {
+      companyName: rec.companyName,
+      normalizedName: normalizeCompanyNameForMatching(rec.companyName),
+      slug: generateIPOSlug(rec.companyName),
+      symbol: rec.symbol ?? null,
+      isin: rec.isin ?? null,
+      openDate: rec.openDate,
+      priceRangeMin: rec.priceRangeMin,
+      segment: rec.segment,
+    });
+    if (bound) return 'bound';
+  } catch (e) {
+    if (!(e instanceof IdentityHeldForReviewError)) throw e;
+    if (!override) return 'held';
+  }
   try {
     await repo!.create({
       companyName: rec.companyName,
@@ -138,7 +145,11 @@ afterAll(async () => {
   await pool?.end();
 });
 
-describe.skipIf(!DATABASE_URL)('OD-68 matching on the real resolver + create path (ipodhan_test)', () => {
+describe.skipIf(!DATABASE_URL).each(['false', 'true'])('OD-68 matching on the real resolver + create path (ipodhan_test), join switch %s', (join) => {
+  let before: string | undefined;
+  beforeAll(() => { before = process.env.ENABLE_EARLY_PAGE_JOIN; process.env.ENABLE_EARLY_PAGE_JOIN = join; });
+  afterAll(() => { if (before === undefined) delete process.env.ENABLE_EARLY_PAGE_JOIN; else process.env.ENABLE_EARLY_PAGE_JOIN = before; });
+
   it('S1/S7 Rays of Belief: the aggregator shape "Rays of Belief Ltd. O" (price 0, no symbol) lands in the ONE existing row', async () => {
     const outcome = await ingest({ companyName: 'Rays of Belief Ltd. O', openDate: '2026-09-01', priceRangeMin: null, segment: 'MAINBOARD' });
     const rows = await rowsFolding('rays of belief');

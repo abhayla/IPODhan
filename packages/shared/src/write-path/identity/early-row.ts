@@ -1,5 +1,6 @@
 // Requirement 1.18 (D255): does a later exchange record join the early page made from the list? One fixed rule,
 // never a person, read by the live join and by the recorder.
+import { stripPageStatusToken } from '../../utils/identity-decoration';
 import { daysBetweenIso } from './link-score';
 import type { IdentityRules } from './rules';
 
@@ -29,8 +30,11 @@ const plainWords = (name: string, expand: boolean) =>
     .flatMap((w) => (expand ? SHORT_FORMS[w] ?? w : w).split(' '))
     .filter((w) => w && !IGNORED_WORDS.has(w));
 
-/** A stored name may still carry the exchange's title text after "Limited - ..." (OD-68): it is not part of the name. */
-const untitled = (name: string) => name.replace(/(\b(?:limited|ltd)\b\.?)\s*-\s+.*$/i, '$1');
+/**
+ * A name may carry a source's page-status token ("Ltd. O") or the exchange's title text after "Limited - ..."
+ * (OD-68): neither is part of the name.
+ */
+const untitled = (name: string) => stripPageStatusToken(name).replace(/(\b(?:limited|ltd)\b\.?)\s*-\s+.*$/i, '$1');
 
 /** Words in brackets are words of the name; only (India), and a bracket repeating the name's own words, add nothing. */
 const nameWords = (name: string, expand = true) => {

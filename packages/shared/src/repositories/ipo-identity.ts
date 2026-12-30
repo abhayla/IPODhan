@@ -42,7 +42,9 @@
  */
 import { isHiddenIpo, type ScraperWriteBlockFacts } from '../services/scraper-write-block';
 import { logger } from '../logger';
-import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK } from '../write-path/identity/early-row';
+import { companyNameRelation, decideEarlyJoin, EARLY_HOLD_MARK, judgeEarlyPage } from '../write-path/identity/early-row';
+import { keyPageIsDoubtful } from '../write-path/identity/early-join-wrong-key';
+import { DEFAULT_IDENTITY_RULES } from '../write-path/identity/rules';
 import { foldCompanyIdentity } from '../utils/company-identity-fold';
 import {
   stripIdentityNameDecoration,
@@ -493,14 +495,16 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
   return v ? v : null;
 }
 
-const earlyPageJoinOn = () => process.env.ENABLE_EARLY_PAGE_JOIN === 'true';
+/** OD-111: an admin create is not an exchange record, so it is created as with the switch off. */
+const earlyPageJoinOn = (identity: Pick<IpoIdentity, 'holdOrigin'>) =>
+  process.env.ENABLE_EARLY_PAGE_JOIN === 'true' && identity.holdOrigin !== 'admin-create';
 
 /**
  * The exchange whose record the early-page rule judges. UNKNOWN: no source key at all, so it may be an exchange's.
  * Null: switch off, another source's record (the list), or a type that is never a new listing (OFS, rights).
  */
 function earlyJoinExchange(identity: IpoIdentity): 'NSE' | 'BSE' | 'UNKNOWN' | null {
-  if (!earlyPageJoinOn()) return null;
+  if (!earlyPageJoinOn(identity)) return null;
   // An exchange types some new issues FPO: they are judged like any other.
   if (identity.offeringType && identity.offeringType !== 'IPO' && identity.offeringType !== 'FPO') return null;
   const sources = new Set((identity.sourceKeys ?? []).map((k) => k.source));
@@ -537,18 +541,7 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
   // A known CIN or ISIN that differs proves another company (OD-69): that page is neither joined nor waited for.
   const isin = normalizeSourceKeyValue(identity.isin);
   const candidates = rows.filter((r) => !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin));
-  const decision = decideEarlyJoin(
-    {
-      name: identity.companyName,
-      segment: identity.segment ?? null,
-      openDate: toCalendarDateString(identity.openDate ?? null),
-      closeDate: toCalendarDateString(identity.closeDate ?? null),
-      priceMin: Number(identity.priceRangeMin) || null,
-      priceMax: Number(identity.priceRangeMax) || null,
-    },
-    candidates,
-    rules
-  );
+  const decision = decideEarlyJoin(earlyRecord(identity), candidates, rules);
   if (decision.verdict === 'NONE') return null;
   if (decision.verdict === 'BIND') {
     const row = await ipoRepository.findByIdUncached(decision.id);
@@ -557,7 +550,19 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     return row as IPO;
   }
 
-  const held = decision.ids.map((id) => candidates.find((c) => c.id === id)!).map((c) => ({
+  return holdForEarlyPages(repo, identity, exchange, decision.ids.map((id) => candidates.find((c) => c.id === id)!), decision.reason);
+}
+
+type EarlyPage = Awaited<ReturnType<IPORepository['loadEarlyJoinInput']>>['rows'][number];
+
+async function holdForEarlyPages(
+  repo: Partial<Pick<IPORepository, 'recordEarlyJoinHold'>>,
+  identity: IpoIdentity,
+  exchange: string,
+  pages: EarlyPage[],
+  why: string
+): Promise<never> {
+  const held = pages.map((c) => ({
     id: c.id, slug: c.slug, companyName: c.name, openDate: c.openDate ?? null, priceRangeMin: c.priceMin ?? null, status: c.status,
   }));
   const incoming = {
@@ -566,14 +571,91 @@ async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity
     openDate: toCalendarDateString(identity.openDate ?? null),
     priceRangeMin: identity.priceRangeMin ?? null,
   };
-  const reason = `${exchange === 'UNKNOWN' ? 'Keyless' : exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${decision.reason}`;
-  logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: decision.reason }, '[OD-256] exchange record held, not joined to an early page and not created');
+  const reason = `${exchange === 'UNKNOWN' ? 'Keyless' : exchange} record${EARLY_HOLD_MARK}${held[0].slug}: ${why}`;
+  logger.warn({ incoming, exchange, candidates: held.map((c) => c.slug), reason: why }, '[OD-256] exchange record held, not joined to an early page and not created');
   await repo.recordEarlyJoinHold?.(incoming, held, reason, identity.holdOrigin);
   throw new IdentityHeldForReviewError(
     `resolveIpoRow: "${identity.companyName}" held for review (OD-256) - ${reason}; nothing written`,
     incoming,
     held
   );
+}
+
+const earlyRecord = (identity: IpoIdentity) => ({
+  name: identity.companyName,
+  segment: identity.segment ?? null,
+  openDate: toCalendarDateString(identity.openDate ?? null),
+  closeDate: toCalendarDateString(identity.closeDate ?? null),
+  priceMin: Number(identity.priceRangeMin) || null,
+  priceMax: Number(identity.priceRangeMax) || null,
+});
+
+/** The identifier is not used: it points to a finished page that rule 1.18 says is another company's. */
+interface KeyRefused { refusedPageId: string }
+
+/**
+ * Requirement 1.18, when the page an ISIN or symbol points to is doubtful:
+ * - the record has its own page (whatever the one rule would join): it goes there, or is held as that rule says;
+ * - it has none, and only a symbol points to a page the rule would not join, whatever its status: the symbol
+ *   is not used (held where the rule cannot tell yet);
+ * - otherwise null: the identifier keeps its usual meaning (an ISIN names the company).
+ */
+async function ownPageOverKey(
+  ipoRepository: IPORepository,
+  identity: IpoIdentity,
+  cin: string | null,
+  keyPage: IPO,
+  key: 'isin' | 'symbol'
+): Promise<OrderResolution | KeyRefused | null> {
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
+  if (!earlyPageJoinOn(identity) || typeof repo.loadEarlyJoinInput !== 'function') return null;
+  // Only a new listing has an early page (the rows are IPO pages).
+  if (identity.offeringType && identity.offeringType !== 'IPO' && identity.offeringType !== 'FPO') return null;
+  const day = (v: unknown) => toCalendarDateString(v as string | Date | null | undefined);
+  const page = {
+    name: keyPage.companyName, status: keyPage.status, offeringType: keyPage.offeringType, segment: keyPage.segment,
+    openDate: day(keyPage.openDate), closeDate: day(keyPage.closeDate), listingDate: day(keyPage.listingDate),
+    priceMin: Number(keyPage.priceRangeMin) || null, priceMax: Number(keyPage.priceRangeMax) || null,
+  };
+  const record = earlyRecord(identity);
+  const typed = { ...record, offeringType: identity.offeringType };
+  // A window of 0 doubts at least as much as the stored one: a page it trusts needs no lookup.
+  if (!keyPageIsDoubtful(typed, page, key, { ...DEFAULT_IDENTITY_RULES, 'early.window_days': 0 })) return null;
+  const exchange = earlyJoinExchange(identity);
+  const { rows, rules } = await loadEarlyPages(repo as Pick<IPORepository, 'loadEarlyJoinInput'>, exchange ?? 'NSE');
+  if (!keyPageIsDoubtful(typed, page, key, rules)) return null;
+
+  // Every page counts as joinable here: the question is which page is the record's own, keyed yet or not.
+  const isin = normalizeSourceKeyValue(identity.isin);
+  const others = rows
+    .filter((r) => r.id !== keyPage.id && !cinContradiction(cin, r.cin) && !(isin && r.isin && normalizeSourceKeyValue(r.isin) !== isin))
+    .map((r) => ({ ...r, early: true }));
+  // A symbol page the rule joins is itself the record's own: only a page of the very same name outranks it.
+  const symbolJoins = key === 'symbol' && judgeEarlyPage(record, page, rules).verdict === 'JOIN';
+  const rivals = symbolJoins ? others.filter((r) => companyNameRelation(r.name, record.name) === 'SAME') : others;
+  const decision = decideEarlyJoin(record, rivals, rules);
+  if (decision.verdict === 'HOLD') {
+    return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', decision.ids.map((id) => others.find((r) => r.id === id)!), decision.reason);
+  }
+  if (decision.verdict === 'BIND') {
+    const row = await ipoRepository.findByIdUncached(decision.id);
+    if (!row) return null;
+    logger.warn({ companyName: identity.companyName, ipoId: row.id, slug: row.slug, keyPageId: keyPage.id, key },
+      '[1.18] identifier points to a page that cannot be this offering - record stays on its own page');
+    return { row: row as IPO, tier: 'name', joinedSlug: exchange ? identity.slug : undefined };
+  }
+
+  if (key !== 'symbol' || symbolJoins) return null;
+  const { verdict } = judgeEarlyPage(record, page, rules);
+  if (verdict !== 'NO') {
+    const held = {
+      id: keyPage.id, slug: keyPage.slug, name: keyPage.companyName, openDate: page.openDate, priceMin: page.priceMin, status: page.status,
+    } as EarlyPage;
+    return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', [held], verdict === 'HELD' ? 'SETTLED_PAGE' : 'DATA_MISSING');
+  }
+  logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug },
+    '[1.18] symbol points to a page of another company - not used');
+  return { refusedPageId: keyPage.id };
 }
 
 /** An alias-only match the rule refused to bind: the record is held for review (OD-68). */
@@ -880,7 +962,7 @@ async function resolveIpoRowVisibleOrHidden(
 
 /** Any tier may settle a held exchange record (the prefix-name step too), not only the early join. */
 async function closingJoinHold<T>(ipoRepository: IPORepository, identity: IpoIdentity, joinedSlug: string | undefined, row: T): Promise<T> {
-  const exchangeRecord = earlyPageJoinOn()
+  const exchangeRecord = earlyPageJoinOn(identity)
     && (identity.sourceKeys ?? []).some((k) => k.source === 'NSE' || k.source === 'BSE');
   const slug = joinedSlug ?? (exchangeRecord && row ? identity.slug : undefined);
   if (slug) await (ipoRepository as { closeEarlyJoinHolds?: (slug: string) => Promise<void> }).closeEarlyJoinHolds?.(slug);
@@ -1030,6 +1112,17 @@ async function resolveIpoRowByOrderWithTier(
         companyName, isin, symbol, candidateId: keyMatch.id, candidateSlug: keyMatch.slug, reason: conflict,
       }, '[OD-69] ISIN/symbol match declined - ' + conflict + ' - not bound');
       keyMatch = null;
+    }
+  }
+
+  let refusedPageId: string | null = null;
+  if (keyMatch && (keyTier === 'isin' || keyTier === 'symbol')) {
+    const own = await ownPageOverKey(ipoRepository, identity, cin, keyMatch, keyTier);
+    if (own && 'row' in own) return own as OrderResolution;
+    if (own) {
+      refusedPageId = (own as KeyRefused).refusedPageId;
+      keyMatch = null;
+      keyTier = null;
     }
   }
 
@@ -1314,6 +1407,8 @@ async function resolveIpoRowByOrderWithTier(
   }
 
   // Every name tier above ends here: a new one must stay above this line, or it joins unjudged.
+  // A page its symbol was refused for is not put back by a name step.
+  if (nameMatch && nameMatch.id === refusedPageId) nameMatch = null;
   if (nameMatch && nameMatch.id !== keyMatch?.id && await isEarlyPage(ipoRepository, identity, nameMatch.id)) {
     nameMatch = null;
     nameMatchIsTier3b = false;
@@ -1356,7 +1451,7 @@ async function resolveIpoRowByOrderWithTier(
   // it stays visible for a future merge_candidates surface.
   // Requirement 1.18 (switch on): an equal ISIN or symbol also beats a similar name, and an equal ISIN the same
   // name. A symbol is reused across time (OD-69), so it does not outrank the same name.
-  const keyOutranksName = nameMatchIsTier3b || (earlyPageJoinOn()
+  const keyOutranksName = nameMatchIsTier3b || (earlyPageJoinOn(identity)
     && (keyTier === 'isin' || (keyTier === 'symbol' && companyNameRelation(nameMatch.companyName, companyName) !== 'SAME')));
   const resolution = keyOutranksName ? keyMatch : nameMatch;
   logger.warn({
