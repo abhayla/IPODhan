@@ -7,7 +7,7 @@ import type { OpeningDayPayload, OpeningDaySource, OpeningDayWriteOutcome } from
 import type { UnwrittenNotice } from './stated-pull-notice.js';
 import type { sendOwnerAlert } from './owner-notify.js';
 import { logger } from '../utils/logger.js';
-import { noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from './bse-circular-decision.js';
+import { isListedPostponement, noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from './bse-circular-decision.js';
 
 export const BSE_NOTICE_FEED_URL = 'https://www.bseindia.com/data/xml/notices.xml';
 const FETCH_TIMEOUT_MS = 10_000;
@@ -68,11 +68,12 @@ export async function fetchNoticeText(notice: BseNotice): Promise<string> {
   return noticePdfText(bytes);
 }
 
-async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, deps: CircularStepDeps): Promise<boolean> {
+async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, deps: CircularStepDeps, older?: BseNotice): Promise<boolean> {
+  const earlier = older ? `\nAn earlier circular ${older.id} announces the postponement: "${older.title.slice(0, 300)}"\n${older.url}` : '';
   const key = `unread-bse-circular:${deps.env}:${ipo.id}:${notice.id}`;
   if (await deps.isClaimed(key)) return false;
   const out = await deps.send('P1', `[${deps.env}] BSE circular may change an issue: ${ipo.companyName}`, {
-    body: `BSE circular ${notice.id}: "${notice.title.slice(0, 300)}"\n${notice.url}\nThe status on the page has not changed: ${reason}. Check the circular and set the status if it is right.`,
+    body: `BSE circular ${notice.id}: "${notice.title.slice(0, 300)}"\n${notice.url}\nThe status on the page has not changed: ${reason}. Check the circular and set the status if it is right.${earlier}`,
     type: 'pull-notice-not-understood',
     dedupeKey: key,
   });
@@ -120,7 +121,7 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
 
   for (const ipo of targets) {
     // The newest notice decides: a later one, however worded, may correct or take back an earlier one.
-    const [notice] = noticesAbout(notices, ipo.companyName);
+    const [notice, ...rest] = noticesAbout(notices, ipo.companyName);
     if (!notice) continue;
     try {
       const { openDate, closeDate } = ipo;
@@ -129,7 +130,7 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
         : ({ kind: 'unread', reason: 'the page has no open and close date to compare' } as const);
       if (verdict.kind === 'other-company') continue;
       if (verdict.kind === 'unread') {
-        if (await alertUnread(ipo, notice, verdict.reason, deps)) summary.alerted.push(ipo.companyName);
+        if (await alertUnread(ipo, notice, verdict.reason, deps, rest.find((n) => isListedPostponement(n.title)))) summary.alerted.push(ipo.companyName);
         continue;
       }
       if (ipo.status === verdict.status) continue;

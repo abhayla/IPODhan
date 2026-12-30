@@ -124,6 +124,14 @@ describe('runBseCircularCheck', () => {
     expect(summary.alerted).toEqual([UTAZZO.companyName]);
   });
 
+  it('names the older postponement circular in the alert a newer notice causes', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', 'Bidding terminals for Utazzo Services Limited, update']));
+    await runBseCircularCheck(d, '2026-12-24');
+    const body = (d.send.mock.calls as unknown as Array<[string, string, { body: string }]>)[0][2].body;
+    expect(body).toContain('BSE circular 20261224-50');
+    expect(body).toContain(`earlier circular 20261224-47 announces the postponement: "${UTAZZO_TITLE}"`);
+  });
+
   const timed = (when: string) =>
     feed(['20261224-47', 'Daily Bulletin']).replace('</item>', `<pubDate>${when}</pubDate></item>`);
   const lastRead = Date.parse('2026-12-24T10:00:00Z');

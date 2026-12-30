@@ -101,6 +101,8 @@ function isoDate(date: string): string {
 const listedName = (title: string) =>
   LISTED_SUBJECTS.map((p) => p.exec(flat(title).toLowerCase())?.groups?.name).find(Boolean);
 
+export const isListedPostponement = (title: string): boolean => Boolean(listedName(title));
+
 export function readCircular(title: string, pdfText: string, target: CircularTarget): CircularVerdict {
   const named = listedName(title);
   if (!named) return { kind: 'unread', reason: 'the subject is not a listed one' };
