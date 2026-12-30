@@ -690,7 +690,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     !hasNoTimetable && { id: 'timetable', label: 'Timetable' },
     ipo.companyDescription && { id: 'overview', label: 'Company' },
     !isFrozen && hasReservationData && { id: 'reservation', label: 'Reservation' },
-    !isFrozen && { id: 'lot', label: 'Lot size' },
+    !hasNoTimetable && { id: 'lot', label: 'Lot size' },
     hasSubscriptionContent && { id: 'subscription', label: 'Subscription' },
     showFinancials && { id: 'financials', label: 'Financials' },
     hasPeers && { id: 'peers', label: 'Peers' },
@@ -1020,12 +1020,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   fixedPrice={fixedPrice}
                   anchorNotApplicable={blankReasons.anchor === 'NOT_APPLICABLE'}
                 />
-                {isMainboard && !fixedPrice && <BidLimitsTable />}
+                {!hasNoTimetable && isMainboard && !fixedPrice && <BidLimitsTable />}
               </section>
             )}
 
-            {/* 8. IPO lot size. With no lot it says whose gap it is; a withdrawn offer never reached it. */}
-            {!isFrozen && (ipo.lotSize && ipo.priceRangeMax ? (
+            {/* 8. IPO lot size. With no lot it says whose gap it is; a pulled offer takes no application. */}
+            {!hasNoTimetable && (ipo.lotSize && ipo.priceRangeMax ? (
               <section id="lot" className="scroll-mt-28 space-y-5">
                 <LotDetailsSection
                   lotSize={ipo.lotSize}
@@ -1065,7 +1065,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             ))}
 
             {/* 8b. Anchor investors: hides when there is no anchor round (SME rule in anchorBlockShown) */}
-            {anchorBlockShown({ segment: ipo.segment ?? null, frozen: isFrozen, anchor: anchorInvestor }) && (
+            {anchorBlockShown({ segment: ipo.segment ?? null, frozen: hasNoTimetable, anchor: anchorInvestor }) && (
             <AnchorInvestorsSection
               bidDate={anchorInvestor?.bidDate || null}
               totalSharesOffered={anchorInvestor?.totalSharesOffered ? Number(anchorInvestor.totalSharesOffered) : null}

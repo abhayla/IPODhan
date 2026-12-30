@@ -67,6 +67,8 @@
     "ipo_shareholding.sharespost",
     "ipo_shareholding.sharespre",
     "ipo_valuation.freshsharesatfloor",
+    "ipo_valuation.holdingpostpctatcap",
+    "ipo_valuation.holdingpostpctatfloor",
     "ipo_valuation.mcapatcap",
     "ipo_valuation.mcapatfloor",
     "ipo_valuation.peatcap",

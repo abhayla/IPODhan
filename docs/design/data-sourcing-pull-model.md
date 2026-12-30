@@ -416,6 +416,7 @@ A figure read from the draft prospectus (DRHP) reads *"From the draft offer docu
 | OD-382 | **SPEC CHANGE (class 3)** recording the identity module's home and build order. *Abhay, 22 Dec 2026 23:45 IST (design log D66).* (Spec basis: OD-248 to OD-256, OD-265, OD-266, design log D12, D38 to D47; searched: identity, build order, twin, slug.) **Decision.** Module 2 (identity) has one spec, now the [module 2 spec page](https://claude.ai/artifact/8dv4ateb1pXU7i9bq4Btxp) (D214). Build order: PR 1 matching and proof, PR 2 merges and page links, PR 3 newspaper adverts and early pages only if both staging tests give zero wrong results; any wrong result goes back to Abhay. | 2026-12-26 | §2.3.1 | none: documentation only |
 | OD-384 | **SPEC CHANGE (class 3)** amending OD-106 and OD-117 for `ipos.status` and listing price. *Abhay, 26 Dec 2026 11:04 IST (design log D136: "Yes, I agree with both the recommendations of module 1"); confirms D13.* (Spec basis: OD-106, OD-117, OD-141, OD-145, design log D13; searched: admin value, exchange override, status, listing price.) **Decision.** A newer NSE or BSE value for dates, listing price or status replaces an admin-set value and alerts Abhay. Our own calculated status never replaces an admin-set value. OD-141 (which exchange may release) and OD-145 (an unknown answer keeps the hold) are unchanged. Built today for the date fields only (open and close are what the exchange readers serve, OD-152); status and listing price are not built. | 2026-12-26 | §2.7, §9.2 | `exchange-override-rule.test.ts` (dates); status and listing price: none yet |
 | OD-385 | **SPEC CHANGE (class 3)**, an exception to "exchange first" (design log D29, D63). *Abhay, 26 Dec 2026 11:04 IST (design log D137).* (Spec basis: OD-261, OD-263(2), design log D30; searched: issue size, exchange first, cross-check.) **Decision.** Issue size comes from the offer document first; the exchange is a cross-check and a mismatch raises an alert. The final prospectus still wins after bidding (D30). The exchange figure is still never stored (OD-263(2)). Today's conflict alert compares it unadjusted (shares offered x floor price), so a like-for-like check is not built. | 2026-12-26 | §1.2 | `source-order.test.ts` (never stored); alert: none yet |
+| OD-386 | **SPEC CHANGE (class 3)** amending OD-316 and OD-308. *Coordinator decision 26 Dec 2026 under Abhay's delegation, row E-advert-holding-shares-borrowings; not an owner quote.* (Spec basis: OD-308, OD-316; searched: price band advert, holding, floor, cap.) **Decision.** (1) The price band advert's promoter and promoter group holding table is read; a figure is taken only from the total rows, each percentage equal to its share count over the capital. (2) The holding before the issue from it may be stored and is kept when a later filing gives none. (3) After the issue, both ends of the band are stored in `ipo_valuation.holding_post_pct_at_floor` and `_at_cap`; the page's after-issue holding stays blank until the price is fixed, and the cap figure is never shown as final. (4) OD-316 is otherwise unchanged: the after-issue holding shown comes from the offer documents. | 2026-12-26 | §2.4, amends OD-316 | `scraper/scripts/post_issue_holding.py`; `scraper/scripts/test_advert_holding.py` |
 | OD-388 | **SPEC CHANGE (class 3)** extending §2.9 WITHDRAWN. *Decided by the coordinator as owner under Abhay's delegation, 26 Dec 2026, row E-withdrawn-shown-listed; narrowed 28 Dec 2026, row W1-05: OD-199 stays.* (Spec basis: OD-8, OD-83, OD-190, OD-199, OD-234, §2.9; searched: withdrawn, listing evidence.) **Case:** an issue pulled after bidding leaves the exchange boards, so no reader sees the withdrawal and the row waits as if it would list. **Decision.** The daily status step sets WITHDRAWN only when all of these hold in one run: Chittorgarh's own withdrawn flag, the listing date passed, no exchange record of a listing, both exchange lists read with a normal row count, and the issue in neither. It judges only IPOs closed within the last 7 days (D177) and never changes a LISTED row. It takes back only its own status (to CLOSED) when an exchange list holds the issue. An admin status is never touched. | 2026-12-28 | §2.9 | `withdrawal.test.ts`, `withdrawal-job.integration.test.ts` |
 | OD-389 | **SPEC CHANGE (class 3)** amending OD-73 and OD-35 for one case. *Abhay chose "Build the guard now" (decision card cmsg_01CYghrDrn4xJyM1i1BJNyBpVMhu5ZRm4zhUQtRbNJZxsw, 2026-12-26 15:33 IST); the card said the guard would refuse a one-day bidding window from an exchange, for every IPO. The details below were decided by the coordinator and the building thread.* A one-day opening and closing window from NSE or BSE never replaces a stored window of more than one day on an IPO or FPO, and changes no status; repeated reads do not release it. The kept dates may come from any source. A correction notice, a document or an admin still moves them; offers for sale, rights and debt issues are not judged. The BSE board walk and opening-day job take only a close-after-open pair (`bse-bidding-window.ts`); the record write doors and NSE readings use `one-day-exchange-window.ts`, which accepts a one-day window when nothing longer is stored. A refusal there is a log line only (`one_day_window_refused`), never a `data_conflicts` row, because an open row on a date field holds the status transitions. The orchestrator judges the record before admin-held fields are filtered out. Read later the same day: BSE notice 20261224-47 says the Utazzo issue is postponed, so a one-day record can be BSE's mark of a postponement; this rule does not decide postponement. | 2026-12-26 | §1.11 | `one-day-exchange-window.test.ts`, `one-day-exchange-window.integration.test.ts` |
 | OD-390 | **SPEC CHANGE (class 3), amends OD-186 and OD-193.** *Abhay, 26 Dec 2026 19:19 IST (design log D175).* (Spec basis: OD-186 condition 1, OD-193 named accepted items; searched: release gate, comparison, audit, accepted.) **Decision.** A red test-live comparison or a worse data audit does not stop a release and does not go to Abhay when every red item is traced and was there before the release, no right value turns wrong, the release review agrees, and each item has an owner and a tracker row. An unknown cause, a failed code test, a security check or a rollback check still stops it. The release script reads the list (`--known-red`, `scripts/ci/release-known-red.mjs`); a listed wrong value that moved to another wrong value is not the listed item (a comparison run from a release that prints no values marks them `VALUE NOT CHECKED` for the reviewer to compare by hand). | 2026-12-26 | n/a (release process) | `release-known-red.test.mjs`; alert: the release brief prints NO-GO |
@@ -4724,9 +4725,9 @@ reading the document would not have shown. The current state:
 |---|---:|
 | Three sources | **43** |
 | Two sources, reason stated (§A.3) | 77 |
-| One source, reason stated (§A.3) | 70 |
+| One source, reason stated (§A.3) | 72 |
 | No source — computed (class C) or written by our own pipeline (class I) | 50 |
-| **Total** | **240** |
+| **Total** | **242** |
 <!-- end-source-depth -->
 
 **Not every sourced field has three, and they never will.** 147 of them have fewer (80 two-source, 67
@@ -5025,120 +5026,122 @@ number means, cut the total to 114 — and made every one of them auditable.
 | 124 | `ipo_valuation.price_cap` | D | DOC | NSE | BSE | DOC · BSE · CG | DOC · NSE · CG | A1 | same number as ipos.price_range_max |
 | 125 | `ipo_valuation.mcap_at_cap` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | A8 | CG prints a single market cap, which is the at-cap figure |
 | 126 | `ipo_valuation.pe_at_cap` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | A9 | CG prints a single post-issue P/E, which is the at-cap figure (same logic as mcap_at_cap) |
-| 127 | `ipo_valuation.mcap_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A8 | no rank 2: CG prints only ONE market cap (the at-cap one); no website prints the value at the floor price |
-| 128 | `ipo_valuation.pe_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A9 | no rank 2: CG prints only ONE P/E (post-issue, at cap); no website prints the value at the floor price |
-| 129 | `ipo_valuation.ronw_weighted_3y` | D | DOC | — | — | DOC · — · — | DOC · — · — | A10 | no rank 2: CG prints a single-year RoNW; the 3-year WEIGHTED average is a different metric and appears only in the advertisement |
-| 130 | `ipo_valuation.pricing_event` | I | DOC | — | — | DOC · — · — | DOC · — · — | — | no rank 2: not a sourced value - it records WHICH document produced the row (PRICE_BAND_AD vs PROSPECTUS) |
-| 131 | `ipo_valuation.shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 132 | `ipo_valuation.shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 133 | `ipo_valuation.fresh_shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 134 | `ipo_valuation.fresh_shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 135 | `ipo_valuation.ofs_shares` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 136 | `ipo_valuation.total_shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 137 | `ipo_valuation.total_shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
-| 138 | `ipo_valuation.face_value_multiple_floor` | C | — | — | — | — · — · — | — · — · — | — | computed: price_floor ÷ face_value |
-| 139 | `ipo_valuation.face_value_multiple_cap` | C | — | — | — | — · — · — | — · — · — | — | computed: price_cap ÷ face_value |
-| 140 | `ipo_valuation.pe_not_ascertainable_reason` | D | DOC | — | — | DOC · — · — | DOC · — · — | A9 | no rank 2: reason text printed only alongside a null PE in the document |
-| 141 | `promoters.name` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | D1 | OBSERVED 2026-09-08 on a live CG IPO page: "Company Promoters: <names>". An earlier draft called this document-only; a real fetch disproved it |
-| 142 | `promoters.waca` | D | DOC | — | — | DOC · — · — | DOC · — · — | D3 | no rank 2: basis-for-offer-price table only |
-| 143 | `promoters.is_promoter_group` | D | DOC | — | — | DOC · — · — | DOC · — · — | D1 | no rank 2: capital-structure table only |
-| 144 | `ipo_intermediaries.role` | D | DOC | BSE | CG | DOC · BSE · CG | DOC · CG · — | E1–E6 |  |
-| 145 | `ipo_intermediaries.name` | D | DOC | BSE | CG | DOC · BSE · CG | DOC · CG · — | E1–E6 |  |
-| 146 | `ipo_risk_factors.seq` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
-| 147 | `ipo_risk_factors.heading` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
-| 148 | `brlm_track_record.brlm_name` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
-| 149 | `brlm_track_record.as_of_date` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: historical, never moves |
-| 150 | `brlm_track_record.issues_3y` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
-| 151 | `brlm_track_record.closed_below_issue_price` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
-| 152 | `promoters.shares_held` | D | DOC | — | — | DOC · — · — | DOC · — · — | D2 | no rank 2: capital-structure table only |
-| 153 | `promoters.waca_last_year` | D | DOC | — | — | DOC · — · — | DOC · — · — | D4 | no rank 2: basis-for-offer-price table only |
-| 154 | `ipo_intermediaries.sebi_reg_no` | D | DOC | — | — | DOC · — · — | DOC · — · — | E3 | no rank 2: SEBI registration number printed only in the intermediaries section |
-| 155 | `ipo_intermediaries.contact_person` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
-| 156 | `ipo_intermediaries.phone` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
-| 157 | `ipo_intermediaries.email` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
-| 158 | `ipo_intermediaries.grievance_email` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
-| 159 | `ipo_risk_factors.body` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
-| 160 | `ipo_risk_factors.kpis` | D | DOC | — | — | DOC · — · — | DOC · — · — | F3 | no rank 2: concentration KPIs exist only in the filing |
-| 161 | `promoter_acquisition_ranges.period` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
-| 162 | `promoter_acquisition_ranges.waca` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
-| 163 | `promoter_acquisition_ranges.cap_multiple` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
-| 164 | `promoter_acquisition_ranges.price_low` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
-| 165 | `promoter_acquisition_ranges.price_high` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
-| 166 | `peer_companies.company_name` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 167 | `peer_companies.is_listed` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 168 | `peer_companies.pe_ratio` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 169 | `peer_companies.eps` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 170 | `peer_companies.diluted_eps` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 171 | `peer_companies.ronw` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 172 | `peer_companies.nav` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
-| 173 | `peer_companies.pbv_ratio` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 | CORRECTED 2026-09-09: a real CG page carries both a company-level Price to Book Value row and a peer-table P/BV Ratio column; the 2026-09-08 absence was one page that had not been filled, not a capability limit (F-59) |
-| 174 | `peer_companies.data_source` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 175 | `peer_companies.last_updated` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 176 | `peer_companies.financial_statement_type` | D | DOC | — | — | DOC · — · — | DOC · — · — | C8 | no rank 2: CG does not print which basis (restated/standalone) the peer figures use |
-| 177 | `anchor_investors.bid_date` | T | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | **E-1** (§1.2.1) |
-| 178 | `anchor_investors.total_shares_offered` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
-| 179 | `anchor_investors.total_amount_raised` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
-| 180 | `anchor_investors.anchor_investors_count` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
-| 181 | `anchor_investors.investor_list` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
-| 182 | `anchor_investors.lock_in_50_percent_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 29 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
-| 183 | `anchor_investors.lock_in_remaining_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 89 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
-| 184 | `documents.type` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 185 | `documents.title` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 186 | `documents.url` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 187 | `documents.file_size` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 188 | `documents.uploaded_at` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 189 | `documents.exchange` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 190 | `documents.media_type` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 191 | `documents.sequence_number` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 192 | `documents.is_active` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 193 | `documents.extraction_status` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 194 | `documents.extracted_at` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 195 | `documents.extraction_error` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 196 | `documents.retry_count` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 197 | `documents.sha256` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 198 | `documents.filing_date` | D | DOC | — | — | DOC · — · — | DOC · — · — | B9 | historical — never moves; the doc-type healing rule depends on it **OD-167:** BSE removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
-| 199 | `subscriptions.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 200 | `subscriptions.qib_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
-| 201 | `subscriptions.nii_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
-| 202 | `subscriptions.retail_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
-| 203 | `subscriptions.total_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
-| 204 | `subscriptions.employee_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
-| 205 | `subscriptions.b_nii_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
-| 206 | `subscriptions.s_nii_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
-| 207 | `subscriptions.total_shares_bid` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
-| 208 | `subscriptions.shares_offered` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
-| 209 | `subscriptions.scope` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 210 | `gmp_records.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 211 | `gmp_records.gmp` | W | IG | CG | — | IG · CG · — | IG · CG · — | — | no rank 2: grey market has no official source, ever |
-| 212 | `gmp_records.source` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 213 | `gmp_records.gmp_percentage` | C | — | — | — | — · — · — | — · — · — | — | computed: gmp ÷ price_range_max × 100 |
-| 214 | `listing_performance.listing_price` | M | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: post-listing market data |
-| 215 | `listing_performance.issue_price` | C | — | — | — | — · — · — | — · — · — | — | computed: ipos.price_range_max at listing |
-| 216 | `listing_performance.listing_gain_percent` | C | — | — | — | — · — · — | — · — · — | — | computed: (listing − issue) ÷ issue × 100 |
-| 217 | `listing_performance.current_price` | M | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: post-listing market data |
-| 218 | `listing_performance.current_gain_percent` | C | — | — | — | — · — · — | — · — · — | — | computed: (current − issue) ÷ issue × 100 |
-| 219 | `listing_performance.last_updated` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 220 | `listing_performance.current_price_bse` | M | BSE | — | — | BSE · — · — | N/A · N/A · N/A | — | no rank 2: BSE quote by definition |
-| 221 | `listing_performance.current_price_nse` | M | NSE | — | — | N/A · N/A · N/A | NSE · — · — | — | no rank 2: NSE quote by definition |
-| 222 | `listing_performance.symbol` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.symbol |
-| 223 | `listing_performance.company_name` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.company_name |
-| 224 | `listing_performance.listing_date` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.listing_date (E-1 sourced) |
-| 225 | `listing_performance.data_source` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 226 | `ipo_demand_graph.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 227 | `ipo_demand_graph.price_point` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
-| 228 | `ipo_demand_graph.is_cut_off` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
-| 229 | `ipo_demand_graph.cumulative_quantity` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
-| 230 | `ipo_demand_graph.exchange` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
-| 231 | `registrars.name` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
-| 232 | `registrars.short_name` | D | DOC | REG | — | DOC · REG · — | DOC · REG · — | E3 |  **OD-167:** CG removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
-| 233 | `registrars.email` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
-| 234 | `registrars.phone` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
-| 235 | `registrars.website` | D | REG | DOC | CG | REG · DOC · CG | REG · DOC · CG | E3 | the registrar itself is authoritative for its own URL |
-| 236 | `registrars.allotment_check_url` | I | REG | — | — | REG · — · — | REG · — · — | — | no rank 2: the registrar owns this URL |
-| 237 | `registrars.address` | D | DOC | REG | — | DOC · REG · — | DOC · REG · — | E3 |  **OD-167:** CG removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
-| 238 | `registrars.active` | I | ADMIN | — | — | ADMIN · — · — | ADMIN · — · — | — | no rank 2: admin-only by design; no external source exists |
-| 239 | `registrars.allotment_url_healthy` | I | — | — | — | — · — · — | — · — · — | — |  |
-| 240 | `registrars.allotment_url_checked_at` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 127 | `ipo_valuation.holding_post_pct_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A8 | no rank 2: only the price band advert prints the holding at the floor price |
+| 128 | `ipo_valuation.holding_post_pct_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A8 | no rank 2: only the price band advert prints the holding at the cap price |
+| 129 | `ipo_valuation.mcap_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A8 | no rank 2: CG prints only ONE market cap (the at-cap one); no website prints the value at the floor price |
+| 130 | `ipo_valuation.pe_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A9 | no rank 2: CG prints only ONE P/E (post-issue, at cap); no website prints the value at the floor price |
+| 131 | `ipo_valuation.ronw_weighted_3y` | D | DOC | — | — | DOC · — · — | DOC · — · — | A10 | no rank 2: CG prints a single-year RoNW; the 3-year WEIGHTED average is a different metric and appears only in the advertisement |
+| 132 | `ipo_valuation.pricing_event` | I | DOC | — | — | DOC · — · — | DOC · — · — | — | no rank 2: not a sourced value - it records WHICH document produced the row (PRICE_BAND_AD vs PROSPECTUS) |
+| 133 | `ipo_valuation.shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 134 | `ipo_valuation.shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 135 | `ipo_valuation.fresh_shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 136 | `ipo_valuation.fresh_shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 137 | `ipo_valuation.ofs_shares` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 138 | `ipo_valuation.total_shares_at_floor` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 139 | `ipo_valuation.total_shares_at_cap` | D | DOC | — | — | DOC · — · — | DOC · — · — | A7 | no rank 2: a share COUNT at a specific price point; websites publish the rupee issue size, never the share split at floor vs cap |
+| 140 | `ipo_valuation.face_value_multiple_floor` | C | — | — | — | — · — · — | — · — · — | — | computed: price_floor ÷ face_value |
+| 141 | `ipo_valuation.face_value_multiple_cap` | C | — | — | — | — · — · — | — · — · — | — | computed: price_cap ÷ face_value |
+| 142 | `ipo_valuation.pe_not_ascertainable_reason` | D | DOC | — | — | DOC · — · — | DOC · — · — | A9 | no rank 2: reason text printed only alongside a null PE in the document |
+| 143 | `promoters.name` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | D1 | OBSERVED 2026-09-08 on a live CG IPO page: "Company Promoters: <names>". An earlier draft called this document-only; a real fetch disproved it |
+| 144 | `promoters.waca` | D | DOC | — | — | DOC · — · — | DOC · — · — | D3 | no rank 2: basis-for-offer-price table only |
+| 145 | `promoters.is_promoter_group` | D | DOC | — | — | DOC · — · — | DOC · — · — | D1 | no rank 2: capital-structure table only |
+| 146 | `ipo_intermediaries.role` | D | DOC | BSE | CG | DOC · BSE · CG | DOC · CG · — | E1–E6 |  |
+| 147 | `ipo_intermediaries.name` | D | DOC | BSE | CG | DOC · BSE · CG | DOC · CG · — | E1–E6 |  |
+| 148 | `ipo_risk_factors.seq` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
+| 149 | `ipo_risk_factors.heading` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
+| 150 | `brlm_track_record.brlm_name` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
+| 151 | `brlm_track_record.as_of_date` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: historical, never moves |
+| 152 | `brlm_track_record.issues_3y` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
+| 153 | `brlm_track_record.closed_below_issue_price` | D | DOC | — | — | DOC · — · — | DOC · — · — | E2 | no rank 2: only the advertisement prints it. CG has lead-manager performance pages that MIGHT serve as rank 2 - unverified and unscraped, listed as a candidate in A.3, not as a rank |
+| 154 | `promoters.shares_held` | D | DOC | — | — | DOC · — · — | DOC · — · — | D2 | no rank 2: capital-structure table only |
+| 155 | `promoters.waca_last_year` | D | DOC | — | — | DOC · — · — | DOC · — · — | D4 | no rank 2: basis-for-offer-price table only |
+| 156 | `ipo_intermediaries.sebi_reg_no` | D | DOC | — | — | DOC · — · — | DOC · — · — | E3 | no rank 2: SEBI registration number printed only in the intermediaries section |
+| 157 | `ipo_intermediaries.contact_person` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
+| 158 | `ipo_intermediaries.phone` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
+| 159 | `ipo_intermediaries.email` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
+| 160 | `ipo_intermediaries.grievance_email` | D | DOC | — | — | DOC · — · — | DOC · — · — | E4 | no rank 2: named only in the filing |
+| 161 | `ipo_risk_factors.body` | D | DOC | — | — | DOC · — · — | DOC · — · — | F2 | no rank 2: risk factors exist only in the filing |
+| 162 | `ipo_risk_factors.kpis` | D | DOC | — | — | DOC · — · — | DOC · — · — | F3 | no rank 2: concentration KPIs exist only in the filing |
+| 163 | `promoter_acquisition_ranges.period` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
+| 164 | `promoter_acquisition_ranges.waca` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
+| 165 | `promoter_acquisition_ranges.cap_multiple` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
+| 166 | `promoter_acquisition_ranges.price_low` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
+| 167 | `promoter_acquisition_ranges.price_high` | D | DOC | — | — | DOC · — · — | DOC · — · — | D5 | no rank 2: the WACA 1y/18m/3y table exists only in the filing |
+| 168 | `peer_companies.company_name` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 169 | `peer_companies.is_listed` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 170 | `peer_companies.pe_ratio` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 171 | `peer_companies.eps` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 172 | `peer_companies.diluted_eps` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 173 | `peer_companies.ronw` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 174 | `peer_companies.nav` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 |  |
+| 175 | `peer_companies.pbv_ratio` | D | DOC | CG | — | DOC · CG · — | DOC · CG · — | C9 | CORRECTED 2026-09-09: a real CG page carries both a company-level Price to Book Value row and a peer-table P/BV Ratio column; the 2026-09-08 absence was one page that had not been filled, not a capability limit (F-59) |
+| 176 | `peer_companies.data_source` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 177 | `peer_companies.last_updated` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 178 | `peer_companies.financial_statement_type` | D | DOC | — | — | DOC · — · — | DOC · — · — | C8 | no rank 2: CG does not print which basis (restated/standalone) the peer figures use |
+| 179 | `anchor_investors.bid_date` | T | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | **E-1** (§1.2.1) |
+| 180 | `anchor_investors.total_shares_offered` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
+| 181 | `anchor_investors.total_amount_raised` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
+| 182 | `anchor_investors.anchor_investors_count` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
+| 183 | `anchor_investors.investor_list` | D | DOC | — | — | DOC · — · — | DOC · — · — | anchor report | no rank 2: the anchor allocation report IS the exchange filing; there is no separate second publisher of the anchor book |
+| 184 | `anchor_investors.lock_in_50_percent_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 29 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
+| 185 | `anchor_investors.lock_in_remaining_date` | C | — | — | — | — · — · — | — · — · — | — | computed: EFFECTIVE 2022-04-01 ONWARD: allotment_date + 89 days (OD-360; SEBI ICDR 2018 Schedule XIII Part A, the 50/30 and 50/90 split introduced for issues opening on or after 1 April 2022). BEFORE that date the split did not exist and this field must be left empty rather than computed - F-65: an unconditional formula walked backwards by the 22:00 closed-IPO job would publish a lock-in expiry that never legally existed. Live code uses bid_date (anchor-investors-scraper.ts:302) rather than allotment_date: a production bug, about a week early |
+| 186 | `documents.type` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 187 | `documents.title` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 188 | `documents.url` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 189 | `documents.file_size` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 190 | `documents.uploaded_at` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 191 | `documents.exchange` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 192 | `documents.media_type` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 193 | `documents.sequence_number` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 194 | `documents.is_active` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 195 | `documents.extraction_status` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 196 | `documents.extracted_at` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 197 | `documents.extraction_error` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 198 | `documents.retry_count` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 199 | `documents.sha256` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 200 | `documents.filing_date` | D | DOC | — | — | DOC · — · — | DOC · — · — | B9 | historical — never moves; the doc-type healing rule depends on it **OD-167:** BSE removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
+| 201 | `subscriptions.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 202 | `subscriptions.qib_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
+| 203 | `subscriptions.nii_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
+| 204 | `subscriptions.retail_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
+| 205 | `subscriptions.total_subscription` | X | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: no document can carry a live figure |
+| 206 | `subscriptions.employee_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
+| 207 | `subscriptions.b_nii_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
+| 208 | `subscriptions.s_nii_subscription` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
+| 209 | `subscriptions.total_shares_bid` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
+| 210 | `subscriptions.shares_offered` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: no document can carry a live figure |
+| 211 | `subscriptions.scope` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 212 | `gmp_records.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 213 | `gmp_records.gmp` | W | IG | CG | — | IG · CG · — | IG · CG · — | — | no rank 2: grey market has no official source, ever |
+| 214 | `gmp_records.source` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 215 | `gmp_records.gmp_percentage` | C | — | — | — | — · — · — | — · — · — | — | computed: gmp ÷ price_range_max × 100 |
+| 216 | `listing_performance.listing_price` | M | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: post-listing market data |
+| 217 | `listing_performance.issue_price` | C | — | — | — | — · — · — | — · — · — | — | computed: ipos.price_range_max at listing |
+| 218 | `listing_performance.listing_gain_percent` | C | — | — | — | — · — · — | — · — · — | — | computed: (listing − issue) ÷ issue × 100 |
+| 219 | `listing_performance.current_price` | M | NSE | BSE | CG | BSE · CG · — | NSE · CG · — | — | no rank 2: post-listing market data |
+| 220 | `listing_performance.current_gain_percent` | C | — | — | — | — · — · — | — · — · — | — | computed: (current − issue) ÷ issue × 100 |
+| 221 | `listing_performance.last_updated` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 222 | `listing_performance.current_price_bse` | M | BSE | — | — | BSE · — · — | N/A · N/A · N/A | — | no rank 2: BSE quote by definition |
+| 223 | `listing_performance.current_price_nse` | M | NSE | — | — | N/A · N/A · N/A | NSE · — · — | — | no rank 2: NSE quote by definition |
+| 224 | `listing_performance.symbol` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.symbol |
+| 225 | `listing_performance.company_name` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.company_name |
+| 226 | `listing_performance.listing_date` | C | — | — | — | — · — · — | — · — · — | — | computed: copy of ipos.listing_date (E-1 sourced) |
+| 227 | `listing_performance.data_source` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 228 | `ipo_demand_graph.timestamp` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 229 | `ipo_demand_graph.price_point` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
+| 230 | `ipo_demand_graph.is_cut_off` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
+| 231 | `ipo_demand_graph.cumulative_quantity` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
+| 232 | `ipo_demand_graph.exchange` | X | NSE | BSE | — | BSE · — · — | NSE · — · — | — | no rank 2: live bid book; no document can carry it. Also N/A whenever ipo_details.issue_type = FIXED_PRICE (F-26) — a fixed-price issue has no bid book |
+| 233 | `registrars.name` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
+| 234 | `registrars.short_name` | D | DOC | REG | — | DOC · REG · — | DOC · REG · — | E3 |  **OD-167:** CG removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
+| 235 | `registrars.email` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
+| 236 | `registrars.phone` | D | DOC | REG | CG | DOC · REG · CG | DOC · REG · CG | E3 |  |
+| 237 | `registrars.website` | D | REG | DOC | CG | REG · DOC · CG | REG · DOC · CG | E3 | the registrar itself is authoritative for its own URL |
+| 238 | `registrars.allotment_check_url` | I | REG | — | — | REG · — · — | REG · — · — | — | no rank 2: the registrar owns this URL |
+| 239 | `registrars.address` | D | DOC | REG | — | DOC · REG · — | DOC · REG · — | E3 |  **OD-167:** CG removed, not printed on 3 re-checked IPOs (docs/design/probes/od167-recheck.out.json). |
+| 240 | `registrars.active` | I | ADMIN | — | — | ADMIN · — · — | ADMIN · — · — | — | no rank 2: admin-only by design; no external source exists |
+| 241 | `registrars.allotment_url_healthy` | I | — | — | — | — · — · — | — · — · — | — |  |
+| 242 | `registrars.allotment_url_checked_at` | I | — | — | — | — · — · — | — · — · — | — |  |
 
 ### A.2 Offering-type coverage
 
@@ -5147,14 +5150,14 @@ shortfall: a buyback has no price band, no anchor book and no peer comparison.
 
 | Offering type | IPOs on prod | Fields N/A | Fields with a live resolution |
 |---|---:|---:|---:|
-| FPO | 0 | 0 | 240 |
-| RIGHTS | 8 | 38 | 202 |
-| OFS | 19 | 45 | 195 |
-| NCD | 7 | 86 | 154 |
-| INVITS | 3 | 92 | 148 |
-| REITS | 2 | 92 | 148 |
-| TENDER | 16 | 113 | 127 |
-| BUYBACK | 1 | 113 | 127 |
+| FPO | 0 | 0 | 242 |
+| RIGHTS | 8 | 40 | 202 |
+| OFS | 19 | 47 | 195 |
+| NCD | 7 | 88 | 154 |
+| INVITS | 3 | 94 | 148 |
+| REITS | 2 | 94 | 148 |
+| TENDER | 16 | 115 | 127 |
+| BUYBACK | 1 | 115 | 127 |
 
 
 **FPO shows 240 applicable and 0 N/A because it follows mainboard exactly, minus the draft-prospectus
