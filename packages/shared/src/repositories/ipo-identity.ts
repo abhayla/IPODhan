@@ -80,6 +80,7 @@ import {
   SourceKeySupersededError,
   IpoHiddenError,
   sameIpoBySymbol,
+  od83Supersedes,
   type SourceKeyRef,
 } from './ipo-source-keys';
 import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
@@ -935,6 +936,7 @@ async function resolveIpoRowVisibleOrHidden(
   const db = keys.length > 0 ? sourceKeyDb(ipoRepository) : null;
   if (!db) {
     const ordered = await resolveIpoRowByOrderWithTier(ipoRepository, rawIdentity);
+    if (ordered.row) await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, ordered.row as IPO);
     return closingJoinHold(ipoRepository, rawIdentity, ordered.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, ordered));
   }
 
@@ -946,6 +948,7 @@ async function resolveIpoRowVisibleOrHidden(
         if (!(await keysSetByAdmin(db, byKey.keyIds))) {
           const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
           await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
+          await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
         }
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
@@ -1018,6 +1021,7 @@ async function resolveIpoRowVisibleOrHidden(
       throw await held(plan.reason ?? 'key_contradiction on a fallback bind');
     }
     await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
+    await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
   }
   return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
@@ -1082,16 +1086,57 @@ async function namesBeforeAdminName(ipoRepository: IPORepository, ipoId: string)
 const isSameCompanyName = (a: string, b: string): boolean =>
   companyNameRelation(a, b) !== 'DIFFERENT' || strictIdentityCompanyName(a) === strictIdentityCompanyName(b);
 
+/** OD-83: the record is the relaunch of the offering this page's saved NSE symbol stands for. */
+async function relaunchedUnderNewSymbol(
+  db: Parameters<typeof resolveBySourceKeys>[0],
+  identity: IpoIdentity,
+  ipoId: string,
+  pageSymbol: string
+): Promise<boolean> {
+  const refs = normalizeSourceKeyRefs(identity.sourceKeys ?? []).filter((k) => k.keyType === 'NSE_ISSUE');
+  if (refs.length === 0) return false;
+  const saved = await db.select().from(ipoSourceKeys).where(eq(ipoSourceKeys.ipoId, ipoId));
+  return saved.some((old) => old.keyType === 'NSE_ISSUE' && old.state === 'ACTIVE'
+    && old.keyValue.split('|')[0] === pageSymbol && refs.some((ref) => od83Supersedes(old, ref).ok));
+}
+
 /**
- * Every record judged here reached the page by a code, so a Shree / Shri / Sri variant is the page's own name
- * (a postponed or re-priced IPO keeps receiving its record) unless the two symbols differ.
+ * Requirement 3.2: a record under another symbol than the page's writes nothing, whichever step bound it, so
+ * this runs before the caller can write and before any name step's write can make the two symbols agree. Only
+ * symbols of one exchange are compared. Two rules explain a difference: a symbol the page is remembered under
+ * (spec 9.2 item 26) and an NSE relaunch under a new symbol (OD-83).
  */
-function isThisPagesName(name: string, identity: IpoIdentity, row: IPO): boolean {
-  if (!isSameCompanyName(name, identity.companyName)) return false;
-  if (!differsOnlyInShriSpelling(name, identity.companyName)) return true;
-  const inSymbol = normalizeSourceKeyValue(identity.symbol);
-  const rowSymbol = normalizeSourceKeyValue(row.symbol);
-  return !(inSymbol && rowSymbol && inSymbol !== rowSymbol);
+async function holdRecordUnderAnotherSymbol(
+  ipoRepository: IPORepository,
+  rawIdentity: IpoIdentity,
+  row: IPO
+): Promise<void> {
+  const incoming = normalizeSourceKeyValue(rawIdentity.symbol);
+  const stored = normalizeSourceKeyValue(row.symbol);
+  if (!incoming || !stored || incoming === stored) return;
+  const sources: string[] = (rawIdentity.sourceKeys ?? []).map((k) => k.source);
+  // A record that names no source may be an exchange's; a hidden page takes no write anyway.
+  if (sources.length > 0 && !sources.includes('NSE') && !sources.includes('BSE')) return;
+  if (rawIdentity.holdOrigin === 'admin-create' || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
+  const identity = stripIncomingDecoration(rawIdentity);
+
+  const db = sourceKeyDb(ipoRepository);
+  if (db) {
+    const [written] = await db.select({ source: fieldSources.source }).from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, row.id), eq(fieldSources.tableName, 'ipos'), eq(fieldSources.fieldName, 'symbol')))
+      .limit(1);
+    const otherExchange = (written?.source === 'NSE' || written?.source === 'BSE')
+      && sources.length > 0 && !sources.includes(written.source);
+    if (otherExchange || await relaunchedUnderNewSymbol(db, identity, row.id, stored)) return;
+  }
+  if (judgeAliasMatch(identity, row as never, 'SYMBOL', stored).kind === 'bind') {
+    const holders = await keyTierCandidates(ipoRepository, 'symbol', incoming, identity.offeringType);
+    if (holders.some((h) => h.id === row.id)) return;
+  }
+  await holdAliasOnlyMatch(ipoRepository, identity, {
+    candidate: row,
+    reason: `symbol ${incoming} is not ${stored}, the symbol of "${row.companyName}" (requirement 3.2)`,
+  });
 }
 
 /**
@@ -1111,11 +1156,11 @@ async function holdRecordOfAnotherCompany(
   if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
-  if (!identity.companyName || !stored || isThisPagesName(stored, identity, row)) return;
+  if (!identity.companyName || !stored || isSameCompanyName(stored, identity.companyName)) return;
   if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
   const formerNames = await namesBeforeAdminName(ipoRepository, row.id);
   if (formerNames && (adminRemovedMatchCorroborated(identity, row as never)
-    || formerNames.some((former) => isThisPagesName(former, identity, row)))) return;
+    || formerNames.some((former) => isSameCompanyName(former, identity.companyName)))) return;
   await holdAliasOnlyMatch(ipoRepository, identity, {
     candidate: row,
     reason: `${boundBy} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,

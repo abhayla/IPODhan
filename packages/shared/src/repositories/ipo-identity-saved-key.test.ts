@@ -59,7 +59,7 @@ describe('saved exchange key, a Shree / Shri / Sri spelling (requirement 3.2)', 
   const send = (board: (typeof boards)[number], over: Partial<IpoIdentity>, stored: object = page) => {
     const [segment, source, keyType, keyValue] = board;
     const flag = vi.fn(async () => {});
-    const repo = { findByIdUncached: async () => stored, sourceKeyDb: () => keyDb, recordAliasIdentityHold: flag };
+    const repo = { findByIdUncached: async () => stored, findAllBySymbol: async () => [], sourceKeyDb: () => keyDb, recordAliasIdentityHold: flag };
     const identity = {
       companyName: 'Shri Oswal Cables Limited', normalizedName: 'shri oswal cables', slug: 'shri-oswal-cables-limited',
       symbol: 'KWAL', offeringType: 'IPO', segment, sourceKeys: [{ source, keyType, keyValue }], ...terms, ...over,

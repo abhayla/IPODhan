@@ -1,0 +1,134 @@
+/**
+ * Requirement 3.2: a record carrying another symbol than the page writes nothing, whichever step bound it. The
+ * database is faked here; the real NSE and BSE save path is in scraper/tests/integration/live-name-rename.integration.test.ts.
+ */
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('./ipo-source-keys', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./ipo-source-keys')>()),
+  resolveBySourceKeys: vi.fn(async () => ({ kind: 'miss' })),
+  findDisputedKeysOnRow: vi.fn(async () => []),
+  planSourceKeyWrite: vi.fn(async () => ({ ok: true })),
+}));
+
+import { fieldSources, ipoSourceKeys } from '../db/schema';
+import { resolveIpoRow, type IpoIdentity } from './ipo-identity';
+import type { IPORepository } from './ipo-repository';
+
+const PAGE = {
+  id: 'ipo-1', slug: 'jai-shree-oswal-limited', companyName: 'Jai Shree Oswal Limited', segment: 'SME', offeringType: 'IPO',
+  status: 'OPEN', symbol: 'PAGESYM', openDate: '2026-12-28', priceRangeMin: 100, priceRangeMax: 105,
+};
+const SHARES = { shares: 4_000_000, priceMin: 100, priceMax: 105 };
+const nseKey = (symbol: string, attrs: object = SHARES) => ({ source: 'NSE', keyType: 'NSE_ISSUE', keyValue: `${symbol}|SME`, attrs, recordOpenDate: '2026-12-28' });
+const bseKey = { source: 'BSE', keyType: 'BSE_IPO_NO', keyValue: '7001', attrs: SHARES, recordOpenDate: '2026-12-28' };
+
+interface World {
+  page?: Record<string, unknown>;
+  /** The record's symbol is one the page is remembered under. */
+  alias?: boolean;
+  /** Which source wrote the page's symbol; with `saved`, it gives the repository a database. */
+  writer?: string | null;
+  saved?: Array<Record<string, unknown>>;
+}
+
+function send(over: Partial<IpoIdentity> = {}, world: World = {}) {
+  const page = { ...PAGE, ...world.page };
+  const flag = vi.fn(async () => {});
+  const rowsOf = (table: unknown) => (table === fieldSources ? (world.writer ? [{ source: world.writer }] : [])
+    : table === ipoSourceKeys ? (world.saved ?? []) : []);
+  const db = {
+    select: () => ({ from: (table: unknown) => ({ where: () => Object.assign(Promise.resolve(rowsOf(table)), { limit: async () => rowsOf(table) }) }) }),
+  };
+  const repo = {
+    findByNormalizedName: async () => page,
+    findByNormalizedNamePrefix: async () => [],
+    findBySlug: async () => null,
+    findByFuzzyName: async () => null,
+    findAllByIsin: async () => [],
+    findAllBySymbol: async () => (world.alias ? [page] : []),
+    findByIdUncached: async () => page,
+    recordAliasIdentityHold: flag,
+    ...(world.writer !== undefined || world.saved ? { sourceKeyDb: () => db } : {}),
+  };
+  const identity = {
+    companyName: 'Jai Shree Oswal Limited', normalizedName: 'jai shree oswal', slug: 'jai-shree-oswal-limited',
+    symbol: 'OTHER', segment: 'SME', offeringType: 'IPO', openDate: '2026-12-28', closeDate: '2026-12-30',
+    priceRangeMin: 100, priceRangeMax: 105, sourceKeys: [nseKey('OTHER')], ...over,
+  } as IpoIdentity;
+  return { flag, bound: resolveIpoRow(repo as unknown as IPORepository, identity) };
+}
+
+async function held(over: Partial<IpoIdentity> = {}, world: World = {}) {
+  const { flag, bound } = send(over, world);
+  await expect(bound).rejects.toMatchObject({ name: 'IdentityHeldForReviewError' });
+  expect(flag).toHaveBeenCalledTimes(1);
+}
+
+async function accepted(over: Partial<IpoIdentity> = {}, world: World = {}) {
+  const { flag, bound } = send(over, world);
+  await expect(bound).resolves.toMatchObject({ id: 'ipo-1' });
+  expect(flag).not.toHaveBeenCalled();
+}
+
+describe('a record under another symbol than the page (requirement 3.2)', () => {
+  it.each([
+    ['the same spelling', 'Jai Shree Oswal Limited'],
+    ['a Sri spelling', 'Jai Sri Oswal Limited'],
+  ])('is held and flagged every time it comes, with %s', async (_what, companyName) => {
+    for (let cycle = 0; cycle < 3; cycle++) await held({ companyName });
+  });
+
+  it('is held when it names no source, as an exchange may have sent it', async () => {
+    await held({ sourceKeys: [] });
+  });
+
+  it.each<[string, Partial<IpoIdentity>, World]>([
+    ['the same symbol', { symbol: ' pagesym ' }, {}],
+    ['no symbol on the record', { symbol: null }, {}],
+    ['no symbol on the page', {}, { page: { symbol: null } }],
+    ['another source than an exchange', { sourceKeys: [{ source: 'CHITTORGARH', keyType: 'CG_PAGE_ID', keyValue: '1' }] }, {}],
+    ["an admin's create form", { holdOrigin: 'admin-create' }, {}],
+  ])('is judged as before with %s', async (_what, over, world) => {
+    await accepted(over, world);
+  });
+});
+
+describe('symbols of two exchanges are not compared', () => {
+  it('accepts a BSE record on a page whose symbol NSE wrote', async () => {
+    await accepted({ sourceKeys: [bseKey] as IpoIdentity['sourceKeys'] }, { writer: 'NSE' });
+  });
+
+  it.each(['NSE', 'CHITTORGARH', null])('holds an NSE record where the page symbol was written by %s', async (writer) => {
+    await held({}, { writer });
+  });
+});
+
+describe('a symbol the page is remembered under (spec 9.2 item 26)', () => {
+  it('accepts the record when the rule proves it is this offering', async () => {
+    await accepted({}, { alias: true });
+  });
+
+  it('holds it when the record states no open date', async () => {
+    await held({ openDate: null }, { alias: true });
+  });
+});
+
+describe('an NSE relaunch under a new symbol (OD-83)', () => {
+  const old = (attrs: object, over: object = {}) => ({ ...nseKey('PAGESYM', attrs), state: 'ACTIVE', ...over });
+  const postponed = old({ ...SHARES, postponed: true });
+
+  it('accepts it against the saved NSE key', async () => {
+    await accepted({}, { writer: 'NSE', saved: [postponed] });
+  });
+
+  it.each<[string, World]>([
+    ['no saved NSE key', { writer: 'NSE', saved: [] }],
+    ['another share count', { saved: [old({ ...SHARES, shares: 9_000_000, postponed: true })] }],
+    ['an older record neither postponed nor earlier', { saved: [old(SHARES)] }],
+    ["a saved key that is not the page's symbol", { saved: [old({ ...SHARES, postponed: true }, { keyValue: 'THIRD|SME' })] }],
+    ['a superseded saved key', { saved: [old({ ...SHARES, postponed: true }, { state: 'SUPERSEDED' })] }],
+  ])('holds it with %s', async (_what, world) => {
+    await held({}, world);
+  });
+});

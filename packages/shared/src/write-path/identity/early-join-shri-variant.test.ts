@@ -85,9 +85,9 @@ describe.each([['on', 'true'], ['off', 'false']])('join switch %s', (_label, val
       expect(await arrive(board, { symbol: null }, { companyName: 'Shri Oswal Wires Limited', openDate: '2026-12-29' })).toBe('create');
     });
 
-    it('the same spelling under another symbol is judged as before', async () => {
+    it('the same spelling under another symbol never reaches the page either', async () => {
       const found = await arrive(board, { symbol: 'PXS' }, { companyName: 'Shree Oswal Cables Limited', symbol: 'ZZQ' });
-      expect(found).toBe('old');
+      expect(found).toBe('held');
     });
   });
 });
