@@ -2,8 +2,8 @@
 // Nothing here is shown on a page or picks a winner. A failed save is logged and never stops the caller.
 import { sql } from 'drizzle-orm';
 import {
-  checkSourceCells, dbLimitsLoader, refusedCell, rejects, saveSourceRow, validateFieldRules,
-  type AdminClaimDb, type FieldCell, type FieldRuleContext, type FieldRuleIssue, type IpoFieldInput, type SourceRowInput,
+  checkSourceCells, dbLimitsLoader, refusedCell, rejects, saveSourceRow, validateFieldRules, NEW_FIELDS,
+  type AdminClaimDb, type FieldCell, type FieldRuleContext, type IpoFieldInput, type SourceRowInput,
 } from '@ipodhan/shared/write-path';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
@@ -81,11 +81,21 @@ const refusal = (errorCode: string, reason: string, given: unknown): FieldCell =
 
 // The values the Workflow 4 check (validateFieldRules) judges: stored column name, the name the rule reports,
 // and its input. This path has no second rule of its own for them.
-const RULE_FIELDS: ReadonlyArray<{ key: string; rule: string; input: keyof IpoFieldInput; date?: boolean }> = [
+interface RuleField {
+  key: string;
+  rule: string;
+  input: keyof IpoFieldInput;
+  date?: boolean;
+  /** Judged by itself only (is it a real day?): its order against other dates is its contract check's. */
+  aloneOnly?: boolean;
+}
+const RULE_FIELDS: ReadonlyArray<RuleField> = [
   { key: 'open_date', rule: 'open_date', input: 'openDate', date: true },
   { key: 'close_date', rule: 'close_date', input: 'closeDate', date: true },
   { key: 'allotment_date', rule: 'allotment_date', input: 'allotmentDate', date: true },
   { key: 'initiation_of_refunds_date', rule: 'refund_date', input: 'refundDate', date: true },
+  { key: 'refund_date', rule: 'refund_date', input: 'refundDate', date: true, aloneOnly: true },
+  { key: 'credit_date', rule: 'refund_date', input: 'refundDate', date: true, aloneOnly: true },
   { key: 'listing_date', rule: 'listing_date', input: 'listingDate', date: true },
   { key: 'price_range_min', rule: 'price_min', input: 'priceMin' },
   { key: 'price_range_max', rule: 'price_max', input: 'priceMax' },
@@ -97,51 +107,71 @@ const RULE_FIELDS: ReadonlyArray<{ key: string; rule: string; input: keyof IpoFi
 // A fault of the band refuses both ends the answer gave: neither can be trusted alone.
 const BAND_CODES = new Set(['PRICE_BAND_HALF', 'BAND_MAX_BELOW_MIN', 'BAND_CAP_OVER_120PCT', 'BAND_CAP_UNDER_105PCT']);
 
-/**
- * The refusals Workflow 4 gives the values of one answer, by stored column name. One fault is taken at a time,
- * in the order the check raises them, and the rest is judged again without the refused values: a value
- * that is already refused (a reversed band) must not refuse another (a good lot size).
- */
-function ruleRefusals(values: Record<string, unknown>, ctx: FieldRuleContext): Map<string, FieldRuleIssue> {
-  const refused = new Map<string, FieldRuleIssue>();
-  // Text that is not a whole date takes the rules' code from being judged alone, and never judges the others:
-  // the date parser would read "2027-01-20junk" as a date (answerCell refuses it).
-  const notADate = (f: (typeof RULE_FIELDS)[number]) => f.date === true && !passes('date', values[f.key]);
-  const given = RULE_FIELDS.filter((f) => present(values[f.key]));
-  for (const f of given.filter(notADate)) {
-    const own = rejects(validateFieldRules({ [f.input]: String(values[f.key]) }, ctx)).find((i) => i.field === f.rule);
-    if (own) refused.set(f.key, own);
+// Cross checks that read another of these go first, so a value they refuse is gone before it is read.
+const CONTRACT_FIRST = ['issue_size_shares', 'refund_date'];
+const contractRank = (field: string): number => {
+  const first = CONTRACT_FIRST.indexOf(field);
+  return first >= 0 ? first : CONTRACT_FIRST.length + NEW_FIELDS.findIndex((f) => f.key === field);
+};
+
+const ruleValue = (f: RuleField, v: unknown): string | number =>
+  !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? istDayIso(v) : String(v);
+
+interface Fault {
+  code: string;
+  message: string;
+}
+
+/** Pass 1: what refuses this value by itself, whatever else the answer holds. */
+function faultAlone(row: SourceRowInput, key: string, value: unknown, ctx: FieldRuleContext): Fault | null {
+  const rule = RULE_FIELDS.find((f) => f.key === key);
+  if (rule) {
+    // Half a band is a fact about the pair, so it waits for pass 2.
+    const own = rejects(validateFieldRules({ [rule.input]: ruleValue(rule, value) }, ctx))
+      .find((i) => i.field === rule.rule && i.code !== 'PRICE_BAND_HALF');
+    if (own) return { code: own.code, message: own.message.replace(`${rule.rule}:`, `${key}:`) };
   }
-  for (;;) {
-    const input: Record<string, string | number> = {};
-    for (const f of given) {
-      const v = values[f.key];
-      if (refused.has(f.key) || notADate(f)) continue;
-      input[f.input] = !f.date ? num(v) : v instanceof Date && !Number.isNaN(v.getTime()) ? istDayIso(v) : String(v);
-    }
-    let added = false;
-    for (const issue of rejects(validateFieldRules(input as IpoFieldInput, ctx))) {
-      const hit = given.filter((f) => !refused.has(f.key) && (BAND_CODES.has(issue.code) ? f.rule.startsWith('price_') : f.rule === issue.field));
-      for (const f of hit) refused.set(f.key, issue);
-      if (hit.length) { added = true; break; }
-    }
-    if (!added) return refused;
+  const cell = row.fields[key];
+  if (cell.status === 'FAILED') return { code: cell.errorCode!, message: cell.reason! };
+  return checkSourceCells({ ...row, fields: { [key]: cell } }).issues[0] ?? null;
+}
+
+/** Pass 2: the next cross-field fault among values that each passed alone, and the fields it refuses. */
+function nextCrossFault(row: SourceRowInput, values: Record<string, unknown>, ctx: FieldRuleContext): [string[], Fault] | null {
+  const judged = RULE_FIELDS.filter((f) => !f.aloneOnly && f.key in row.fields);
+  const input = Object.fromEntries(judged.map((f) => [f.input, ruleValue(f, values[f.key])]));
+  for (const issue of rejects(validateFieldRules(input as IpoFieldInput, ctx))) {
+    const hit = judged.filter((f) => (BAND_CODES.has(issue.code) ? f.rule.startsWith('price_') : f.rule === issue.field));
+    if (hit.length) return [hit.map((f) => f.key), issue];
   }
+  const [issue] = checkSourceCells(row).issues.sort((a, b) => contractRank(a.field!) - contractRank(b.field!));
+  return issue ? [[issue.field!], issue] : null;
 }
 
 /**
- * The contract checks of each cell (checkSourceCells), one refusal at a time like the rules above: a refused
- * value leaves the context before the rest is judged. The share count goes first, the others are checked against it.
+ * The one judge of an answer (requirement 5.4): each value alone, then the cross checks among only the values
+ * that passed, one refusal at a time in an order the checks fix, never the answer's key order. A refused value
+ * therefore refuses nothing else.
  */
-function checkCells(row: SourceRowInput, given: Record<string, unknown>): SourceRowInput['fields'] {
-  let fields = row.fields;
-  for (;;) {
-    const { fields: checked, issues } = checkSourceCells({ ...row, fields });
-    const issue = issues.find((i) => i.field === 'issue_size_shares') ?? issues.find((i) => i.field);
-    // A cell already FAILED holds no value, so a second finding on it ends the loop.
-    if (!issue?.field || fields[issue.field].status === 'FAILED') return checked;
-    fields = { ...fields, [issue.field]: refusal(issue.code, issue.message, given[issue.field]) };
+function judge(
+  row: SourceRowInput,
+  values: Record<string, unknown>,
+  ctx: FieldRuleContext
+): SourceRowInput['fields'] {
+  const refused: SourceRowInput['fields'] = {};
+  const passed = { ...row.fields };
+  const refuse = (key: string, fault: Fault) => {
+    refused[key] = refusal(fault.code, fault.message, values[key]);
+    delete passed[key];
+  };
+  for (const key of Object.keys(row.fields)) {
+    const fault = faultAlone(row, key, values[key], ctx);
+    if (fault) refuse(key, fault);
   }
+  for (let next; (next = nextCrossFault({ ...row, fields: passed }, values, ctx)); ) {
+    for (const key of next[0]) refuse(key, next[1]);
+  }
+  return { ...row.fields, ...refused };
 }
 
 /** The board decides which of the dated limits apply (requirement 4.3). A failed limits read saves nothing. */
@@ -189,12 +219,10 @@ export async function recordWebAnswers(
     const given = Object.entries(input.values).filter(([, value]) => present(value));
     if (given.length === 0 && !input.refused) return;
     const store = db as AdminClaimDb;
-    const faults = given.length ? ruleRefusals(input.values, await ruleContext(store, ipoId)) : new Map<string, FieldRuleIssue>();
     const fields: Record<string, FieldCell> = {};
     for (const [key, value] of given) {
       const unit = input.units?.[key] ?? (TRACKED_FIELDS.find((f) => f.key === key)?.money ? 'RUPEE' : undefined);
-      const fault = faults.get(key);
-      fields[key] = fault ? refusal(fault.code, fault.message, value) : answerCell(key, value, unit ? { unit } : {});
+      fields[key] = answerCell(key, value, unit ? { unit } : {});
     }
     const link = source === 'CHITTORGARH' ? await chittorgarhLink(store, ipoId, input.link) : input.link || WEB_LINKS[source];
     const row: SourceRowInput = {
@@ -207,7 +235,8 @@ export async function recordWebAnswers(
       fields,
     };
     // Cell by cell (requirement 5.3): checkSourceRow would refuse the whole answer for one bad value.
-    const saved = { ...checkCells(row, input.values), ...input.refused };
+    const judged = given.length ? judge(row, input.values, await ruleContext(store, ipoId)) : fields;
+    const saved = { ...judged, ...input.refused };
     const failed = Object.entries(saved).filter(([, cell]) => cell.status === 'FAILED');
     if (failed.length) {
       logger.warn({ ipoId, sourceType: source, refused: failed.map(([name, cell]) => `${name}:${cell.errorCode}`) }, '[source-rows] values refused');

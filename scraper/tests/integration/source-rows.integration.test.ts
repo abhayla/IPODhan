@@ -367,7 +367,7 @@ function goodAnswer(lot: number): Record<string, unknown> {
 const BAD: Record<string, unknown[]> = {
   open_date: ['2027-02-31', '2026-12-28junk', 'soon'], close_date: ['2027-02-31', '2027-01-20junk', '2026-12-01'],
   allotment_date: ['2027-02-31', '2027-01-20junk', '2026-12-01'], initiation_of_refunds_date: ['2027-02-31', '2026-01-20junk', '2026-12-01'],
-  listing_date: ['2027-02-31', '2026-12-01junk', '2026-12-01'], refund_date: ['soon', '2026-12-01'], credit_date: ['soon', '2026-12-01'],
+  listing_date: ['2027-02-31', '2026-12-01junk', '2026-12-01'], refund_date: ['soon', '2027-02-31', '2027-01-20junk', '2026-12-01'], credit_date: ['soon', '2027-02-31', '2026-12-01'],
   lot_size: [12.5, -5, 1], final_price: [-1], face_value: [-1], issue_size: [-1], issue_size_shares: [500, -5, 'x'],
   shares_pre_issue: [-5, 'x'], shares_post_issue: [-5], net_offer_shares: [-5], market_maker_name: ['x'], market_maker_shares: [-5, 1, 999999999],
   lead_managers: [['']], pe_at_floor: [-1], pe_at_cap: [-1], pat: [{ FY2026: 'x' }], promoter_holding_pre_issue: [150], retail_shares_offered: [-1],
@@ -382,7 +382,22 @@ const BAD: Record<string, unknown[]> = {
 };
 
 // W5-08: refuse one field and no other may change, over every check on this save path (answerCell shape check,
-// validateFieldRules, checkSourceCells with each new field's own check).
+// validateFieldRules, checkSourceCells with each new field's own check), in any key order of the answer.
+// The given order, the reverse, and three fixed shuffles.
+const orders = (values: Record<string, unknown>): Array<Record<string, unknown>> => {
+  const shuffled = (seed: number) => {
+    const keys = Object.keys(values);
+    for (let i = keys.length - 1, x = seed; i > 0; i--) {
+      x = (x * 48271) % 2147483647;
+      const j = x % (i + 1);
+      [keys[i], keys[j]] = [keys[j], keys[i]];
+    }
+    return keys;
+  };
+  return [Object.keys(values), Object.keys(values).reverse(), shuffled(7), shuffled(101), shuffled(9973)]
+    .map((keys) => Object.fromEntries(keys.map((k) => [k, values[k]])));
+};
+
 describe.each([
   ['mainboard', 'MAINBOARD', 'NSE', 105, '{"min_value_inr": 10000, "max_value_inr": 15000}'],
   ['NSE SME', 'SME', 'NSE', 1200, '{"min_lots": 2, "value_above_inr": 200000}'],
@@ -398,7 +413,7 @@ describe.each([
     return Object.fromEntries(Object.entries(saved).map(([k, v]: [string, any]) => [k, v.status]));
   };
 
-  it('over every field of the answer and every bad value', async () => {
+  it.each([['with', true], ['without', false]] as const)('over every field and bad value, %s a listing date', async (_label, listed) => {
     flags.ENABLE_SOURCE_ROWS = true;
     await db.execute(sql`DELETE FROM regulatory_limits`);
     await db.execute(sql`INSERT INTO regulatory_limits (rule_key, segment, value, effective_from, verified, source)
@@ -406,23 +421,53 @@ describe.each([
     const good = goodAnswer(lot);
     // A new tracked or page field must be added to this table.
     for (const key of [...TRACKED_FIELDS.map((f) => f.key), ...NEW_FIELDS.map((f) => f.key)]) expect(Object.keys(good)).toContain(key);
+    if (!listed) delete good.listing_date;
     const baseline = await statuses(good);
     expect(Object.entries(baseline).filter(([, s]) => s !== 'STATED')).toEqual([]);
 
     const bad: Array<[string[], Record<string, unknown>]> = [
       [BAND, { price_range_min: 142, price_range_max: 90 }],
       [BAND, { price_range_min: 'x' }],
-      ...Object.entries(BAD).flatMap(([key, list]) => list.map((v): [string[], Record<string, unknown>] => [[key], { [key]: v }])),
+      ...Object.entries(BAD).filter(([key]) => listed || key !== 'listing_date')
+        .flatMap(([key, list]) => list.map((v): [string[], Record<string, unknown>] => [[key], { [key]: v }])),
+      // A too-late refund date is refused only when a listing date is there to judge it against.
+      ...(listed ? [[['refund_date'], { refund_date: '2027-01-20' }] as [string[], Record<string, unknown>]] : []),
+      [['refund_date', 'credit_date'], { refund_date: '2027-02-31', credit_date: '2027-02-31' }],
+      [['open_date', 'lot_size', 'face_value'], { open_date: '2027-02-31', lot_size: 12.5, face_value: -1 }],
     ];
     const changed: string[] = [];
     for (const [refused, values] of bad) {
-      const got = await statuses({ ...good, ...values });
-      if (refused.every((k) => got[k] === 'STATED')) changed.push(`${JSON.stringify(values)}: not refused`);
-      for (const key of Object.keys(good)) {
-        if (!refused.includes(key) && got[key] !== baseline[key]) changed.push(`${JSON.stringify(values)}: ${key} became ${got[key]}`);
+      for (const answer of orders({ ...good, ...values })) {
+        const got = await statuses(answer);
+        const where = `${JSON.stringify(values)} [${Object.keys(answer).slice(0, 3).join(',')}]`;
+        if (refused.every((k) => got[k] === 'STATED')) changed.push(`${where}: not refused`);
+        for (const key of Object.keys(good)) {
+          if (!refused.includes(key) && got[key] !== baseline[key]) changed.push(`${where}: ${key} became ${got[key]}`);
+        }
       }
     }
     expect(changed).toEqual([]);
     await db.execute(sql`DELETE FROM regulatory_limits`);
+  }, 600000);
+
+  // Both dates pass alone and nothing else refutes the refund date, so the pair check refuses the credit date
+  // it names, whatever the key order.
+  it('a too-late refund date with no listing date to judge it refuses the credit date in every order', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    const { listing_date: _none, ...good } = goodAnswer(lot);
+    for (const answer of orders({ ...good, refund_date: '2027-01-20' })) {
+      const got = await statuses(answer);
+      expect(Object.entries(got).filter(([, s]) => s !== 'STATED')).toEqual([['credit_date', 'FAILED']]);
+    }
+  }, 120000);
+
+  // The share count check needs the lot: with the lot refused nothing can show 500 is wrong, so the checks that
+  // compare with the share count refuse their own field. Two values that each pass alone, in every order.
+  it('a wrong share count that cannot be judged refuses what is checked against it in every order', async () => {
+    flags.ENABLE_SOURCE_ROWS = true;
+    for (const answer of orders({ ...goodAnswer(lot), lot_size: 12.5, issue_size_shares: 500 })) {
+      const got = await statuses(answer);
+      expect(Object.keys(got).filter((k) => got[k] !== 'STATED').sort()).toEqual(['lot_size', 'market_maker_shares', 'reservation']);
+    }
   }, 120000);
 });
