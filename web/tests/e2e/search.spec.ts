@@ -303,6 +303,24 @@ test.describe('Search Functionality', () => {
     expect(requestCount).toBeLessThanOrEqual(2);
   });
 
+  // The box is on screen before the page is ready; that text used to be erased.
+  test('should keep text typed before the page is ready', async ({ page }) => {
+    let letScriptsLoad!: () => void;
+    const held = new Promise<void>((resolve) => (letScriptsLoad = resolve));
+    await page.route('**/_next/static/**/*.js', async (route) => {
+      await held;
+      await route.continue();
+    });
+
+    await page.goto('/dashboard', { waitUntil: 'commit' });
+    const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
+    await searchInput.fill('tech');
+    letScriptsLoad();
+
+    await expect(page).toHaveURL(/search=tech/);
+    await expect(searchInput).toHaveValue('tech');
+  });
+
   test('should work on mobile viewport', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
 

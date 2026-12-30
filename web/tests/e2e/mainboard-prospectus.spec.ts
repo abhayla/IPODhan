@@ -102,6 +102,17 @@ test.describe('Mainboard IPO Prospectus Page', () => {
     }
   });
 
+  // A shared or reloaded link to page 2 used to jump back to page 1.
+  test('should stay on page 2 when page 2 is opened directly', async ({ page }) => {
+    await page.goto('/mainboard-ipo-prospectus?page=2');
+    await page.waitForSelector('text=Total Records:', { timeout: 10000 });
+
+    // Longer than the search box's 300ms pause, which is what removed the page.
+    await page.waitForTimeout(1500);
+
+    expect(page.url()).toContain('page=2');
+  });
+
   // AC#9: Empty state
   test('should show empty state when no results', async ({ page }) => {
     await page.goto('/mainboard-ipo-prospectus?companyName=NonExistentCompanyXYZ123');
