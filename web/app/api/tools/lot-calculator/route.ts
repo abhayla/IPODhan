@@ -16,6 +16,7 @@ import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { RegulatoryLimitsRepository } from '@ipodhan/shared/repositories/regulatory-limits-repository';
 import { individualCategory, retailMinLots, type IndividualCategory } from '@ipodhan/shared/utils/retail-min-lots';
+import { readerStatus } from '@/lib/utils/reader-status';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
 
@@ -114,6 +115,7 @@ export async function GET(request: NextRequest) {
       )
       .map((ipo) => ({
         ...ipo,
+        status: readerStatus(ipo.status, ipo.closeDate, Date.now()),
         minRetailLots: retailMinLots(limitRows, ipo.segment, ipo.openDate ?? today),
         applicationCategory: individualCategory(limitRows, ipo.segment, ipo.openDate ?? today),
       }));

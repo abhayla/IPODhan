@@ -86,8 +86,8 @@ describe('End-to-End Integration', () => {
         return;
       }
 
-      // Fetch via repository
-      const repoData = await ipoRepository.findById(testIPO.id);
+      // Fetch via repository. The admin read: a reader read may say CLOSED for a stored OPEN (requirement 9.3).
+      const repoData = await ipoRepository.findById(testIPO.id, { includeHidden: true });
 
       // Fetch directly from database
       const [dbData] = await db
