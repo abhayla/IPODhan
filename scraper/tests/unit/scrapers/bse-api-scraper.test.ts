@@ -106,6 +106,20 @@ describe('a reversed band is refused, never turned round (requirement 4.3)', () 
   });
 });
 
+describe('a comma inside a number never cuts the band (requirement 4.3)', () => {
+  it('reads both ends of a band printed with thousands commas', () => {
+    expect(parsePriceBand('980-1,080')).toEqual({ min: 980, max: 1080 });
+    expect(parsePriceBand('1,020.00-1,080.00')).toEqual({ min: 1020, max: 1080 });
+    expect(parsePriceBand('1,00,000-1,05,000')).toEqual({ min: 100000, max: 105000 });
+    expect(parsePriceBand('1,080', { fixedPrice: true })).toEqual({ min: 1080, max: 1080 });
+  });
+
+  it('refuses a reversed band printed with thousands commas', () => {
+    expect(parsePriceBand('1,080-980')).toEqual({ refused: 'BAND_MAX_BELOW_MIN: band max 980 is below min 1080' });
+    expect(parsePriceBand('1,080-1,020').refused).toContain('BAND_MAX_BELOW_MIN');
+  });
+});
+
 describe('parseBSEDate', () => {
   it('takes the date part of an ISO-ish BSE date', () => {
     expect(parseBSEDate('2026-06-11T00:00:00')).toBe('2026-06-11');

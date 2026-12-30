@@ -33,7 +33,8 @@ import { initStepLedger } from '../services/step-ledger.js';
 import { recordDiscoverySteps } from '../services/step-ledger-recorders.js';
 import { invalidateIPOCaches } from '../services/cache-invalidator.js';
 import { fetchCurrentIssueList } from '../scrapers/nse-api-client.js';
-import { fetchBSEBoard, fetchBSEDetail, parsePriceBand } from '../scrapers/bse-api-scraper.js';
+import { fetchBSEBoard, fetchBSEDetail, readBsePriceBand } from '../scrapers/bse-api-scraper.js';
+import { recordRefusedBand } from '../services/source-answers.js';
 import { checkPullNotice, type PullNoticeDeps } from '../services/exchange-pull-notice.js';
 import { alertUnwrittenNotice } from '../services/stated-pull-notice.js';
 import {
@@ -86,7 +87,7 @@ async function matchesStored(ipoId: string, payload: OpeningDayPayload): Promise
   const name = strictIdentityCompanyName(payload.companyName);
   const pages = await db.select({ companyName: ipos.companyName }).from(ipos).where(and(eq(ipos.offeringType, 'IPO'), isNull(ipos.hiddenAt)));
   return recordCounts({
-    readFacts: () => bseListFacts(payload),
+    readFacts: () => bseListFacts(payload, ipoId),
     payload,
     storedSymbol: row.symbol,
     keys: await findSourceKeysForIpo(db as never, ipoId),
@@ -96,12 +97,14 @@ async function matchesStored(ipoId: string, payload: OpeningDayPayload): Promise
 }
 
 /** BSE's board states no price or lot; its detail record does. */
-async function bseListFacts(payload: OpeningDayPayload): Promise<RecordFacts | null> {
+export async function bseListFacts(payload: OpeningDayPayload, ipoId: string): Promise<RecordFacts | null> {
   const ipoNo = Number(payload.sourceKeys.find((k) => k.source === 'BSE' && k.keyType === 'BSE_IPO_NO')?.keyValue);
   if (payload.listingExchange !== 'BSE' || !ipoNo) return null;
   const detail = await fetchBSEDetail(ipoNo);
   if (!detail) return null;
-  const price = parsePriceBand(detail.Price_Band || '', { fixedPrice: true });
+  const price = readBsePriceBand(detail, 'live-dates', payload.companyName, { fixedPrice: true });
+  // Read only for a record whose name matches exactly one IPO page (recordCounts), so the answer is that IPO's.
+  if (price.refused) await recordRefusedBand(db, ipoId, 'BSE', { printed: detail.Price_Band, reason: price.refused });
   return { priceRangeMin: price.min, priceRangeMax: price.max, lotSize: Number(String(detail.Market_Lot ?? '').replace(/,/g, '')) || null };
 }
 
@@ -160,6 +163,7 @@ export function buildLiveDatesDeps(): LiveDatesDeps & {
     storedKeys: async (ipoId) =>
       (await db.select({ bseIpoNo: ipos.bseIpoNo, symbol: ipos.symbol }).from(ipos).where(eq(ipos.id, ipoId)))[0] ?? { bseIpoNo: null, symbol: null },
     readBseDetail: fetchBSEDetail,
+    recordRefusedBand: (ipoId, band) => recordRefusedBand(db, ipoId, 'BSE', band),
     writeStatus: (source, payload, ipoId) =>
       write(source, payload, { fields: ['status'], mayWrite: (row) => row.id === ipoId, statedPullNotice: true }),
     alertUnwritten: (notice) => alertUnwrittenNotice(notice, {

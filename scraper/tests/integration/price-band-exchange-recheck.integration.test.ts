@@ -46,6 +46,25 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-218 exchange re-check on real Pos
   });
   afterAll(async () => { await cleanup(); await cleanupTestDb(); });
 
+  it('requirement 4.3: three refused bands in a row do not stop the reads; the next IPO is asked and its right band decided', async () => {
+    const order: string[] = [];
+    const decided: Record<string, number | null> = {};
+    await run({
+      apply: false,
+      readExchange: async (row: { slug: string }) => {
+        order.push(row.slug);
+        return order.length <= 3
+          ? { status: 'unavailable', cause: 'BSE price band 305.00-290.00 BAND_MAX_BELOW_MIN', answered: true }
+          : { status: 'read', exchange: FX[row.slug][2], min: 290, max: 305 };
+      },
+      onDecision: (row: { slug: string }, d: { field: string; verdict: string; reference: number | null }) => {
+        if (d.field === 'priceRangeMax' && d.verdict === 'WRITE') decided[row.slug] = d.reference;
+      },
+    });
+    expect(order.length).toBeGreaterThanOrEqual(4);
+    expect(decided[order[3]]).toBe(305);
+  });
+
   it('dry run asks the exchanges but writes nothing', async () => {
     const r = await run({ apply: false });
     expect(r.written).toBe(0);
