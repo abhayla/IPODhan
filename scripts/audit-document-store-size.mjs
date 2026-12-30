@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+/**
+ * Size of a slot's offer-document store: total, limit, free disk, size by IPO, by document type and by age,
+ * and why the purge is not removing each IPO's folder. READ-ONLY: it lists and stats files and runs one
+ * SELECT inside a READ ONLY transaction. It never writes or deletes (row E-document-store-full).
+ * Usage: RELEASE=<served release> STORE_DIR=<dir> [DATABASE_URL=...] node scripts/audit-document-store-size.mjs
+ */
+import { readdirSync, statSync, statfsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DAY_MS = 86_400_000;
+const AGE_BUCKETS = [[7, '0-7 days'], [30, '8-30 days'], [90, '31-90 days'], [Infinity, 'over 90 days']];
+
+/** Every file under `dir`, grouped by its top-level folder ('' for a file directly in the store). */
+export function walkStore(dir) {
+  const folders = new Map();
+  const errors = [];
+  const walk = (path, top) => {
+    let entries;
+    try {
+      entries = readdirSync(path, { withFileTypes: true });
+    } catch (err) {
+      errors.push(`${err.code ?? err.message} ${path}`);
+      return;
+    }
+    for (const entry of entries) {
+      const full = join(path, entry.name);
+      if (entry.isDirectory()) walk(full, top || entry.name);
+      else if (entry.isFile()) {
+        try {
+          const s = statSync(full);
+          if (!folders.has(top)) folders.set(top, []);
+          folders.get(top).push({ name: entry.name, bytes: s.size, mtime: s.mtimeMs });
+        } catch (err) {
+          errors.push(`${err.code ?? err.message} ${full}`);
+        }
+      }
+    }
+  };
+  walk(dir, '');
+  return { folders, errors };
+}
+
+export function summarise(folders, now) {
+  const byType = new Map();
+  const byAge = new Map(AGE_BUCKETS.map(([, label]) => [label, { files: 0, bytes: 0 }]));
+  const perFolder = [];
+  let bytes = 0;
+  let files = 0;
+  for (const [name, list] of folders) {
+    let folderBytes = 0;
+    for (const f of list) {
+      folderBytes += f.bytes;
+      const type = f.name.includes('.tmp-') ? 'leftover .tmp' : f.name.replace(/-[0-9a-f]{8}\.pdf$/i, '').slice(0, 40);
+      const t = byType.get(type) ?? { files: 0, bytes: 0 };
+      t.files++;
+      t.bytes += f.bytes;
+      byType.set(type, t);
+      const age = byAge.get(AGE_BUCKETS.find(([max]) => (now - f.mtime) / DAY_MS <= max)[1]);
+      age.files++;
+      age.bytes += f.bytes;
+    }
+    bytes += folderBytes;
+    files += list.length;
+    const times = list.map((f) => f.mtime);
+    perFolder.push({ name, files: list.length, bytes: folderBytes, oldest: Math.min(...times), newest: Math.max(...times) });
+  }
+  perFolder.sort((a, b) => b.bytes - a.bytes);
+  return { bytes, files, perFolder, byType, byAge };
+}
+
+/** Plain reason an IPO's folder is still here, from the same inputs and decision the purge uses. */
+export function keptBecause(row, decide, opts) {
+  if (!row) return 'no IPO row (orphan folder, the purge never visits it)';
+  if (row.purge_eligible !== true) return 'not an IPO or hidden (the purge never visits it)';
+  const decision = decide(
+    {
+      closeDate: row.close_date ?? null,
+      withdrawn: String(row.status).toUpperCase() === 'WITHDRAWN',
+      unreadCount: Number(row.unread_count),
+      textlessCount: Number(row.textless_count),
+      latestExtractedAt: row.latest_extracted_at ?? null,
+      documentCount: Number(row.document_count),
+      unextractedCount: Number(row.unextracted_count),
+    },
+    opts
+  );
+  return decision.purge ? `purge due (${decision.reason})` : decision.reason;
+}
+
+const SQL = `
+  SELECT i.id, i.company_name, i.status::text AS status, i.close_date::text AS close_date,
+         (i.offering_type = 'IPO' AND i.hidden_at IS NULL) AS purge_eligible,
+         (SELECT count(*) FROM document_fetch_state s WHERE s.ipo_id = i.id
+             AND s.state::text NOT IN ('EXTRACTED', 'NOT_APPLICABLE'))::int AS unread_count,
+         (SELECT count(*) FROM documents d WHERE d.ipo_id = i.id AND d.extraction_status::text = 'COMPLETED'
+             AND NOT EXISTS (SELECT 1 FROM document_pages p WHERE p.document_id = d.id))::int AS textless_count,
+         (SELECT max(d.extracted_at) FROM documents d WHERE d.ipo_id = i.id) AS latest_extracted_at,
+         (SELECT count(*) FROM documents d WHERE d.ipo_id = i.id)::int AS document_count,
+         (SELECT count(*) FROM documents d WHERE d.ipo_id = i.id AND d.extracted_at IS NULL)::int AS unextracted_count,
+         (SELECT string_agg(x.k, ', ') FROM (SELECT d.type::text || ':' || d.extraction_status::text || ' x' || count(*) AS k
+             FROM documents d WHERE d.ipo_id = i.id AND d.extracted_at IS NULL
+             GROUP BY d.type, d.extraction_status ORDER BY 1) x) AS never_extracted
+    FROM ipos i WHERE i.id = ANY($1::uuid[])`;
+
+const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+const istDay = (ms) => new Date(ms + 5.5 * 3600_000).toISOString().slice(0, 10);
+
+async function main() {
+  const { STORE_DIR: storeDir, RELEASE: release, DATABASE_URL: url } = process.env;
+  if (!storeDir || !release) throw new Error('STORE_DIR and RELEASE are required');
+  const now = Date.now();
+  const limit = (Number(process.env.PROSPECTUS_STORE_MAX_GB) > 0 ? Number(process.env.PROSPECTUS_STORE_MAX_GB) : 5) * 1024 ** 3;
+  const { folders, errors } = walkStore(storeDir);
+  const s = summarise(folders, now);
+  console.log(`measured_at=${new Date(now).toISOString()} store=${storeDir}`);
+  console.log(`held_bytes=${s.bytes} limit_bytes=${limit} used=${((s.bytes / limit) * 100).toFixed(2)}% files=${s.files} folders=${s.perFolder.length}`);
+  try {
+    const d = statfsSync(storeDir);
+    console.log(`disk_total=${mb(d.blocks * d.bsize)} disk_free=${mb(d.bavail * d.bsize)}`);
+  } catch (err) {
+    console.log(`disk: UNMEASURED ${err.message}`);
+  }
+  for (const e of errors.slice(0, 5)) console.log(`UNREAD ${e}`);
+  for (const [type, v] of [...s.byType].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`type ${type}: ${v.files} files ${mb(v.bytes)}`);
+  for (const [age, v] of s.byAge) console.log(`age ${age}: ${v.files} files ${mb(v.bytes)}`);
+
+  if (!url) return console.log('REASONS UNMEASURED: no DATABASE_URL');
+  const { decideIpoPurge } = await (await import(pathToFileURL(createRequire(join(release, 'scraper/package.json')).resolve('tsx/esm/api')).href))
+    .tsImport(pathToFileURL(join(release, 'scraper/src/services/document-store.ts')).href, import.meta.url);
+  const pg = createRequire(join(release, 'scraper/package.json'))('pg');
+  const client = new pg.Client({ connectionString: url, options: '-c timezone=UTC' });
+  await client.connect();
+  let rows;
+  try {
+    await client.query('BEGIN READ ONLY');
+    rows = (await client.query(SQL, [s.perFolder.map((f) => f.name).filter((n) => UUID.test(n))])).rows;
+    await client.query('ROLLBACK');
+  } finally {
+    await client.end();
+  }
+  const byId = new Map(rows.map((r) => [String(r.id), r]));
+  const env = process.env;
+  const opts = {
+    retentionDays: Number(env.PROSPECTUS_RETENTION_DAYS) || 7,
+    maxRetentionDays: Number(env.PROSPECTUS_MAX_RETENTION_DAYS) || 30,
+    now: new Date(now),
+  };
+  const reasons = new Map();
+  const lines = s.perFolder.map((f) => {
+    const row = byId.get(f.name);
+    const why = keptBecause(row, decideIpoPurge, opts);
+    const r = reasons.get(why) ?? { folders: 0, bytes: 0 };
+    r.folders++;
+    r.bytes += f.bytes;
+    reasons.set(why, r);
+    return `ipo ${mb(f.bytes)} files=${f.files} stored=${istDay(f.oldest)}..${istDay(f.newest)} status=${row?.status ?? '-'} close=${row?.close_date ?? '-'} kept=${why} ` +
+      `never_extracted=[${row?.never_extracted ?? ''}] ${row?.company_name ?? f.name}`;
+  });
+  console.log('(a pending re-read is not evaluated here: such an IPO can read "purge due")');
+  for (const [why, v] of [...reasons].sort((a, b) => b[1].bytes - a[1].bytes)) console.log(`reason ${why}: ${v.folders} IPOs ${mb(v.bytes)}`);
+  for (const line of lines) console.log(line);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch((err) => {
+    console.error(`audit-document-store-size: could not run: ${err?.message ?? err}`);
+    process.exit(2);
+  });
+}
