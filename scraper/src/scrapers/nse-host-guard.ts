@@ -126,6 +126,21 @@ export async function readChittorgarhReport<T extends { reportTableData: unknown
   return json as T;
 }
 
+/**
+ * Part of a report read failed. It is raised, so the read is never taken for complete; the rows that did arrive
+ * are carried for a caller that may use them one by one.
+ */
+export class ChittorgarhPartialReadError<T> extends Error {
+  constructor(
+    message: string,
+    readonly rows: T[],
+    cause: unknown
+  ) {
+    super(message, { cause });
+    this.name = 'ChittorgarhPartialReadError';
+  }
+}
+
 /** A dead IPO id: Chittorgarh sends it to a report list page. As good as a 404, the site itself is answering. */
 export class ChittorgarhIpoPageGone extends Error {}
 

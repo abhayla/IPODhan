@@ -72,8 +72,8 @@ export function extractSectorFromDetailHtml(
 }
 
 /**
- * One GET of a CG IPO detail page; throws on HTTP failure, on an address outside Chittorgarh and on a page that
- * is not the asked IPO's (the fetcher answers CHECK_FAILED transient with the cause).
+ * One GET of a CG IPO detail page; throws on HTTP failure, on an address outside Chittorgarh, on a page without
+ * any table and on a page that is not the asked IPO's (the fetcher answers CHECK_FAILED transient with the cause).
  */
 export async function fetchChittorgarhDetailHtml(url: string): Promise<string> {
   const res = await chittorgarhFetch(url, {
@@ -88,5 +88,7 @@ export async function fetchChittorgarhDetailHtml(url: string): Promise<string> {
   if (!res.ok) throw new Error(`Chittorgarh detail ${url} HTTP ${res.status}`);
   const html = await res.text();
   assertChittorgarhIpoPage(html, url);
+  // Every real IPO page, withdrawn ones too, prints tables; with none, each field would read as "not printed".
+  if (!/<table\b/i.test(html)) throw new Error(`Chittorgarh detail ${url} answered with no table`);
   return html;
 }

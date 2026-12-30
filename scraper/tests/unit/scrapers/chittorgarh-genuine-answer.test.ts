@@ -8,12 +8,14 @@ vi.mock('../../../src/utils/scraper-utils.js', async (original) => ({
   retryWithExponentialBackoff: (fn: () => Promise<unknown>) => fn(),
 }));
 
-import { isAllowedChittorgarhUrl, chittorgarhFetch, nseFetch, bseFetch } from '../../../src/scrapers/nse-host-guard.js';
+import { isAllowedChittorgarhUrl, chittorgarhFetch, nseFetch, bseFetch, ChittorgarhPartialReadError } from '../../../src/scrapers/nse-host-guard.js';
 import { fetchChittorgarhAPI, scrapeChittorgarhIPOs } from '../../../src/scrapers/chittorgarh-scraper.js';
 import { fetchChittorgarhDetailHtml } from '../../../src/scrapers/chittorgarh-detail-sector.js';
 import { fetchChittorgarhListingRows } from '../../../src/scrapers/chittorgarh-listing-scraper.js';
 import { fetchChittorgarhProspectusRows } from '../../../src/scrapers/chittorgarh-document-scraper.js';
 import { createCyclePageReader } from '../../../src/services/chittorgarh-page-reader.js';
+import { runListingPageFallback } from '../../../src/scrapers/listing-page-fallback.js';
+import { makePromoterHoldingCheckDeps } from '../../../src/services/promoter-holding-check.js';
 
 const fixture = (name: string) => readFileSync(fileURLToPath(new URL(`../../fixtures/${name}`, import.meta.url)), 'utf8');
 const report82 = JSON.parse(fixture('chittorgarh/report82-live-2026-12-18.json')).rows.concat(
@@ -78,7 +80,8 @@ describe('Chittorgarh detail page', () => {
     ['BSE SME', 'chittorgarh-paluck-technologies-detail.html', 'paluck-technologies-ipo/2702'],
     ['NSE SME', 'chittorgarh-conceptia-technologies-head-2026-12-30.html', 'conceptia-technologies-ipo/3330'],
   ])('reads the saved %s page', async (_segment, file, path) => {
-    const html = fixture(`chittorgarh/${file}`);
+    const saved = fixture(`chittorgarh/${file}`);
+    const html = saved.includes('<table') ? saved : saved + fixture('chittorgarh/chittorgarh-conceptia-technologies-financials-2026-12-23.html');
     serve(() => answer(html));
     await expect(fetchChittorgarhDetailHtml(`https://www.chittorgarh.com/ipo/${path}/`)).resolves.toBe(html);
   });
@@ -92,6 +95,18 @@ describe('Chittorgarh detail page', () => {
   ])('%s is a failed read', async (_name, html) => {
     serve(() => answer(html));
     await expect(fetchChittorgarhDetailHtml('https://www.chittorgarh.com/ipo/runwal-enterprises-ipo/2298/')).rejects.toThrow(/not that IPO's detail page/);
+  });
+});
+
+describe('Chittorgarh detail page without its tables', () => {
+  it.each([
+    ['mainboard', 'chittorgarh-runwal-enterprises-detail-2026-10-02.html', 'runwal-enterprises-ipo/2298'],
+    ['BSE SME', 'chittorgarh-paluck-technologies-detail.html', 'paluck-technologies-ipo/2702'],
+    ['NSE SME', 'chittorgarh-conceptia-technologies-head-2026-12-30.html', 'conceptia-technologies-ipo/3330'],
+  ])('%s: is a failed read, so nothing is planned or cleared from it', async (_segment, file, path) => {
+    const cut = fixture(`chittorgarh/${file}`).replace(/<table[\s\S]*?<\/table>/gi, '');
+    serve(() => answer(cut));
+    await expect(fetchChittorgarhDetailHtml(`https://www.chittorgarh.com/ipo/${path}/`)).rejects.toThrow(/no table/);
   });
 });
 
@@ -118,9 +133,27 @@ describe('Chittorgarh reports', () => {
     expect(scraped.readFailures).toBeUndefined();
   });
 
-  it('listing rows that arrived are kept when the other category fails', async () => {
-    serve((url) => answer(url.includes('/mainboard/') ? table(report25) : NO_TABLE));
-    expect((await fetchChittorgarhListingRows(FY)).length).toBeGreaterThan(0);
+  it.each([
+    ['mainboard', '/sme/'],
+    ['SME', '/mainboard/'],
+  ])('listing: a blocked half raises a failure that carries the %s rows', async (_answered, blocked) => {
+    serve((url) => answer(url.includes(blocked) ? BLOCK_PAGE : table(report25)));
+    const failure = await fetchChittorgarhListingRows(FY).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(ChittorgarhPartialReadError);
+    expect((failure as Error).message).toMatch(/listing report read failed/);
+    expect((failure as ChittorgarhPartialReadError<unknown>).rows.length).toBeGreaterThan(0);
+  });
+
+  it('prospectus: a blocked report raises a failure that carries the other report\'s rows', async () => {
+    const row = {
+      Company: '<a href="https://www.chittorgarh.com/ipo/a-ipo/1/">A Ltd IPO</a>',
+      'Issuer Company': 'A Ltd',
+      'Prospectus (pdf)': '<a href="https://www.sebi.gov.in/a.pdf">Prospectus</a>',
+    };
+    serve((url) => answer(url.includes('/data-read/29/') ? BLOCK_PAGE : table([row])));
+    const failure = await fetchChittorgarhProspectusRows(FY).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(ChittorgarhPartialReadError);
+    expect((failure as Error).message).toMatch(/prospectus report read failed/);
   });
 
   it.each(['BSE, NSE', 'NSE SME', 'BSE SME'])('scrapes the saved %s row', async (listingAt) => {
@@ -130,6 +163,54 @@ describe('Chittorgarh reports', () => {
     const scraped = await scrapeChittorgarhIPOs();
     expect(scraped.ipos.length).toBeGreaterThan(0);
     expect(scraped.readFailures).toBeUndefined();
+  });
+});
+
+describe('Chittorgarh IPO list (report 118, promoter holding check)', () => {
+  const listed = (company: string) => {
+    const deps = makePromoterHoldingCheckDeps({
+      db: {} as never,
+      redis: {} as never,
+      fetchHtml: fetchChittorgarhDetailHtml,
+      logger: { info: () => {}, warn: () => {} },
+    });
+    return deps.listedUrl({ companyName: company, openDate: '2026-12-01' } as never);
+  };
+  const rows = Array.from({ length: 10 }, (_, i) => ({ Company: `Filler ${i} Ltd`, '~urlrewrite_folder_name': `f${i}`, '~id': i + 1 }));
+
+  it('refuses a redirect to another host before requesting it', async () => {
+    const seen = serve(() => redirectTo('https://example.net/list'));
+    await expect(listed('A Ltd')).rejects.toThrow(/Chittorgarh read refused/);
+    expect(seen).toHaveLength(1);
+  });
+
+  it('a wrong-form page 2 is a failed read, not "IPO not listed"', async () => {
+    serve((url) => answer(/\/118\/1\//.test(url) ? table(rows) : NO_TABLE));
+    await expect(listed('On Page Two Ltd')).rejects.toThrow(/answered with no table/);
+  });
+
+  it('a genuine empty page 2 ends the list', async () => {
+    serve((url) => answer(/\/118\/1\//.test(url) ? table(rows) : table([])));
+    await expect(listed('Not There Ltd')).resolves.toBeNull();
+  });
+});
+
+describe('listing page fallback', () => {
+  it('dead IPO links do not stop the page reads', async () => {
+    serve(() => answer(fixture('chittorgarh/chittorgarh-dead-ipo-link-head-2026-12-30.html')));
+    const candidates = [1, 2, 3, 4, 5].map((i) => ({
+      id: `id-${i}`,
+      slug: `a-${i}`,
+      companyName: `A ${i} Ltd`,
+      verifierUrl: `https://www.chittorgarh.com/ipo/a-ipo/${i}/`,
+    }));
+    const result = await runListingPageFallback(candidates as never, new Map(), {
+      fetchDetailHtml: fetchChittorgarhDetailHtml,
+      pageIsOwn: async () => true,
+      pageGapMs: 0,
+    });
+    expect(result.pagesRead).toBe(5);
+    expect(result.unread).toEqual([]);
   });
 });
 

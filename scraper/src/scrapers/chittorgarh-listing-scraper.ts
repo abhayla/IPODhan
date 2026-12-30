@@ -11,7 +11,7 @@
  * pagination, so coverage is fetched per fiscal-year × category and deduped.
  */
 import logger from '../utils/logger.js';
-import { chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
+import { ChittorgarhPartialReadError, chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
 
 export interface ChittorgarhListingRow {
   companyName: string;
@@ -110,7 +110,8 @@ async function fetchPage(cat: string, year: number, range: string, perPage: numb
 
 /**
  * Fetch listing rows across fiscal years × categories, deduped by ISIN (then slug).
- * No rows at all while a read failed throws: a failed answer is never "nothing listed".
+ * Any failed read throws, so a failed answer is never "nothing listed"; rows that did arrive travel on the
+ * `ChittorgarhPartialReadError`.
  */
 export async function fetchChittorgarhListingRows(
   fiscalYears: Array<{ year: number; range: string }>,
@@ -160,6 +161,10 @@ export async function fetchChittorgarhListingRows(
       logger.info({ cat, fy: fy.range, added: fetchedForFy }, 'Chittorgarh listing report fetched (paginated)');
     }
   }
-  if (all.length === 0 && failure) throw new Error('Chittorgarh listing report read failed', { cause: failure });
+  if (failure) {
+    const message = 'Chittorgarh listing report read failed';
+    if (all.length === 0) throw new Error(message, { cause: failure });
+    throw new ChittorgarhPartialReadError(message, all, failure);
+  }
   return all;
 }

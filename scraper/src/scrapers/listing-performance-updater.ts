@@ -55,6 +55,7 @@ import { planListingPerformanceUpdates, withoutBlockedListingPrices } from './li
 import { makePageJudge } from '../services/page-link-gate.js';
 import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
+import { ChittorgarhPartialReadError } from './nse-host-guard.js';
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fetchDailyFile } from './exchange-daily-file.js';
@@ -177,6 +178,8 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     try {
       listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
     } catch (error) {
+      // Listing rows are written one IPO at a time, so the half that answered is still used.
+      if (error instanceof ChittorgarhPartialReadError) listingRows = error.rows as typeof listingRows;
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
       sourceReadFailure = `${error instanceof Error ? error.message : String(error)}${cause ? `: ${cause}` : ''}`;
       logger.error({ error: sourceReadFailure }, 'Listing report read failed - the other listing reads still run');

@@ -39,7 +39,7 @@ export interface PageReaderOptions {
 }
 
 /** The site answered and has no such page: that says nothing about the next one. */
-const pageMissing = (err: unknown): boolean =>
+export const pageMissing = (err: unknown): boolean =>
   err instanceof ChittorgarhIpoPageGone || /\bHTTP (404|410)\b/.test(err instanceof Error ? err.message : String(err));
 
 export function createCyclePageReader(fetchHtml: (url: string) => Promise<string>, opts: PageReaderOptions = {}) {

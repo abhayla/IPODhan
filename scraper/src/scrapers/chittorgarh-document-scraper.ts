@@ -20,7 +20,7 @@ import logger from '../utils/logger.js';
 import { classifyByTitle, classifyOfferDocumentCover, fileNameFromUrl } from '../services/document-classifier.js';
 import { looksLikePdf } from '../services/primary-source-discovery.js';
 import { extractCoverText, type CoverTextResult } from '../services/pdf-cover-text.js';
-import { chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
+import { ChittorgarhPartialReadError, chittorgarhFetch, readChittorgarhReport } from './nse-host-guard.js';
 
 export type ProspectusDocType = 'DRHP' | 'RHP' | 'PROSPECTUS';
 
@@ -173,7 +173,8 @@ async function fetchReportPage(
 /**
  * Fetch all prospectus rows across the given fiscal years (paginated), de-duplicated by pdfUrl.
  * `fiscalYears` entries are { year, range } e.g. { year: 2025, range: '2025-26' }.
- * No rows at all while a read failed throws: a failed answer is never "no documents".
+ * Any failed read throws, so a failed answer is never "no documents"; rows that did arrive travel on the
+ * `ChittorgarhPartialReadError`.
  */
 export async function fetchChittorgarhProspectusRows(
   fiscalYears: Array<{ year: number; range: string }>,
@@ -209,6 +210,10 @@ export async function fetchChittorgarhProspectusRows(
       }
     }
   }
-  if (all.length === 0 && failure) throw new Error('Chittorgarh prospectus report read failed', { cause: failure });
+  if (failure) {
+    const message = 'Chittorgarh prospectus report read failed';
+    if (all.length === 0) throw new Error(message, { cause: failure });
+    throw new ChittorgarhPartialReadError(message, all, failure);
+  }
   return all;
 }
