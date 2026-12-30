@@ -90,6 +90,19 @@ describe('saveSourceRow: a repeat read of one source', () => {
     expect(after).toHaveLength(1);
     expect(after[0].fields).toEqual({ lot_size: { status: 'STATED', value: 150, readAt: SECOND } });
   });
+  it('a read without a file hash merges, and keeps the stored hash and cover CIN', async () => {
+    const ipo = await seedIpo();
+    await save(ipo, FIRST, { lot_size: stated(130), open_date: stated('2027-01-02') }, 'a'.repeat(64), 'U11111MH2001PLC111111');
+    await save(ipo, SECOND, { lot_size: { status: 'FAILED', value: null, errorCode: 'FETCH_FAILED' }, open_date: stated('2027-01-03') });
+    expect((await rows(ipo))[0].fields).toEqual({
+      lot_size: { status: 'STATED', value: 130, readAt: FIRST },
+      open_date: { status: 'STATED', value: '2027-01-03', readAt: SECOND },
+    });
+    expect(await cin(ipo)).toBe('U11111MH2001PLC111111');
+    // The stored hash survived, so the same file is still the same file.
+    await save(ipo, SECOND, { open_date: stated('2027-01-03') }, 'a'.repeat(64));
+    expect((await rows(ipo))[0].fields.lot_size).toEqual({ status: 'STATED', value: 130, readAt: FIRST });
+  });
 });
 
 describe('recordWebAnswers', () => {
