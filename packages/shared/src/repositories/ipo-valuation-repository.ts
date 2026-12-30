@@ -34,6 +34,8 @@ export interface IpoValuationRow {
   mcapAtCap: string | null;
   peAtFloor: string | null;
   peAtCap: string | null;
+  holdingPostPctAtFloor: string | null;
+  holdingPostPctAtCap: string | null;
   peNotAscertainableReason: string | null;
   ronwWeighted3y: string | null;
   faceValueMultipleFloor: string | null;

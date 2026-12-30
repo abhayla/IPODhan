@@ -54,7 +54,7 @@ export function staleHoldingReason(input: {
   if (writtenNow || stored?.source === 'ADMIN') return null;
   // OD-308: no website holding is kept once an offer document is read and gives none.
   if (stored?.source === 'CHITTORGARH') return 'the offer document does not give it; a website figure is not kept';
-  const lineage = (stored?.data_lineage ?? {}) as { method?: unknown; docType?: unknown; documentId?: unknown };
+  const lineage = (stored?.data_lineage ?? {}) as { method?: unknown; docType?: unknown; documentId?: unknown; basis?: unknown };
   const from = lineage.method === 'FILING_EXTRACTION' && typeof lineage.docType === 'string' ? lineage.docType : null;
   const fromAdvert = from === 'PRICE_BAND_AD';
   // The same filing read again: a figure it gave before stays unless that read refuses it (reread-answer-clear.ts).
@@ -66,7 +66,8 @@ export function staleHoldingReason(input: {
   if (paired) {
     return column === 'promoterHoldingPostIssue' && docType !== 'PROSPECTUS' ? AWAITS_PRICE_REASON : 'not read from the filing that gave the holding';
   }
-  if (fromAdvert) return 'a price band advert gives one promoter row, not the promoter group';
+  // An advert figure stamped with the group basis came from its total rows; an unstamped one is one person's.
+  if (fromAdvert && lineage.basis !== 'PROMOTER_AND_GROUP') return 'a price band advert gives one promoter row, not the promoter group';
   if (from === 'DRHP' && isFinalDocumentType(docType)) return 'the final filing read does not give the draft figure';
   return null;
 }
