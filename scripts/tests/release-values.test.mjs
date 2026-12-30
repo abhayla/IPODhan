@@ -2,10 +2,13 @@
 // and Chittorgarh's Integris Medtech page. Each known-wrong case was found by hand that day (recent-pages check).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { markNotRead, readFilings } from '../lib/release-documents.mjs';
 import {
   lostReads,
@@ -304,4 +307,23 @@ test('an unproven value of an IPO with an unread document says document not read
     { slug: 'gujarat', key: 'ipo.faceValue', verdict: 'matches', note: 'printed' }, { slug: 'other', key: 'ipo.lotSize', verdict: 'not_provable', note: 'n' }];
   markNotRead(rows, { gujarat: [{ type: 'RHP', why: 'UND_ERR_CONNECT_TIMEOUT' }] });
   assert.deepEqual(rows.map((r) => r.note), ['document not read: RHP (UND_ERR_CONNECT_TIMEOUT)', 'printed', 'n']);
+});
+
+test('the audit script names a document its source does not serve (--probe, against a local server)', async () => {
+  const server = createServer((req, res) => {
+    const base = `http://127.0.0.1:${server.address().port}`;
+    if (req.url.startsWith('/api/ipos?')) return res.end(JSON.stringify({ data: [{ slug: 'gujarat', status: 'OPEN' }] }));
+    if (req.url === '/api/ipos/gujarat') return res.end(JSON.stringify({ documents: [{ type: 'RHP', isActive: true, url: `${base}/rhp.pdf`, sha256: sha(PDF) }] }));
+    res.writeHead(404).end();
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const dir = mkdtempSync(join(tmpdir(), 'probe-'));
+  const out = join(dir, 'unread.json');
+  try {
+    // TMPDIR keeps the script's text cache inside this test's folder.
+    await promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--prod', `http://127.0.0.1:${server.address().port}`, '--probe', out], { env: { PATH: process.env.PATH, TMPDIR: dir }, timeout: 60_000 });
+    assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).gujarat.map((u) => [u.type, u.why, u.sha256]), [['RHP', 'HTTP 404', sha(PDF)]]);
+  } finally {
+    server.close();
+  }
 });
