@@ -36,11 +36,12 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('release 2 (2B.14 advert figures, 2B.11 anchor names) re-opens RHP, prospectus, advert and anchor letters, not DRHP', () => {
-    for (const type of ['RHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT']) {
+  it('release 2 (2B.14 advert figures) re-opens RHP, prospectus and advert; not DRHP or anchor letters', () => {
+    for (const type of ['RHP', 'PROSPECTUS', 'PRICE_BAND_AD']) {
       expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-30a');
     }
     expect(persist.rereadSinceFor('DRHP')).toBe('extract_filing.py@2026-12-27a');
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-27a');
   });
 });
 
