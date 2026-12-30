@@ -6,6 +6,7 @@
 import { desc, eq, and, isNull } from 'drizzle-orm';
 import { documentFetchState, fieldExtractionFailures, fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { inRereadWindow } from '@ipodhan/shared/utils/reread-window';
 import { PromotersRepository } from '@ipodhan/shared/repositories/promoters-repository';
 import { IpoRiskFactorsRepository } from '@ipodhan/shared/repositories/ipo-risk-factors-repository';
 import { IpoIntermediariesRepository } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
@@ -26,6 +27,15 @@ import { refusedColumns } from '@/lib/ipo-detail/blank-label';
 import { blankReasons, BLANK_FIELDS, type BlankFieldKey, type BlankReasons } from '@/lib/ipo-detail/blank-reason';
 import staged from '../../../scraper/src/config/stated-absence-reasons.json';
 import { rereadSinceFor, versionAtLeast } from '../../../scraper/src/services/extractor-version-floors';
+
+/**
+ * The oldest reading whose stated absence still counts for an IPO that is not read again (D177): the
+ * version the blank-reason rule was written against (OD-312). Raise it if a later reader is found to have
+ * stated an absence wrongly.
+ */
+const ABSENCE_PROVEN_SINCE = 'extract_filing.py@2026-12-24';
+
+const FAILED_READS: ReadonlySet<string> = new Set(['FAILED', 'MANUAL_REVIEW']);
 
 const STATED_ABSENCE: ReadonlySet<string> = new Set(staged.reasons.map((r) => r.reason));
 
@@ -74,6 +84,8 @@ export interface EvidenceRows {
   /** document_fetch_state: the reader version that last read each document. */
   reads: ReadonlyArray<{ documentId: string | null; extractorVersion: string | null }>;
   plan: ReadonlyArray<{ tableName: string; fieldName: string; state: string; answers: unknown }>;
+  /** D177: the IPO's documents are not read again on their own (closed more than 7 days ago). */
+  notReadAgain?: boolean;
 }
 
 export function blankEvidence(rows: EvidenceRows) {
@@ -86,10 +98,20 @@ export function blankEvidence(rows: EvidenceRows) {
     (d) => FINAL_DOCUMENTS.has(d.type) && d.extractionStatus === 'COMPLETED' && d.isActive !== false
   );
   const hasProspectus = usable.some((d) => d.type === 'PROSPECTUS');
-  const readByCurrentReader = (documentId: string | null): boolean => {
+  // An older reading does not stand once another final document was tried and could not be read.
+  const finalReadFailed = rows.documents.some(
+    (d) => FINAL_DOCUMENTS.has(d.type) && d.isActive !== false && FAILED_READS.has(String(d.extractionStatus))
+  );
+  // A current IPO waits for the current reader; one that is never read again keeps what was proven.
+  const readingStands = (documentId: string | null): boolean => {
     const doc = usable.find((d) => d.id === documentId);
     if (!doc || (hasProspectus && doc.type !== 'PROSPECTUS')) return false;
-    return rows.reads.some((r) => r.documentId === doc.id && versionAtLeast(r.extractorVersion, rereadSinceFor(doc.type)));
+    return rows.reads.some(
+      (r) =>
+        r.documentId === doc.id &&
+        (versionAtLeast(r.extractorVersion, rereadSinceFor(doc.type)) ||
+          (!!rows.notReadAgain && !finalReadFailed && versionAtLeast(r.extractorVersion, ABSENCE_PROVEN_SINCE)))
+    );
   };
 
   const seen = new Set<string>();
@@ -98,7 +120,7 @@ export function blankEvidence(rows: EvidenceRows) {
     if (seen.has(column)) continue;
     seen.add(column);
     const differs = column === 'ipos.objectives' ? /: objects_figures_differ_between_pages \(page (\d+)\)$/.exec(f.cause) : null;
-    if (differs && readByCurrentReader(f.documentId)) {
+    if (differs && readingStands(f.documentId)) {
       filingDisagrees.set('ipos.objectives', Number(differs[1]));
       continue;
     }
@@ -108,7 +130,7 @@ export function blankEvidence(rows: EvidenceRows) {
     }
     // The persister writes `<docType> <extractor field>: <reason>`.
     const reason = f.cause.slice(f.cause.indexOf(': ') + 2);
-    if (!STATED_ABSENCE.has(reason) || !readByCurrentReader(f.documentId)) continue;
+    if (!STATED_ABSENCE.has(reason) || !readingStands(f.documentId)) continue;
     const target = NOTHING_TO_STATE.has(reason) ? valueNotApplicable : statedAbsent;
     for (const k of fieldsFor(column)) target.add(k);
     if (reason === NO_ANCHOR_REASON) noAnchorStated = true;
@@ -372,6 +394,7 @@ export async function loadBlankReasons(
     reads,
     plan,
     documents: (ipo.documents ?? []) as unknown as EvidenceRows['documents'],
+    notReadAgain: !inRereadWindow({ status: ipo.status, closeDate: row.closeDate as Date | string | null }, new Date()),
   });
   // A stored fresh issue contradicts an "offer for sale only" read.
   if ((num(d.freshIssue) ?? 0) > 0) evidence.valueNotApplicable.delete('ipos.objectives');
