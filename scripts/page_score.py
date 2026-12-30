@@ -142,8 +142,9 @@ def proofs_for(slug, page, cells, api, text, anchor_text, day_file, docs):
             out[k] = ('ours', 'stored', 'agrees with our own API only')
     return out
 
-def cause(column, state, doc, proof, has_text):
+def cause(column, state, doc, proof, has_text, unread_docs=False):
     """Why a printed value is not proven."""
+    if unread_docs and column != 'right_fixed_limit': return 'document not read'
     if column == 'right_chittorgarh': return 'agrees with Chittorgarh only'
     if column == 'right_fixed_limit': return 'fixed regulatory limit, not read for this IPO'
     if proof and proof[0] == 'ours':
@@ -152,7 +153,7 @@ def cause(column, state, doc, proof, has_text):
     if state == 'in_document': return 'appears in a document, but not in a labelled row or column'
     return 'no source compared it' if has_text else 'no offer document text on file'
 
-def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True, keep_other=False, record=None):
+def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, odd=None, unproven=None, kind=None, has_text=True, keep_other=False, record=None, unread_docs=False):
     """(Counter of columns, unlisted field types, page faults) for one IPO."""
     count, unlisted, faults = collections.Counter(), collections.Counter(), []
     junk = set()
@@ -168,9 +169,10 @@ def score_ipo(slug, cells, absent, docs, checker_fields, fields, proofs=None, od
         na = bool(old) and checker_fields.get(old, {}).get('class') == 'not_applicable'
         column = verdict('wrong_rule' if k in junk else state, shown, other, docs.get((slug, k)), na, (proofs or {}).get(k))
         count[column] += 1
+        if unread_docs and column in ('our_reading_only', 'not_compared'): count['document_not_read'] += 1
         if record is not None and column in PRINTED: record[k] = [column, str(shown)[:200]]
         if unproven is not None and column in UNPROVEN:
-            unproven.append((slug, kind, k, column, cause(column, state, docs.get((slug, k)), (proofs or {}).get(k), has_text), str(shown)[:80]))
+            unproven.append((slug, kind, k, column, cause(column, state, docs.get((slug, k)), (proofs or {}).get(k), has_text, unread_docs), str(shown)[:80]))
         if odd is not None and column in ('wrong', 'differs'):
             seen = str(other)[:120]   # the file is uploaded by a public repository: no copy of the other site's value
             odd.append(dict(slug=slug, cell=k, page=str(shown)[:120], other=seen if keep_other else fingerprint(seen), column=column))
@@ -193,14 +195,15 @@ def proven_summary(total):
     out = {}
     for kind, c in list(total.items()) + [('All', sum(total.values(), collections.Counter()))]:
         row = {k: c[k] for k in PROVEN + ['right_chittorgarh', 'right_fixed_limit', 'differs', 'wrong']}
-        row['not_proven'] = c['our_reading_only'] + c['not_compared']
+        row['document_not_read'] = c['document_not_read']
+        row['not_proven'] = c['our_reading_only'] + c['not_compared'] - row['document_not_read']
         row['shown'] = sum(row.values())
         row['proven'] = sum(c[k] for k in PROVEN)
         out[kind] = row
     return out
 
 PROVEN_HEAD = ['Type', 'Proven', 'Printed values', 'Share proven', 'Change', 'Offer document', 'NSE/BSE', 'Our calculation',
-               'Chittorgarh only', 'Fixed limit only', 'Not proven', 'Differs', 'Wrong']
+               'Chittorgarh only', 'Fixed limit only', 'Document not read', 'Not proven', 'Differs', 'Wrong']
 
 def proven_rows(now, previous):
     before = previous.get('proven', {}) if previous.get('method') == METHOD else {}
@@ -211,7 +214,7 @@ def proven_rows(now, previous):
         r = now[k]
         out.append([k, r['proven'], r['shown'], f"{r['proven'] / r['shown']:.1%}" if r['shown'] else 'n/a',
                     f"{r['proven'] - before[k]['proven']:+d}" if k in before else 'n/a'] +
-                   [r[c] for c in PROVEN + ['right_chittorgarh', 'right_fixed_limit', 'not_proven', 'differs', 'wrong']])
+                   [r[c] for c in PROVEN + ['right_chittorgarh', 'right_fixed_limit', 'document_not_read', 'not_proven', 'differs', 'wrong']])
     return out
 
 def lost_proofs(previous, current):
@@ -236,7 +239,10 @@ def lost_proofs(previous, current):
             else:
                 reason = 'changed' if cell[1] != shown or ipo['type'] != kind else 'lost its proof'
                 detail = [f"now listed as {ipo['type']}" if ipo['type'] != kind else f'now {cell[0]}']
-            if not ipo['document']: detail.append('no offer document text tonight')
+            if ipo.get('document_not_read') and column != 'right_exchange' and reason == 'lost its proof':
+                reason = 'document not read'
+                detail.append(', '.join(ipo['document_not_read']))
+            elif not ipo['document']: detail.append('no offer document text tonight')
             if column == 'right_exchange' and ipo['price_file_missing']: detail.append('exchange price file not fetched')
         lost.append(dict(slug=slug, type=kind, cell=k, reason=reason, detail='; '.join(detail)))
     kinds = {x[0] for x in had | has}
@@ -256,6 +262,12 @@ def lost_section(previous, current):
                [[k, v['before'], v['now'], v['lost'], v['gained']] for k, v in out['types'].items()])
     return md + table('Values proven the night before and not now', ['IPO', 'Type', 'Field', 'Reason', 'Detail'],
                       [[x['slug'], x['type'], x['cell'], x['reason'], x['detail']] for x in out['lost']])
+
+def unread_section(unread, copied):
+    """The run record names every document not read at its source, and every one read from the stored copy instead."""
+    rows = [[slug, d['type'], how, d[key], d['url']] for docs, how, key in ((unread, 'not read', 'why'), (copied, 'stored copy', 'note'))
+            for slug, found in sorted(docs.items()) for d in found]
+    return table('Offer documents not read at the source', ['IPO', 'Document', 'Result', 'Why', 'Address'], rows) if rows else []
 
 def old_61(checker_fields):
     g = {'value': 'shown', 'not_applicable': 'reason', 'valid_reason': 'reason', 'not_measurable': 'unmeasured'}
@@ -283,7 +295,9 @@ def main():
     C.FILING_DIRS[:] = args.filings
     fields = {r['key']: r for r in csv.DictReader(open(args.fields, newline=''))}
     checker = {r['slug']: r.get('fields', {}) for r in json.load(open(args.checker))['results']}
-    docs = document_verdicts(json.load(open(args.values))['rows']) if args.values else {}
+    answered = json.load(open(args.values)) if args.values else {}
+    docs = document_verdicts(answered.get('rows', []))
+    not_read, copied = answered.get('documentsNotRead', {}), answered.get('documentsFromCopy', {})
     total, old = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
     n, per_ipo, unlisted, unread, seen = collections.Counter(), [], collections.Counter(), [], set()
     day_file = bhav_reader(args.bhav) if args.bhav else None
@@ -305,13 +319,14 @@ def main():
         kind = ipo_type(ipo)
         printed = {}
         count, extra, faults = score_ipo(slug, cells, absent, docs, checker.get(slug, {}), fields, proofs, odd,
-                                         unproven, kind, filing is not None, args.keep_other, printed)
+                                         unproven, kind, filing is not None, args.keep_other, printed,
+                                         slug in not_read)
         missing = False
         if day_file:
             listed = (api.get('ipo', {}).get('listingDate') or '')[:10]
             wanted = [P.price_block(shown_page)[0]] + ([(x, dt.date.fromisoformat(listed)) for x in ('NSE', 'BSE')] if listed else [])
             missing = any(w in day_file.failed for w in wanted)
-        values[slug] = dict(type=kind, document=filing is not None, price_file_missing=missing, cells=printed)
+        values[slug] = dict(type=kind, document=filing is not None, document_not_read=[d['type'] for d in not_read.get(slug, [])], price_file_missing=missing, cells=printed)
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}
         total[kind] += count; old[kind] += old_61(checker.get(slug, {})); n[kind] += 1
@@ -331,6 +346,7 @@ def main():
     proven = proven_summary(total)
     md += table('Proven values (offer document, NSE/BSE or our own calculation), first', PROVEN_HEAD, proven_rows(proven, previous))
     md += lost_section(previous, dict(values=values, unread=unread))
+    md += unread_section(not_read, copied)
     md += table('Filled fields (old 61), second', ['Type', 'IPOs'] + old_cols, rows(old, old_cols))
     md += table('Full list (every printed value, table cells one by one)', ['Type', 'IPOs'] + COLUMNS, rows(total, COLUMNS))
     groups = collections.defaultdict(collections.Counter)
