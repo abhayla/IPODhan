@@ -57,7 +57,13 @@ import {
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
 import { coverWebsiteEvidence } from './filing-field-evidence.js';
 import type { FieldEvidence } from '@ipodhan/shared/write-path';
-import { storeDocument, getStoreDir } from './document-store.js';
+import { storeDocument, getStoreDir, hasStoredFile } from './document-store.js';
+import {
+  isEarlierOfferDocument,
+  isUnchangedSinceStored,
+  notedServerDate,
+  noteServerDate,
+} from './earlier-offer-document.js';
 import { verifyDocumentIdentity } from './document-identity-binding.js';
 import { extractCoverText as extractCoverTextFromPdf, judgeCoverText } from './pdf-cover-text.js';
 import { ocrCoverText, type CoverOcr } from './document-cover-ocr.js';
@@ -517,13 +523,14 @@ export interface HttpResponse {
   body: Buffer;
   /** Post-redirect URL when the client knows it. */
   url: string;
+  lastModified?: string | null;
 }
 
 export type HttpFetcher = (
   url: string,
   /** `method`/`body` are optional (default GET) — added for W-27's SEBI
    * search POST; every existing GET-only caller is unaffected. */
-  init: { headers: Record<string, string>; timeoutMs: number; method?: 'GET' | 'POST'; body?: string }
+  init: { headers: Record<string, string>; timeoutMs: number; method?: 'GET' | 'POST' | 'HEAD'; body?: string }
 ) => Promise<HttpResponse>;
 
 /**
@@ -558,7 +565,7 @@ export interface DocumentSinkInput {
 export interface DocumentSink {
   upsertDocument(doc: DocumentSinkInput): Promise<{ id: string }>;
   /** OD-375: what this IPO already holds, so a third-party copy is not downloaded again. */
-  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null }[]>;
+  findByIPO?(ipoId: string): Promise<{ url: string; sha256?: string | null; type?: string; createdAt?: Date | null }[]>;
   /**
    * Item 22 (OD-33): the document of THIS IPO already holding these bytes, in
    * any earlier run. `DocumentRepository` implements it; a zip member whose
@@ -858,6 +865,7 @@ export const defaultFetcher: HttpFetcher = async (url, init) => {
         contentType: res.headers.get('content-type'),
         body,
         url: res.url || url,
+        lastModified: res.headers.get('last-modified'),
       };
     }
 
@@ -1192,7 +1200,7 @@ export class DocumentDiscoveryRunner {
     headers: Record<string, string>,
     ipoKey?: string,
     timeoutMs: number = FETCH_TIMEOUT_MS,
-    post?: { method: 'POST'; body: string }
+    post?: { method: 'POST'; body: string } | { method: 'HEAD' }
   ): Promise<HttpResponse> {
     // OD-37. Every rung reaches the network through here, so this is the one
     // place the resolved-address refusal has to live. PRIVATE_HOST_PATTERNS in
@@ -1536,6 +1544,7 @@ export class DocumentDiscoveryRunner {
     requireCompanyCheck = false,
     thirdPartyCopy = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
+    if (await this.isHeldEarlierDocument(candidate, ipo, docType, attempts)) return null;
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
     if (!verdict) return null;
     if (requireCompanyCheck && !isVerifyFailure(verdict) && verdict.coverCheck !== 'passed') {
@@ -1568,6 +1577,7 @@ export class DocumentDiscoveryRunner {
         sha256: verdict.sha256,
       });
       await this.storeOtherZipMembers(candidate, ipo, verdict, alias.docType, attempts, seenBySha);
+      if (this.noteEarlierDocument(candidate.url, ipo.id, alias.docType, docType)) return null;
       return { documentId: alias.documentId, bytes: verdict.bytes, storedType: alias.docType };
     }
 
@@ -1622,6 +1632,8 @@ export class DocumentDiscoveryRunner {
       thirdPartyCopy,
     });
     if (identity.verdict === 'refused') {
+      // Another company's CIN is final for these bytes; "unverified" or a date refusal can pass later.
+      if (identity.reason === 'identity_cin_mismatch') await this.rememberServerDate(ipo.id, candidate.url);
       attempts.push({
         source: candidate.source,
         http: 200,
@@ -1671,6 +1683,8 @@ export class DocumentDiscoveryRunner {
       sha256: verdict.sha256,
       ...(verdict.zipPosition ? { partNumber: verdict.zipPosition } : {}),
     });
+    // Only once the row holds this file: noted earlier, a failed save would hide it until it is re-dated.
+    await this.rememberServerDate(ipo.id, candidate.url);
     if (thirdPartyCopy) noteThirdPartyCopy(doc.id);
     seenBySha.set(verdict.sha256, { documentId: doc.id, docType: storedType });
 
@@ -1700,7 +1714,68 @@ export class DocumentDiscoveryRunner {
     // expansion pass never downloads it again (after the members, not before:
     // a throw above leaves it selected).
     if (verdict.wasZip) await this.deps.documents.markZipMembersChecked?.(doc.id);
+    if (this.noteEarlierDocument(candidate.url, ipo.id, storedType, docType)) return null;
     return { documentId: doc.id, bytes: verdict.bytes, storedType };
+  }
+
+  /** `ipo|asked type|url` for every address that answered with an earlier offer document. */
+  private readonly answeredEarlier = new Set<string>();
+
+  private noteEarlierDocument(url: string, ipoId: string, storedType: string, askedType: string): boolean {
+    if (!isEarlierOfferDocument(storedType, askedType)) return false;
+    this.answeredEarlier.add(`${ipoId}|${askedType}|${url}`);
+    return true;
+  }
+
+  /** `ipo|url` -> the date the server gave when it said a held address had changed. */
+  private readonly changedSince = new Map<string, string>();
+
+  private async rememberServerDate(ipoId: string, url: string): Promise<void> {
+    const lastModified = this.changedSince.get(`${ipoId}|${url}`);
+    if (!lastModified) return;
+    await noteServerDate(this.deps.storeDir ?? getStoreDir(), ipoId, url, lastModified);
+  }
+
+  /** An address already stored as an earlier offer document is asked for its date, not downloaded again. */
+  private async isHeldEarlierDocument(
+    candidate: DiscoveredDocument,
+    ipo: DiscoveryIpo,
+    docType: DocumentType,
+    attempts: FetchAttempt[]
+  ): Promise<boolean> {
+    const rows = (await this.deps.documents.findByIPO?.(ipo.id)) ?? [];
+    const storeDir = this.deps.storeDir ?? getStoreDir();
+    const held = rows.find(
+      (r) =>
+        r.url === candidate.url &&
+        !!r.type &&
+        !!r.sha256 &&
+        isEarlierOfferDocument(r.type, docType) &&
+        hasStoredFile(ipo.id, r.type, storeDir, r.sha256)
+    );
+    if (!held) return false;
+    const started = Date.now();
+    const head = await this.request(
+      encodeDocumentUrl(candidate.url),
+      downloadHeadersFor(candidate.source),
+      ipo.id,
+      FETCH_TIMEOUT_MS,
+      { method: 'HEAD' }
+    );
+    const knownAt = (await notedServerDate(storeDir, ipo.id, candidate.url)) ?? held.createdAt;
+    if (!isUnchangedSinceStored(head, knownAt)) {
+      if (head.lastModified) this.changedSince.set(`${ipo.id}|${candidate.url}`, head.lastModified);
+      return false;
+    }
+    attempts.push({
+      source: candidate.source,
+      http: head.status,
+      ms: Date.now() - started,
+      outcome: `held_as:${held.type}`,
+      url: candidate.url,
+    });
+    this.noteEarlierDocument(candidate.url, ipo.id, held.type as string, docType);
+    return true;
   }
 
   /**
@@ -2881,6 +2956,11 @@ export class DocumentDiscoveryRunner {
           if (gained) await attemptCandidates(discovered.get(docType) ?? []);
         }
 
+        // The exchange answered with an earlier document: this type is not filed there yet, not an outage.
+        const onlyEarlier =
+          !stored && exchangesAnswered && triedUrls.size > 0 &&
+          [...triedUrls].every((u) => this.answeredEarlier.has(`${ipo.id}|${docType}|${u}`));
+        if (onlyEarlier) exchanges = 'no_link';
         if (stored) {
           documentId = stored.documentId;
           bytes = stored.bytes;
@@ -2895,7 +2975,9 @@ export class DocumentDiscoveryRunner {
             ? stored.storedType === docType
               ? 'EXCHANGES:found'
               : `EXCHANGES:FOUND_AS:${stored.storedType}`
-            : 'EXCHANGES:failed'
+            : onlyEarlier
+              ? 'EXCHANGES:no_link'
+              : 'EXCHANGES:failed'
         );
       }
 

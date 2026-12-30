@@ -53,6 +53,7 @@ import {
 } from '../utils/identity-decoration';
 import { normalizeCompanyNameForMatching } from '../utils/company-name-normalizer';
 import { normalizeCin } from '../utils/cin';
+import { slotAwareSwitch } from '../utils/slot-switches';
 import { generateIPOSlug } from '../utils/slug';
 import { classifyPrefixBoundary } from './ipo-repository';
 import type { IPORepository } from './ipo-repository';
@@ -70,9 +71,10 @@ import {
   SourceKeyDuplicateError,
   SourceKeySupersededError,
   IpoHiddenError,
+  sameIpoBySymbol,
   type SourceKeyRef,
 } from './ipo-source-keys';
-import { noteSourceKeyBind } from './source-key-lineage';
+import { noteExchangeRevisionProof, noteSourceKeyBind } from './source-key-lineage';
 
 /**
  * LIGHT normalization for boundary-kind classification only (T-403 item 2)
@@ -135,6 +137,8 @@ export interface IpoIdentity {
    * identically.
    */
   isin?: string | null;
+  /** The payload's offering type even when not explicit; see `KeyRecheckIdentity`. */
+  detectedOfferingType?: string | null;
   /**
    * Raw (un-normalized) NSE/BSE ticker symbol, when the caller has one.
    * Optional/nullable, same reasoning as `isin`. This is deliberately the
@@ -497,7 +501,7 @@ function currentIdentifier(candidate: { [k: string]: unknown }, column: 'cin' | 
 
 /** OD-111: an admin create is not an exchange record, so it is created as with the switch off. */
 const earlyPageJoinOn = (identity: Pick<IpoIdentity, 'holdOrigin'>) =>
-  process.env.ENABLE_EARLY_PAGE_JOIN === 'true' && identity.holdOrigin !== 'admin-create';
+  slotAwareSwitch('ENABLE_EARLY_PAGE_JOIN') && identity.holdOrigin !== 'admin-create';
 
 /**
  * The exchange whose record the early-page rule judges. UNKNOWN: no source key at all, so it may be an exchange's.
@@ -528,7 +532,7 @@ async function isEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, 
 
 /**
  * OD-255 / OD-256: an exchange record that nothing else binds is judged against the early pages made
- * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (off unless 'true'). A failed lookup
+ * from the Chittorgarh list. Behind ENABLE_EARLY_PAGE_JOIN (unset: test site only). A failed lookup
  * fails the record, never creates: creating blind is how a page gets doubled.
  */
 async function joinEarlyPage(ipoRepository: IPORepository, identity: IpoIdentity, cin: string | null): Promise<IPO | null> {
@@ -877,6 +881,8 @@ export async function resolveIpoRow(
   rawIdentity: IpoIdentity
 ): Promise<IPO | IPOWithRelations | null> {
   const row = await resolveIpoRowVisibleOrHidden(ipoRepository, rawIdentity);
+  // A first record from an exchange has no key to hit yet: its symbol and name or CIN are the proof.
+  if (row && sameIpoBySymbol(rawIdentity, row)) noteExchangeRevisionProof(row.id);
   // §9.2 item 23 (OD-116/OD-118): a hidden row is still BOUND (every tier above can find it, so
   // the record is never recreated as a duplicate) but the record writes nothing to it.
   if (row && isHiddenIpo(row as ScraperWriteBlockFacts)) {
@@ -907,6 +913,7 @@ async function resolveIpoRowVisibleOrHidden(
       if (row) {
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
+        if (byKey.revisionProven) noteExchangeRevisionProof(row.id);
         return row;
       }
       break;

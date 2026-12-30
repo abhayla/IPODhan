@@ -1,5 +1,9 @@
 // Self-test of scripts/ci/review-mechanical.mjs (rule independent-review.md R10). Builtins only.
 import test from 'node:test';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { prGateRuns, prGatePatterns, ciReading, shaMatches, goTiming, waiverOk, parseZoned, REQUIRED_PR_CHECKS, statusReading, readAllPages, paperworkReading } from '../review-mechanical.mjs';
@@ -258,5 +262,30 @@ test('ciReading reports skipped lint and unit tests as not run, on a draft and o
     assert.equal(r.ok, false);
     assert.equal(r.bad.length, 1);
     assert.match(r.bad[0], /^Lint, Type-check & Unit Tests: not run/);
+  }
+});
+
+// The command itself, against a stand-in `gh`: a variable the command never defined passed every pure-function test.
+test('dispatch command runs end to end and names a read path file that was renamed away', () => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'fake-gh-'));
+  try {
+    writeFileSync(path.join(dir, 'gh'), `#!/usr/bin/env node
+const u = process.argv[3];
+const gate = "on:\\n  pull_request:\\n    paths:\\n      - '**'\\n";
+const out = u.includes('/check-runs') ? { check_runs: [] }
+  : u.includes('/status') ? { statuses: [] }
+  : u.includes('/files') ? [{ filename: 'web/lib/moved.ts', previous_filename: 'scraper/src/moved.ts', status: 'renamed' }]
+  : u.includes('/contents/') ? { content: Buffer.from(gate).toString('base64') }
+  : { head: { sha: 'a'.repeat(40) }, base: { sha: 'b'.repeat(40) }, body: 'Review tier: 1', title: 'ci: x', created_at: '2026-12-29T00:00:00Z', changed_files: 1, mergeable: true };
+process.stdout.write(JSON.stringify(out));
+`);
+    chmodSync(path.join(dir, 'gh'), 0o755);
+    const script = fileURLToPath(new URL('../review-mechanical.mjs', import.meta.url));
+    // install-order-ok: review-mechanical.mjs imports builtins only, so no package is loaded
+    const r = spawnSync(process.execPath, [script, 'dispatch', '1'], { encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stdout, /live-value-check/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

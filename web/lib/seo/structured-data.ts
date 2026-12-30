@@ -1,4 +1,5 @@
 import type { IPO } from '../db/types';
+import { isPulledStatus } from '../ipo-detail/pulled-status';
 
 /**
  * Base URL for the application
@@ -137,8 +138,8 @@ export function generateFinancialProductSchema(ipo: IPO): FinancialProductSchema
   };
 
   // Add offer details if price range is available
-  // OD-388: a withdrawn offer advertises no offer.
-  if (ipo.priceRangeMin && ipo.priceRangeMax && ipo.status !== 'WITHDRAWN') {
+  // OD-388, requirement 9.6: a pulled offer advertises no offer.
+  if (ipo.priceRangeMin && ipo.priceRangeMax && !isPulledStatus(ipo.status)) {
     const priceRange = `₹${ipo.priceRangeMin}-₹${ipo.priceRangeMax}`;
 
     // Determine availability status based on IPO status

@@ -108,9 +108,10 @@ export const FEATURE_FLAGS = {
 
   /**
    * OD-255 / OD-256 (requirement 1.18): an exchange record joins the early Chittorgarh page, or is
-   * held. Read by `resolveIpoRow` in @ipodhan/shared. OFF on production until requirement 1.20 is right.
+   * held. Read by `resolveIpoRow` in @ipodhan/shared through the same slot rule. Unset means ON in
+   * staging (the requirement 1.20 trial) and OFF on production or an unknown slot, until 1.20 is right.
    */
-  ENABLE_EARLY_PAGE_JOIN: process.env.ENABLE_EARLY_PAGE_JOIN === 'true',
+  ENABLE_EARLY_PAGE_JOIN: slotAwareFlagDefault('ENABLE_EARLY_PAGE_JOIN'),
 
   /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
