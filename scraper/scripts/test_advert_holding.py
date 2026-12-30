@@ -86,3 +86,9 @@ def test_a_count_of_the_promoters_alone_is_left_blank_with_its_reason():
 
 def test_a_total_that_is_not_its_count_over_the_capital_is_refused():
     assert P.advert_table([(2, OSWAL.replace("48,248,000 22.20", "48,248,000 26.20"))]) is None
+
+
+def test_a_percentage_misread_by_one_hundredth_is_refused():
+    """Each printed percentage is its own count over the capital at two decimals, no looser."""
+    for good, bad in (("60.74", "60.73"), ("32.26", "32.27"), ("22.20", "22.21"), ("52.83", "52.84")):
+        assert P.advert_table([(2, OSWAL.replace(good, bad))]) is None, "%s read as %s" % (good, bad)

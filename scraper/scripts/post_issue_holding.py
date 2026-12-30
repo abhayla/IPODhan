@@ -12,6 +12,7 @@ the issue; that is reported as a fact about the document, so the page can say so
 Pure: no I/O.
 """
 import re
+from fractions import Fraction
 
 AWAITS_PRICE = "post_issue_holding_awaits_price"
 NOT_READ = "no_post_issue_holding_in_the_table"
@@ -275,9 +276,6 @@ _AD_TOTAL_RX = re.compile(
     + (r"[ \t]+" + _AD_COUNT + r"[ \t]+" + _AD_PCT) * 3 + r"[ \t*^#]*$", re.I | re.M)
 _AD_LOWER_RX = re.compile(r"lower[\s]+end|floor[\s]+price", re.I)
 _AD_UPPER_RX = re.compile(r"upper[\s]+end|cap[\s]+price", re.I)
-_AD_PCT_ROUNDING = 0.02
-
-
 def _ad_count(text):
     digits = re.sub(r"\D", "", text)
     return int(digits) if digits else 0
@@ -288,9 +286,33 @@ def _ad_row(match):
     return [(_ad_count(cells[i]), float(cells[i + 1])) for i in (0, 2, 4)]
 
 
-def _ad_proven(rows, bases):
-    """Every column's printed percentage is its count over that column's own base."""
-    return all(abs(n * 100.0 / base - pct) <= _AD_PCT_ROUNDING for row in rows for (n, pct), base in zip(row, bases))
+# An advert either rounds its percentages to two decimals or cuts them there, one way for the whole
+# table. The pairs are how far below and above the printed figure (in hundredths) the true one can be.
+_AD_CONVENTIONS = ((Fraction(1, 2), Fraction(1, 2)), (Fraction(0), Fraction(1)))
+
+
+def _ad_column_fits(cells, whole_count, whole_pct, below, above):
+    """True when one capital gives every ``(shares, pct)`` of a column its printed figure. A grand
+    total printed as 100% is that capital; otherwise the table does not print it."""
+    low, high = Fraction(0), None
+    for shares, pct in cells:
+        printed = round(pct * 100)
+        low = max(low, Fraction(shares * 10000) / (printed + above))
+        if printed > below:
+            most = Fraction(shares * 10000) / (printed - below)
+            high = most if high is None else min(high, most)
+    if whole_pct == 100.0:
+        return low < whole_count and (high is None or whole_count <= high)
+    return high is None or low < high
+
+
+def _ad_proven(rows, whole):
+    """Every printed percentage is its own share count over its column's capital, at two decimals.
+    No wider margin: an OCR misread of 0.01 would pass through it."""
+    return any(all(_ad_column_fits([row[i] for row in rows] + ([] if pct == 100.0 else [(n, pct)]),
+                                   n, pct, below, above)
+                   for i, (n, pct) in enumerate(whole))
+               for below, above in _AD_CONVENTIONS)
 
 
 def advert_table(page_texts):
@@ -320,7 +342,7 @@ def advert_table(page_texts):
             continue
         bases = [n * 100.0 / pct for n, pct in whole]
         # The lower price sells more fresh shares, so the capital at the floor is never the smaller one.
-        if bases[1] < bases[2] * 0.999 or not _ad_proven(rows, bases):
+        if bases[1] < bases[2] * 0.999 or not _ad_proven(rows, whole):
             continue
         found.append({"promoters": rows[0], "group": rows[1], "page": index})
     if not found or any(f["promoters"] != found[0]["promoters"] or f["group"] != found[0]["group"] for f in found):
