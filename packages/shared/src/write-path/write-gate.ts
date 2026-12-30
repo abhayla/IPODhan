@@ -266,7 +266,12 @@ export function shadowGate(candidate: CandidateWrite): GateVerdict | null {
     for (const issue of verdict.contractIssues ?? []) countContract(counter, issue.field, issue.code);
     // Listed by IPO and field, so the count can be resolved to identities before enforcing.
     if (verdict.lockHits) listLockHits(candidate, verdict.lockHits);
-    shadowFieldRules(candidate);
+    // Its own catch: a rule that throws must not turn this verdict into null (an enforced door would write).
+    try {
+      shadowFieldRules(candidate);
+    } catch (error) {
+      logger.warn({ door: candidate.door, ipoId: candidate.ipoId, error: error instanceof Error ? error.message : String(error) }, '[field-check shadow] check failed to run (write not affected)');
+    }
     counters.set(key, counter);
     if (counter.writes % SUMMARY_EVERY === 0) summaryLine(key, counter);
     if (candidate.winnerCompare && !candidate.skipWinnerCompare) {

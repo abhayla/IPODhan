@@ -5,6 +5,7 @@ import { logger } from '../logger';
 import { gateNewFieldWrite } from './new-field-write';
 import { dbLimitsLoader, flushFieldRuleShadow, resetFieldRuleShadow } from './field-rule-shadow';
 import type { RegulatoryLimitRow } from './regulatory-limits';
+import { winnerCompareFromRow } from './shadow-winner-compare';
 import { gateWrite, resetShadowCounters, shadowGate, type CandidateWrite } from './write-gate';
 
 // The limits are the rows the write_path_tables migration seeds, as in field-rules.test.ts.
@@ -148,6 +149,54 @@ describe('log only', () => {
     await flushFieldRuleShadow();
     expect(result.issues.map((i) => i.code)).not.toContain('BAND_CAP_OVER_120PCT');
     expect(fields).toEqual({ priceRangeMin: 100, priceRangeMax: 135 });
+  });
+});
+
+describe('the new-IPO create door', () => {
+  it('judges the candidate the orchestrator builds, with the limits read from its database', async () => {
+    const db = { execute: async () => ({ rows: LIMITS }) };
+    shadowGate({
+      door: 'ipo-repository.create', source: 'NSE',
+      fields: { companyName: 'Acme SME Limited', ...SME, priceRangeMin: 100, priceRangeMax: 135 },
+      winnerCompare: winnerCompareFromRow(null, 'NEW_IPO', db as never), skipWinnerCompare: true,
+    });
+    await flushFieldRuleShadow();
+    expect(named()).toMatchObject([{ field: 'price_max', code: 'BAND_CAP_OVER_120PCT', ipoId: null, company: 'Acme SME Limited', limitsRead: true }]);
+  });
+});
+
+describe('what a line says', () => {
+  it('uses the stored row id when the door passes none', async () => {
+    await write({ priceRangeMin: 120, priceRangeMax: 100 }, { ...IPO, id: 'ipo-7' }, { ipoId: undefined });
+    await write({ priceRangeMin: 120, priceRangeMax: 100 }, { ...IPO, id: 'ipo-8' }, { ipoId: null });
+    expect(named().map((n) => n.ipoId)).toEqual(['ipo-7', 'ipo-8']);
+  });
+
+  it('does not name this source for a stored value the write only restates', async () => {
+    await write({ priceRangeMax: 135 }, { ...SME, priceRangeMin: '100.00', priceRangeMax: '135.00' });
+    expect(named()).toMatchObject([{ code: 'BAND_CAP_OVER_120PCT', source: null, storedValueUnchanged: true }]);
+  });
+
+  it('names the source when either side of a rule is new', async () => {
+    await write({ priceRangeMin: 100, priceRangeMax: 135 }, { ...SME, priceRangeMin: 100, priceRangeMax: 120 });
+    expect(named()).toMatchObject([{ source: 'NSE' }]);
+  });
+
+  it('says once that the line limit is reached', async () => {
+    for (let i = 0; i < 1002; i += 1) await write({ priceRangeMin: 120, priceRangeMax: 100 }, IPO, { ipoId: `ipo-${i}` });
+    expect(named()).toHaveLength(1000);
+    expect(warn.mock.calls.filter((c) => String(c[1]).includes('line limit reached'))).toHaveLength(1);
+  });
+});
+
+describe('a rule that throws', () => {
+  it('leaves the gate verdict in place', async () => {
+    const broken = async () => LIMITS.map((l) => ({ ...l, value: null as never }));
+    const through = { winnerCompare: { stored: SME, limits: broken } };
+    await write({ priceRangeMin: 100, priceRangeMax: 135 }, SME, through);
+    const verdict = await write({ priceRangeMin: 100, priceRangeMax: 135 }, SME, through);
+    expect(verdict).not.toBeNull();
+    expect(warn.mock.calls.some((c) => String(c[1]).includes('check failed to run'))).toBe(true);
   });
 });
 

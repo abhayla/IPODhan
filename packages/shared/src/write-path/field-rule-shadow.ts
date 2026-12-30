@@ -20,6 +20,7 @@ let reading: Promise<readonly RegulatoryLimitRow[] | null> | null = null;
 const pending = new Set<Promise<void>>();
 const listed = new Set<string>();
 let warnedNoLimits = false;
+let warnedFull = false;
 
 const readers = new WeakMap<object, LimitsLoader>();
 
@@ -90,7 +91,16 @@ interface Judged {
   input: IpoFieldInput;
   segment: 'MAINBOARD' | 'SME' | null;
   written: ReadonlySet<string>;
+  /** Written columns that only restate the stored value (a merge may have kept it over this source). */
+  unchanged: ReadonlySet<string>;
+  storedId: string | null;
 }
+
+const comparable = (v: unknown): string => {
+  const text = day(v) ?? String(v ?? '');
+  const n = amount(text);
+  return n === null ? text : String(n);
+};
 
 // Null = nothing to judge: no rule column written, not a public issue, or the stored row was not read
 // (half a row would look like a fault; the door that holds the row judges it).
@@ -108,6 +118,8 @@ function judgedRow(c: FieldRuleCandidate): Judged | null {
   const board = stored.segment ?? c.fields.segment ?? c.winnerCompare?.segment;
   return {
     written: columns,
+    unchanged: new Set(Object.keys(written).filter((k) => stored[k] !== undefined && stored[k] !== null && comparable(stored[k]) === comparable(written[k]))),
+    storedId: typeof stored.id === 'string' ? stored.id : null,
     segment: board === 'MAINBOARD' || board === 'SME' ? board : null,
     input: {
       openDate: day(row.openDate),
@@ -130,20 +142,35 @@ function judgedRow(c: FieldRuleCandidate): Judged | null {
   };
 }
 
-const namesAWrittenValue = (issue: FieldRuleIssue, written: ReadonlySet<string>) =>
-  (COLUMNS_BY_CODE[issue.code] ?? [COLUMN_BY_FIELD[issue.field]]).some((column) => column !== undefined && written.has(column));
+const writtenColumns = (issue: FieldRuleIssue, written: ReadonlySet<string>): string[] =>
+  (COLUMNS_BY_CODE[issue.code] ?? [COLUMN_BY_FIELD[issue.field]]).filter((column): column is string => column !== undefined && written.has(column));
+
+function listFull(): void {
+  if (warnedFull) return;
+  warnedFull = true;
+  logger.warn({ limit: MAX_LISTED }, '[field-check shadow] line limit reached; further findings in this process are NOT listed');
+}
 
 function judge(c: FieldRuleCandidate, judged: Judged, limits: readonly RegulatoryLimitRow[] | null): void {
   const found = validateFieldRules(judged.input, { segment: judged.segment, limits: limits ?? [], today: istDayIso() });
-  const company = !c.ipoId && typeof c.fields.companyName === 'string' ? c.fields.companyName : null;
+  const ipoId = c.ipoId ?? judged.storedId;
+  const company = !ipoId && typeof c.fields.companyName === 'string' ? c.fields.companyName : null;
   const { door } = c;
   for (const issue of found) {
-    if (NOT_A_FAULT.has(issue.code) || !namesAWrittenValue(issue, judged.written)) continue;
-    const key = `${c.source}|${c.ipoId ?? company}|${issue.field}|${issue.code}`;
-    if (listed.has(key) || listed.size >= MAX_LISTED) continue;
+    const columns = writtenColumns(issue, judged.written);
+    if (NOT_A_FAULT.has(issue.code) || columns.length === 0) continue;
+    // Nothing new is claimed: the fault is the stored value's, so this write's source is not named.
+    const storedValueUnchanged = columns.every((column) => judged.unchanged.has(column));
+    const source = storedValueUnchanged ? null : (c.source ?? null);
+    const key = `${storedValueUnchanged ? '(stored)' : c.source}|${ipoId ?? company}|${issue.field}|${issue.code}`;
+    if (listed.has(key)) continue;
+    if (listed.size >= MAX_LISTED) {
+      listFull();
+      continue;
+    }
     listed.add(key);
     logger.info(
-      { door, source: c.source ?? null, ipoId: c.ipoId ?? null, company, field: issue.field, code: issue.code, severity: issue.severity, detail: issue.message, limitsRead: limits !== null },
+      { door, source, ipoId, company, field: issue.field, code: issue.code, severity: issue.severity, detail: issue.message, limitsRead: limits !== null, ...(storedValueUnchanged ? { storedValueUnchanged } : {}) },
       '[field-check shadow] value fails its check (log only, nothing blocked)',
     );
   }
@@ -201,6 +228,7 @@ export function resetFieldRuleShadow(): void {
   lastLoader = null;
   reading = null;
   warnedNoLimits = false;
+  warnedFull = false;
   pending.clear();
   listed.clear();
 }

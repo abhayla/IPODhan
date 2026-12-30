@@ -67,7 +67,7 @@ jobs:
             child-consolidation) PATTERN='child-table consolidation|child row|childRowConsolidator|ENABLE_CHILD_TABLE_CONSOLIDATION' ;;
             upcoming-reservation) PATTERN='upcomingReserved' ;;
             identity-twins) PATTERN='\[identity-twins\]|duplicate-sweep-job' ;;
-            write-gate) PATTERN='\[write-gate shadow\]|\[write-gate winner shadow\]|RANK_RULES_UNAVAILABLE' ;;
+            write-gate) PATTERN='\[write-gate shadow\]|\[write-gate winner shadow\]|\[field-check shadow\]|RANK_RULES_UNAVAILABLE' ;;
             extraction-blocked) PATTERN='extraction_blocked\[' ;;
             rank-order) PATTERN='\[rank-order( report)?\]' ;;
             rank-order-values) PATTERN='\[rank-order report\] (the owner|a document)|\[rank-order\]' ;;
