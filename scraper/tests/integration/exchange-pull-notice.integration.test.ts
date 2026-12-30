@@ -8,7 +8,7 @@ import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { asArray, type BSEDetailRow } from '../../src/scrapers/bse-api-scraper';
 import { runLiveDates } from '../../src/scheduler/live-dates-status';
-import { buildLiveDatesDeps } from '../../src/scheduler/live-dates-wiring';
+import { buildLiveDatesDeps, runBseCircularStep } from '../../src/scheduler/live-dates-wiring';
 import { computeIpoIdentitySlug } from '../../src/services/data-persister';
 import { createConsolidationService } from '../../src/services/consolidation-factory';
 import { FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
@@ -21,6 +21,7 @@ import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 // Production writes a source row for every saved value; the flag is read at import, so it is set first.
 vi.hoisted(() => { Object.assign(process.env, { ENABLE_SOURCE_TRACKING: 'true', ENABLE_DATA_CONSOLIDATION: 'true', CONSOLIDATION_PERCENTAGE: '100' }); });
 const DATABASE_URL = process.env.DATABASE_URL;
+const UTAZZO = 'Utazzo Services Limited';
 
 const CASES = [
   { ipoNo: 7794, open: '2026-06-23', name: 'Dhanwel Hybrid Seeds Limited', symbol: 'DHANWEL', status: 'POSTPONED' },
@@ -37,7 +38,7 @@ let pool: Pool | null = null;
 let db: ReturnType<typeof drizzle> | null = null;
 
 async function cleanup() {
-  const rows = await db!.select({ id: schema.ipos.id }).from(schema.ipos).where(inArray(schema.ipos.companyName, CASES.map((c) => c.name)));
+  const rows = await db!.select({ id: schema.ipos.id }).from(schema.ipos).where(inArray(schema.ipos.companyName, [...CASES.map((c) => c.name), UTAZZO]));
   const ids = rows.map((r) => r.id);
   if (ids.length === 0) return;
   for (const t of [schema.ipoSourceKeys, schema.fieldSources, schema.dataConflicts, schema.fieldProtectionMetadata]) {
@@ -129,5 +130,47 @@ describe.skipIf(!DATABASE_URL)('exchange pull notice in the live dates step (W1-
     } as never);
     await run();
     expect((await stored(id)).status).toBe('OPEN');
+  });
+});
+
+describe.skipIf(!DATABASE_URL)('a postponement BSE states only in a circular', () => {
+  const circular = (name: string) => readFileSync(new URL(`../fixtures/bse-circulars/${name}`, import.meta.url));
+  const url = 'https://www.bseindia.com/downloads/UploadDocs/Notices/20261224-47/20261224-47.pdf';
+  const feed = `<rss><channel><item><title>Postponement of the SME IPO of Utazzo Services Pvt. Ltd</title><link>${url}</link></item></channel></rss>`;
+
+  async function seed(over: Record<string, unknown>): Promise<string> {
+    const [row] = await db!.insert(schema.ipos).values({
+      companyName: UTAZZO, slug: computeIpoIdentitySlug({ companyName: UTAZZO } as never), offeringType: 'IPO',
+      segment: 'SME', listingExchanges: ['BSE'], openDate: '2026-12-28', closeDate: '2026-12-30', ...over,
+    } as never).returning();
+    return row.id;
+  }
+  const wake = () => {
+    vi.stubGlobal('fetch', vi.fn(async (u: string) => new Response(String(u) === url ? circular('20261224-47.pdf') : feed, { status: 200 })));
+    return runBseCircularStep(new Date('2026-12-24T12:00:00Z'));
+  };
+
+  it.each([
+    ['an UPCOMING BSE SME IPO', { status: 'UPCOMING' }, null],
+    ['an OPEN mainboard IPO whose status came from the NSE list', { status: 'OPEN', segment: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] }, 'NSE'],
+  ])('%s becomes POSTPONED, dates unchanged', async (_, over, heldBy) => {
+    const id = await seed(over);
+    if (heldBy) await db!.insert(schema.fieldSources).values({ ipoId: id, tableName: 'ipos', fieldName: 'status', source: heldBy } as never);
+    const out = await wake();
+    expect(out.errors).toEqual([]);
+    expect(out.written).toEqual([UTAZZO]);
+    const row = await stored(id);
+    expect([row.status, row.openDate, row.closeDate]).toEqual(['POSTPONED', '2026-12-28', '2026-12-30']);
+    const prov = await db!.select().from(schema.fieldSources).where(eq(schema.fieldSources.ipoId, id));
+    expect(prov.filter((p) => p.fieldName === 'status').map((p) => p.source)).toEqual(['BSE']);
+  });
+
+  it('an admin-held status is kept', async () => {
+    const id = await seed({ status: 'UPCOMING' });
+    await db!.insert(schema.fieldProtectionMetadata).values({
+      ipoId: id, tableName: 'ipos', fieldName: 'status', isProtected: true, manuallyEditedBy: 'admin',
+    } as never);
+    await wake();
+    expect((await stored(id)).status).toBe('UPCOMING');
   });
 });

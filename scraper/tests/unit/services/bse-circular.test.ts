@@ -1,0 +1,122 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { noticesAbout, parseNoticeFeed, readCircular, type BseNotice } from '../../../src/services/bse-circular-decision.js';
+import { noticePdfText, runBseCircularCheck, type CircularIpo, type CircularStepDeps } from '../../../src/services/bse-circular-step.js';
+
+// Saved from www.bseindia.com on 30 Dec 2026, unchanged.
+const fixture = (name: string) => readFileSync(join(__dirname, '../../fixtures/bse-circulars', name));
+
+const UTAZZO = { companyName: 'Utazzo Services Limited', openDate: '2026-12-28', closeDate: '2026-12-30' };
+const LEAPFROG = { companyName: 'Leapfrog Engineering Services Limited', openDate: '2026-04-23', closeDate: '2026-04-27' };
+const UTAZZO_TITLE = 'Postponement of the SME IPO of Utazzo Services Pvt. Ltd';
+const LEAPFROG_TITLE = 'Postponement of issue opening of Leapfrog Engineering Services\nLimited - SME IPO';
+const noticeUrl = (id: string) => `https://www.bseindia.com/downloads/UploadDocs/Notices/${id}/${id}.pdf`;
+const feed = (...items: Array<[string, string]>) =>
+  `<rss><channel>${items.map(([id, title]) => `<item><title>${title}</title><link>${noticeUrl(id)}</link></item>`).join('')}</channel></rss>`;
+
+let utazzo = '';
+let leapfrog = '';
+beforeAll(async () => {
+  utazzo = await noticePdfText(fixture('20261224-47.pdf'));
+  leapfrog = await noticePdfText(fixture('20260422-38.pdf'));
+});
+
+describe('readCircular on the real BSE circulars', () => {
+  it('reads Utazzo 20261224-47 and Leapfrog 20260422-38 as postponed', () => {
+    expect(readCircular(UTAZZO_TITLE, utazzo, UTAZZO)).toEqual({ kind: 'status', status: 'POSTPONED' });
+    expect(readCircular(LEAPFROG_TITLE, leapfrog, LEAPFROG)).toEqual({ kind: 'status', status: 'POSTPONED' });
+  });
+
+  it('states nothing for another company', () => {
+    expect(readCircular(UTAZZO_TITLE, utazzo, LEAPFROG)).toEqual({ kind: 'other-company' });
+  });
+
+  it('states nothing for an attempt with other dates (a relaunch)', () => {
+    const later = { ...UTAZZO, openDate: '2027-02-01', closeDate: '2027-02-03' };
+    expect(readCircular(UTAZZO_TITLE, utazzo, later).kind).toBe('unread');
+  });
+
+  it.each([
+    ['a corrected subject', 'Corrigendum to postponement of the SME IPO of Utazzo Services Pvt. Ltd', (t: string) => t],
+    ['a taken-back notice', UTAZZO_TITLE, (t: string) => t.replace('Market participants may please note', 'The postponement stands withdrawn. Market participants may please note')],
+    ['unknown wording', UTAZZO_TITLE, (t: string) => t.replace('has decided to postpone', 'may postpone')],
+    ['a condition on the sentence', UTAZZO_TITLE, (t: string) => t.replace('On the basis of', 'Subject to approval, on the basis of')],
+    ['no body', UTAZZO_TITLE, () => ''],
+  ])('leaves %s to the admin', (_, title, change) => {
+    expect(readCircular(title, change(utazzo), UTAZZO).kind).toBe('unread');
+  });
+});
+
+describe('the feed', () => {
+  it('reads every notice of the saved day and none of them is about Utazzo', () => {
+    const notices = parseNoticeFeed(fixture('notices-feed-2026-12-29.xml').toString('utf8'));
+    expect(notices).toHaveLength(55);
+    expect(noticesAbout(notices, UTAZZO.companyName)).toEqual([]);
+  });
+
+  it('drops a link that is not a BSE notice file, and puts the newest notice first', () => {
+    const xml = feed(['20261224-9', UTAZZO_TITLE], ['20261224-47', UTAZZO_TITLE]).replace('</channel>', `<item><title>${UTAZZO_TITLE}</title><link>https://example.com/x.pdf</link></item></channel>`);
+    expect(noticesAbout(parseNoticeFeed(xml), UTAZZO.companyName).map((n) => n.id)).toEqual(['20261224-47', '20261224-9']);
+  });
+});
+
+describe('runBseCircularCheck', () => {
+  const ipo = (over: Partial<CircularIpo> = {}): CircularIpo => ({ id: 'u1', ...UTAZZO, status: 'UPCOMING', symbol: null, ...over });
+  function deps(targets: CircularIpo[], xml: string, over: Partial<CircularStepDeps> = {}) {
+    const claimed = new Set<string>();
+    return {
+      loadTargets: async () => targets,
+      fetchFeed: async () => xml,
+      fetchNoticeText: vi.fn(async (_: BseNotice) => utazzo),
+      writeStatus: vi.fn(async () => 'updated' as const),
+      alertUnwritten: vi.fn(async () => {}),
+      env: 'test',
+      isClaimed: async (k: string) => claimed.has(k),
+      claim: async (k: string) => void claimed.add(k),
+      send: vi.fn(async () => ({ sent: true }) as never),
+      ...over,
+    };
+  }
+
+  it.each(['mainboard', 'SME'])('writes POSTPONED for a %s IPO named by the circular, and only for it', async () => {
+    const d = deps([ipo(), ipo({ id: 'other', companyName: 'Other Foods Limited' })], feed(['20261224-47', UTAZZO_TITLE]));
+    const summary = await runBseCircularCheck(d, '2026-12-24');
+    expect(summary).toMatchObject({ written: [UTAZZO.companyName], alerted: [], success: true });
+    expect(d.writeStatus).toHaveBeenCalledTimes(1);
+    expect(d.writeStatus.mock.calls[0]).toMatchObject(['BSE', { status: 'POSTPONED', companyName: UTAZZO.companyName }, 'u1']);
+  });
+
+  it('reads no file and writes nothing for an IPO no notice names (NSE SME)', async () => {
+    const d = deps([ipo({ companyName: 'Some NSE Sme Limited' })], feed(['20261224-47', UTAZZO_TITLE]));
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.fetchNoticeText).not.toHaveBeenCalled();
+    expect(d.writeStatus).not.toHaveBeenCalled();
+  });
+
+  it('lets a newer unread notice stop an older postponement, and alerts once', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', 'Revised dates of the SME IPO of Utazzo Services Ltd']));
+    await runBseCircularCheck(d, '2026-12-24');
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.writeStatus).not.toHaveBeenCalled();
+    expect(d.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not write again once the page says postponed', async () => {
+    const d = deps([ipo({ status: 'POSTPONED' })], feed(['20261224-47', UTAZZO_TITLE]));
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.writeStatus).not.toHaveBeenCalled();
+  });
+
+  it('tells the admin when the write stored nothing', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE]), { writeStatus: vi.fn(async () => 'skipped' as const) });
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.alertUnwritten).toHaveBeenCalledWith(expect.objectContaining({ ipoId: 'u1', status: 'POSTPONED', outcome: 'skipped' }));
+  });
+
+  it('fails loudly on a refused notice file and on a feed with no notice', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE]), { fetchNoticeText: vi.fn(async () => Promise.reject(new Error('HTTP 403'))) });
+    expect(await runBseCircularCheck(d, '2026-12-24')).toMatchObject({ success: false, errors: [expect.stringContaining('HTTP 403')] });
+    await expect(runBseCircularCheck(deps([ipo()], '<html/>'), '2026-12-24')).rejects.toThrow('no readable notice');
+  });
+});
