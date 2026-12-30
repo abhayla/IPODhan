@@ -4,7 +4,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
-import { dbQueueCountsLoader, dbAuditEventsLoader, dbNewConflictsLoader } from '../../src/services/admin-alerts.js';
+import { IPORepository } from '@ipodhan/shared/repositories/ipo-repository';
+import { buildAdminDigest, dbQueueCountsLoader, dbAuditEventsLoader, dbNewConflictsLoader } from '../../src/services/admin-alerts.js';
 
 /**
  * §9.2 item 16 (PR #1284 review MINOR 6): the admin-alert SQL loaders against a real Postgres.
@@ -126,5 +127,19 @@ describe.skipIf(!DATABASE_URL)('admin-alert loaders on a real database', () => {
       SELECT created_at::text AS c FROM data_conflicts WHERE ipo_id = ${IPO_LISTED}::uuid AND field_name = 'priceRangeMin'
     `);
     expect(String((created as { rows: Array<{ c: string }> }).rows[0].c)).toBe('2026-09-20 08:00:00');
+  });
+
+  it('a refused symbol join is recorded once a day and listed in the admin digest (requirement 1.18)', async () => {
+    if (!db) return;
+    const repo = new IPORepository(db as never, null as never);
+    const page = { id: IPO_OPEN, slug: 'item16-open-ltd' };
+    const incoming = { companyName: 'Item16 Open Limited', slug: 'item16-open', symbol: 'ITEM16' };
+    await repo.recordSymbolJoinRefused(page, incoming, 'board differs');
+    await repo.recordSymbolJoinRefused(page, incoming, 'board differs');
+    const events = (await dbAuditEventsLoader(db as never)(new Date(Date.now() - 3_600_000)))
+      .filter((e) => e.ipoId === IPO_OPEN && e.type === 'symbol-join-refused');
+    expect(events).toHaveLength(1);
+    const digest = buildAdminDigest([], events, { env: 'test', day: '2026-09-29' });
+    expect(digest.body).toContain('Item16 Open Ltd (OPEN): A record with this symbol was not joined, check for a second page');
   });
 });

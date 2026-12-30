@@ -35,7 +35,8 @@ const clean = async () => {
   await db.execute(sql`DELETE FROM identity_holds`);
   await db.execute(sql`DELETE FROM identity_observations`);
   await db.execute(sql`DELETE FROM audit_logs WHERE new_value LIKE 'midt-%'`);
-  await db.execute(sql`DELETE FROM ipos WHERE slug LIKE 'midt-%'`);
+  // A row left by another run that holds one of this file's page links makes the link shared, so it goes too.
+  await db.execute(sql`DELETE FROM ipos WHERE slug LIKE 'midt-%' OR verifier_url ~ '/939(001|002|007|011|012|777)/'`);
 };
 
 const deps = (over: Partial<Parameters<typeof runIdentityCycle>[0]> = {}): Parameters<typeof runIdentityCycle>[0] => ({
@@ -56,6 +57,8 @@ const run = () => runIdentityCycle(deps());
 
 beforeAll(async () => {
   db = (await getTestDb()) as unknown as IdentityDb;
+  await db.execute(sql`INSERT INTO ipos (slug, company_name, status, segment, offering_type, verifier_url)
+    VALUES ('left-by-another-run', 'Left By Another Run Limited', 'LISTED', 'SME', 'IPO', ${PAGE}) ON CONFLICT DO NOTHING`);
   await clean();
   const add = async (slug: string, name: string, status: string, open: string, listing: string | null, url: string | null) => {
     ids[slug] = rows<{ id: string }>(await db.execute(sql`

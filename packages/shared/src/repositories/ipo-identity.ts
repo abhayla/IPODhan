@@ -590,7 +590,7 @@ const earlyRecord = (identity: IpoIdentity) => ({
   priceMax: Number(identity.priceRangeMax) || null,
 });
 
-/** The identifier is not used: it points to a finished page that rule 1.18 says is another company's. */
+/** The symbol is not used: rule 1.18 would not join its page to this record. */
 interface KeyRefused { refusedPageId: string }
 
 /**
@@ -607,7 +607,7 @@ async function ownPageOverKey(
   keyPage: IPO,
   key: 'isin' | 'symbol'
 ): Promise<OrderResolution | KeyRefused | null> {
-  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold'>> & IPORepository;
+  const repo = ipoRepository as Partial<Pick<IPORepository, 'loadEarlyJoinInput' | 'recordEarlyJoinHold' | 'recordSymbolJoinRefused'>> & IPORepository;
   if (!earlyPageJoinOn(identity) || typeof repo.loadEarlyJoinInput !== 'function') return null;
   // Only a new listing has an early page (the rows are IPO pages).
   if (identity.offeringType && identity.offeringType !== 'IPO' && identity.offeringType !== 'FPO') return null;
@@ -653,8 +653,13 @@ async function ownPageOverKey(
     } as EarlyPage;
     return holdForEarlyPages(repo, identity, exchange ?? 'UNKNOWN', [held], verdict === 'HELD' ? 'SETTLED_PAGE' : 'DATA_MISSING');
   }
-  logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug },
-    '[1.18] symbol points to a page of another company - not used');
+  const reason = `symbol ${identity.symbol} not used: rule 1.18 does not join "${identity.companyName}" (board ${record.segment ?? 'not stated'}, opens ${record.openDate ?? 'not stated'}) to ${keyPage.slug} (board ${page.segment ?? 'not stated'}, opens ${page.openDate ?? 'not stated'}); check for a second page`;
+  logger.warn({ companyName: identity.companyName, keyPageId: keyPage.id, slug: keyPage.slug }, `[1.18] ${reason}`);
+  await repo.recordSymbolJoinRefused?.(
+    { id: keyPage.id, slug: keyPage.slug },
+    { companyName: identity.companyName, slug: identity.slug, symbol: identity.symbol ?? null },
+    reason
+  );
   return { refusedPageId: keyPage.id };
 }
 

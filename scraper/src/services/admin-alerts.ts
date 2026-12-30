@@ -24,6 +24,7 @@ import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { ADMIN_ONLY_CONFLICT_REASONS, WRITER_BOOKKEEPING_FIELDS } from '@ipodhan/shared/utils/conflict-reasons';
 import { logger } from '../utils/logger.js';
+import { SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
 import { RELAUNCH_CLEARED_AUDIT_ACTION, type RelaunchClearSummary } from '@ipodhan/shared/services/relaunch-admin-clear';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
@@ -35,13 +36,14 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
   'new-disagreement': 'New disagreement',
   'newer-document-disagrees': 'Newer document disagrees with an admin value',
   'relaunch-cleared': 'Relaunch cleared admin values',
+  'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',
   'sme-nii-market-maker': "NII still counts the market maker's shares",
@@ -56,6 +58,7 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
 export const DIGEST_AUDIT_ACTIONS: Readonly<Record<string, AdminEventType>> = {
   'Exchange Override': 'od106-exchange-replaced',
   [RELAUNCH_CLEARED_AUDIT_ACTION]: 'relaunch-cleared',
+  [SYMBOL_JOIN_REFUSED_ACTION]: 'symbol-join-refused',
 };
 
 /** UPCOMING or OPEN: the only statuses that get an instant alert (OD-112). */
