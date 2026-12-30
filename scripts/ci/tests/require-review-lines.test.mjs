@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { classifyFiles, hunkRanges, safePath, SPEC_FILE, specSectionRange } from '../review-tiers.mjs';
-import { checkBody, parseBody, RULE_CUTOFF } from '../require-review-lines.mjs';
+import { checkBody, needsTester, parseBody, RULE_CUTOFF, sameTestedFiles, testerErrors } from '../require-review-lines.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const none = { readBase: async () => null, readHead: async () => null };
@@ -241,14 +241,14 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
 test('paperwork is asked at merge only of PRs opened from 28 Dec', () => {
   const C = { tier: '1', rank: 2, scriptOnly: false };
   const at = (createdAt, b) => check(b, C, { createdAt, title: 'fix(scraper): x', filenames: ['scraper/src/a.ts'] }).errors.join('; ');
-  const bare = `Review tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}\nLive values: PASS @ ${SHA.slice(0, 12)}`;
+  const bare = `Tester: PASS @ ${SHA.slice(0, 12)}\nReview tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}\nLive values: PASS @ ${SHA.slice(0, 12)}`;
   assert.equal(at('2026-12-27T10:00:00Z', bare), '');
   assert.match(at('2026-12-28T10:00:00Z', bare), /Self-check.*Fix kind/);
   assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSpec case: none - gate only\nSelf-check: n/a: gate only`), '');
 });
 
 // W13-01 (requirement 13.7, D179): the required check asks for the live values result, not only reads its format.
-const LV = body('Review tier: 1', 'Tracker row: W13-01', `Review: PASS @ ${SHA.slice(0, 9)}`);
+const LV = body('Review tier: 1', 'Tracker row: W13-01', `Review: PASS @ ${SHA.slice(0, 9)}`, `Tester: PASS @ ${SHA.slice(0, 9)}`);
 const READ = { filenames: ['scraper/src/services/save-step.ts'] };
 const lv = (extraLines, extra = READ) => check(body(LV, ...extraLines), C1, extra);
 
@@ -305,7 +305,7 @@ test('live values: a PR opened before the review rule is exempt from the review 
   const without = check('', C1, old);
   assert.equal(without.ok, false);
   assert.match(without.errors.join(' '), /live-value-check/);
-  assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
+  assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}\nTester: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
 });
 
 // Row E-reader-merge-order (D180): a document reader change goes live in its own release, and releases are cut from
@@ -373,7 +373,7 @@ const PR_2436 = [
 const replay = (filenames, extraLines = [], createdAt = '2026-12-26T07:02:43Z') => check(
   body('Review tier: 1', 'Tracker row: E-advert-holding-shares-borrowings', 'Fix kind: LIVE-PATH',
     `Review: PASS @ ${SHA.slice(0, 12)}`, `Live values: PASS @ ${SHA.slice(0, 12)}`, 'Spec case: none - replay',
-    'Self-check: replay', ...extraLines), C1, { createdAt, filenames });
+    'Self-check: replay', `Tester: PASS @ ${SHA.slice(0, 12)}`, ...extraLines), C1, { createdAt, filenames });
 const readerRefusal = (r) => r.errors.filter((e) => /Reader release:/.test(e));
 
 test('reader release: PR 2341 as it was merged is refused, and the refusal says what to write', () => {
@@ -411,4 +411,49 @@ test('reader release: a reader test file, documentation and a web change are not
     'docs/design/data-sourcing-pull-model.md', 'web/lib/services/provenance-field-groups.ts']) {
     assert.deepEqual(readerRefusal(replay([p])), [], p);
   }
+});
+
+const tested = (body, filenames, extra = {}) => testerErrors({ body, filenames, headSha: SHA, ...extra });
+
+test('tester: a data or web page change is refused without a pass for this head, and with an old one', () => {
+  for (const file of ['scraper/src/a.ts', 'packages/shared/src/db/schema.ts', 'web/app/ipo/page.tsx', 'web/components/Foo.tsx',
+    'web/app/globals.css', 'web/drizzle/migrations/1.sql', 'scraper/scripts/persist-filing.ts', 'scripts/fix-lot-size.ts', 'web/package.json']) {
+    assert.match(tested('', [file])[0], /Tester: PASS @ abcdef123456/, file);
+    assert.match(tested('Tester: PASS @ 1234567', [file])[0], /not for this version/, file);
+    assert.deepEqual(tested(`Tester: PASS @ ${SHA.slice(0, 12)}`, [file]), [], file);
+  }
+});
+
+test('tester: test-only, script-only and docs-only changes are not asked', () => {
+  const files = ['scraper/tests/unit/a.test.ts', 'web/tests/e2e/a.spec.ts', 'scraper/src/a.test.ts', 'scraper/scripts/test_reader.py',
+    'scraper/tests/fixtures/a.json', 'web/lib/services/README.md', 'docs/ops/a.md', 'scripts/ci/require-repair-tool-module.mjs',
+    'scripts/ops/reading.mjs', 'scripts/deploy-linux.sh', '.github/workflows/pr-gate.yml'];
+  assert.deepEqual(files.filter(needsTester), []);
+  assert.deepEqual(tested('', files), []);
+});
+
+test('tester: a failed version is refused, and the live values "Tester ran" line is not a pass', () => {
+  const files = ['scraper/src/a.ts'];
+  assert.match(tested(`Tester: FAIL @ ${SHA.slice(0, 9)}\nTester: PASS @ ${SHA.slice(0, 9)}`, files)[0], /tester failed/);
+  assert.deepEqual(tested(`Tester: FAIL @ 1234567\nTester: PASS @ ${SHA.slice(0, 9)}`, files), []);
+  assert.equal(tested(`Tester ran @ ${SHA}: scraper/src/a.ts :: ran the night job on a local copy, rows right`, files).length, 1);
+  assert.equal(tested(`<!-- Tester: PASS @ ${SHA} -->`, files).length, 1);
+});
+
+test('tester: an older tested commit stands only while the asked files are unchanged', () => {
+  const file = (filename, sha) => ({ filename, sha, status: 'modified' });
+  const head = [file('scraper/src/a.ts', 'aaa'), file('scraper/tests/unit/a.test.ts', 'new')];
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'aaa')]), true);
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'bbb')]), false);
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'aaa'), file('web/app/page.tsx', 'ccc')]), false);
+  assert.equal(sameTestedFiles(head, []), false);
+  assert.deepEqual(tested('Tester: PASS @ 1234567', ['scraper/src/a.ts'], { held: ['1234567'] }), []);
+});
+
+test('tester: the merge check itself refuses, on new and old PRs', () => {
+  const pr = { filenames: ['web/components/Foo.tsx'] };
+  const b = body('Review tier: 2', 'Tracker row: B26', `Review: PASS @ ${SHA.slice(0, 9)}`);
+  assert.match(check(b, C2, pr).errors.join(), /Tester: PASS/);
+  assert.equal(check(body(b, `Tester: PASS @ ${SHA.slice(0, 9)}`), C2, pr).ok, true);
+  assert.equal(check(b, C2, { ...pr, createdAt: '2026-12-01T00:00:00Z' }).ok, false);
 });
