@@ -62,6 +62,23 @@ describe('a listing whose name both exchanges shorten', () => {
     const older = BSE.replace(',0.00,,97.11,', ',96.00,,97.11,');
     expect(decideListingDay(bseOnly, { BSE: ok('BSE', older), NSE: absent })).toEqual(blank);
   });
+  it('a cut name never beats stored evidence against it: another symbol, or a previous close outside our band', () => {
+    expect(decideListingDay({ ...sagar, symbol: 'ZZZ' }, both)).toEqual(blank);
+    expect(decideListingDay({ ...sagar, symbol: null, priceBandMin: 200, priceBandMax: 210 }, both)).toEqual(blank);
+  });
+  it('a cut name alone never moves a listing date', async () => {
+    const written: ListingDayPrice[] = [];
+    const header = ok('BSE', BSE.split('\n')[0]);
+    await runListingDayPrices([{
+      ...bseOnly, symbol: null, listingDate: '2026-12-28', closeDate: '2026-12-24', id: '1', slug: 'sagar', companyName: 'Sagar Defence Engineering',
+      offeringType: 'IPO', storedSource: null, storedListingPrice: null, storedOpen: null,
+    }], {
+      today: '2026-12-30',
+      fetchFile: async (exchange, day) => (exchange === 'NSE' ? absent : day === '2026-12-30' ? ok('BSE', BSE) : header),
+      write: async (_c, price) => void written.push(price),
+    });
+    expect(written).toEqual([]);
+  });
   it('two companies with the same first 30 characters are held', () => {
     expect([...sharedCutNames([
       { id: 'a', companyName: 'Sagar Defence Engineering' },

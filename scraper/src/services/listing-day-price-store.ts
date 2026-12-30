@@ -89,7 +89,9 @@ export async function loadListingDayRows(): Promise<ListingDayCandidate[]> {
      WHERE i.listing_date IS NOT NULL AND i.status IN ('LISTED', 'CLOSED')
      ORDER BY i.listing_date DESC, i.id`));
   // An admin's lock or hide holds the date as well as a hand-set value (OD-102, §9.2 item 23).
-  const cutShared = sharedCutNames(rows.filter((r) => r.offeringType === 'IPO') as unknown as ListingDayCandidate[]);
+  // Every company of ours, not only the dated ones: an upcoming look-alike makes a cut name ambiguous too.
+  const cutShared = sharedCutNames(sqlRows<{ id: string; companyName: string }>(await db.execute(sql`
+    SELECT id::text AS id, company_name AS "companyName" FROM ipos WHERE offering_type = 'IPO' AND hidden_at IS NULL`)));
   return rows.map((r) => ({
     ...r,
     cutNameShared: cutShared.has(r.id as string),

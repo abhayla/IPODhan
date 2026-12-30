@@ -178,7 +178,8 @@ async function findFirstTradingDay(
     const files = { NSE: await read('NSE', day), BSE: await read('BSE', day) };
     if (files.NSE.state === 'failed' || files.BSE.state === 'failed') return null;
     if (noSession(files)) continue;
-    const decision = decideListingDay({ ...c, listingDate: day }, files);
+    // With the date unproven a cut name has no second proof, so it never moves a date.
+    const decision = decideListingDay({ ...c, listingDate: day, cutNameShared: true }, files);
     if (decision.kind === 'price') return { day, price: decision };
     if (decision.reason !== 'no-row') return null;
   }
