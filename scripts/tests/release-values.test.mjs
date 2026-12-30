@@ -327,3 +327,26 @@ test('the audit script names a document its source does not serve (--probe, agai
     server.close();
   }
 });
+
+// Opus review B1: for a zip the document's fingerprint is the PDF member's, not the zip's (NSE RHP and price band zips).
+const ZIP = Buffer.from('UEsDBBQAAAAAAAAAIVwwYbU0EQAAABEAAAAFAAAAYS5wZGYlUERGLTEuNCBtZW1iZXIgMVBLAwQUAAAAAAAAACFcijC8rREAAAARAAAABQAAAGIucGRmJVBERi0xLjQgbWVtYmVyIDJQSwECFAMUAAAAAAAAACFcMGG1NBEAAAARAAAABQAAAAAAAAAAAAAAgAEAAAAAYS5wZGZQSwECFAMUAAAAAAAAACFcijC8rREAAAARAAAABQAAAAAAAAAAAAAAgAE0AAAAYi5wZGZQSwUGAAAAAAIAAgBmAAAAaAAAAAAA', 'base64');
+const zipDoc = (hash) => ({ documents: [{ type: 'RHP', isActive: true, url: 'https://nsearchives.nseindia.com/content/ipo/RHP_X.zip', sha256: hash }] });
+const fetchZip = async () => ({ body: ZIP });
+
+test('a zip whose member has the stored fingerprint is not a changed document', async () => {
+  const got = await readFilings('x', zipDoc(sha(Buffer.from('%PDF-1.4 member 2'))), { ...dirs(), fetchDoc: fetchZip, toText });
+  assert.deepEqual([got.changed, got.unread], [[], []]);
+});
+
+test('a zip with no member of that fingerprint is named as changed; so is one that cannot be opened', async () => {
+  const got = await readFilings('x', zipDoc(sha(PDF)), { ...dirs(), fetchDoc: fetchZip, toText });
+  assert.match(got.changed[0].note, /changed at the source/);
+  assert.deepEqual(got.unread, []);
+});
+
+test('a stored copy standing in for a zip says only that file was read', async () => {
+  const { cacheDir, copiesDir } = dirs();
+  writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
+  const got = await readFilings('x', zipDoc(sha(PDF)), { cacheDir, copiesDir, fetchDoc: timeout, toText });
+  assert.match(got.fromCopy[0].note, /only that file of the zip was read/);
+});

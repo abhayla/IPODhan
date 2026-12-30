@@ -28,7 +28,7 @@ import { gunzipSync } from 'node:zlib';
 import { attachReferencePages, parseReport82Row } from './lib/reference-diff.mjs';
 import { pageText } from './lib/page-completeness.mjs';
 import { pageRules } from './lib/page-rules.mjs';
-import { markNotRead, readFilings } from './lib/release-documents.mjs';
+import { markNotRead, readFilings, zipPdfs } from './lib/release-documents.mjs';
 import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
@@ -149,19 +149,9 @@ async function fetchDoc(url) {
 
 async function toText(body, stem) {
   if (body.subarray(0, 4).toString() === '%PDF') return pdfText(body, stem);
-  const zip = `${stem}.zip`;
-  writeFileSync(zip, body);
-  try {
-    const names = (await run('unzip', ['-Z1', zip])).stdout.split('\n').filter((n) => /\.pdf$/i.test(n));
-    const texts = [];
-    for (const [i, n] of names.entries()) {
-      const member = await run('unzip', ['-p', zip, n.replace(/[[\]*?]/g, '\\$&')], { encoding: 'buffer', maxBuffer: BIG });
-      texts.push(await pdfText(member.stdout, `${stem}-${i}`));
-    }
-    return texts.join('\f');
-  } finally {
-    rmSync(zip, { force: true });
-  }
+  const texts = [];
+  for (const [i, member] of (await zipPdfs(body, stem)).entries()) texts.push(await pdfText(member, `${stem}-${i}`));
+  return texts.join('\f');
 }
 
 const documentsNotRead = {};

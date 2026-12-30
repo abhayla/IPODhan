@@ -2,15 +2,42 @@
 // The source is read first. When it cannot be reached (BSE's listing host times out from GitHub runners, SEBI cuts some
 // downloads), the server's stored copy is read, only if its bytes have the document's fingerprint, and the record says so.
 // A document read from neither is named as not read; it is never treated as a document that proves nothing.
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { filingLines } from './release-values.mjs';
 
 export const DOC_ORDER = ['PROSPECTUS', 'RHP', 'PRICE_BAND_AD', 'DRHP'];
 
 const fingerprint = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const isDocument = (bytes) => ['%PDF', 'PK'].some((magic) => bytes.subarray(0, magic.length).toString() === magic);
+
+const run = promisify(execFile);
+const BIG = 256 * 1024 * 1024;
+
+/** The PDF files inside a zip, as bytes. */
+export async function zipPdfs(bytes, stem) {
+  const zip = `${stem}.zip`;
+  writeFileSync(zip, bytes);
+  try {
+    const names = (await run('unzip', ['-Z1', zip])).stdout.split('\n').filter((n) => /\.pdf$/i.test(n));
+    const out = [];
+    for (const n of names) out.push((await run('unzip', ['-p', zip, n.replace(/[[\]*?]/g, '\\$&')], { encoding: 'buffer', maxBuffer: BIG })).stdout);
+    return out;
+  } finally {
+    rmSync(zip, { force: true });
+  }
+}
+
+// A document's fingerprint is the file's own, or for a zip the PDF member's (the scraper stores the member).
+async function hasFingerprint(bytes, sha256, stem) {
+  if (fingerprint(bytes) === sha256) return true;
+  if (bytes.subarray(0, 2).toString() !== 'PK') return false;
+  const members = await zipPdfs(bytes, stem).catch(() => []); // a zip that cannot be opened is reported by toText
+  return members.some((m) => fingerprint(m) === sha256);
+}
 
 /** fetchDoc(url) -> { body } or { why }; toText(bytes, stem) -> text. */
 async function readOne(doc, { cacheFile, copiesDir, fetchDoc, toText }) {
@@ -21,19 +48,21 @@ async function readOne(doc, { cacheFile, copiesDir, fetchDoc, toText }) {
   let { body, why } = await fetchDoc(doc.url);
   if (body && !isDocument(body)) [body, why] = [null, 'not a PDF or zip'];
   const note = {};
-  if (body && doc.sha256 && fingerprint(body) !== doc.sha256) note.changed = 'changed at the source since our copy; the new file was read';
+  const stem = cacheFile.replace(/\.txt$/, '');
+  if (body && doc.sha256 && !(await hasFingerprint(body, doc.sha256, stem))) note.changed = 'changed at the source since our copy; the new file was read';
   if (!body && copiesDir && doc.sha256) {
     const copy = join(copiesDir, `${doc.sha256}.pdf`);
     const bytes = existsSync(copy) ? readFileSync(copy) : null;
     if (bytes && isDocument(bytes) && fingerprint(bytes) === doc.sha256) {
       body = bytes;
       note.copy = `source not reached (${why}); read from the server's stored copy, so a change at the source was not checked`;
+      if (/\.zip(#|$)/i.test(doc.url) && bytes.subarray(0, 4).toString() === '%PDF') note.copy += '; only that file of the zip was read';
     }
   }
   if (!body) return { why };
   let text;
   try {
-    text = await toText(body, cacheFile.replace(/\.txt$/, ''));
+    text = await toText(body, stem);
   } catch (error) {
     return { why: `unreadable file: ${error.message.split('\n')[0]}` };
   }
