@@ -3,11 +3,12 @@
  * bidding cut-off of its close day, while the stored status stays OPEN. Real repository, real SQL, ipodhan_test.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq, inArray } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const SECTOR = 'Closeday Probe Sector';
@@ -30,7 +31,7 @@ describe.skipIf(!DATABASE_URL)('requirement 9.3: reader status on the close day'
     (await repo.findAll({ status: [status], sector: SECTOR, limit: 10, sortBy: 'closeDate', sortOrder: 'asc' })).data.map((r) => [r.slug, r.status]);
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL, max: 2 });
     const current = await pool.query('select current_database() as d');
     if (current.rows[0].d !== 'ipodhan_test') throw new Error(`Refusing to run against ${current.rows[0].d}`);
     db = drizzle(pool, { schema });
