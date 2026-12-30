@@ -60,7 +60,6 @@ describe('promoter holding check (OD-308)', () => {
       markTried: async () => {},
       listedUrl: async () => null,
       fetchHtml,
-      pageIsOwn: async () => true,
       write,
       now: () => 't',
       logger: { info: () => {}, warn: () => {} },
@@ -68,17 +67,6 @@ describe('promoter holding check (OD-308)', () => {
     });
     return { summary, write };
   };
-
-  it('2A.5: a page the judge refuses gives no figure, though it names the company', async () => {
-    const url = 'https://www.chittorgarh.com/ipo/x/1/';
-    const asked: unknown[] = [];
-    const { write } = await cycle(async () => pageNaming('X Limited') + table(50), ['a'], {
-      pageIsOwn: async (...a) => { asked.push(a[1]); return false; },
-      listedUrl: async () => url,
-    });
-    expect(asked).toEqual([url, url]);
-    expect(write.mock.calls.flatMap(([, m]) => m.map((x) => x.mark.compared))).not.toContain(50);
-  });
 
   it('counts no try when every read throws, and fails the step', async () => {
     const { summary, write } = await cycle(async () => { throw new Error('503'); }, ['a', 'b', 'c']);

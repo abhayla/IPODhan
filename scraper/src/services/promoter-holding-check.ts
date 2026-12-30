@@ -3,9 +3,6 @@
  * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
  * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
-import { makeNamedPageCheck, makePageJudge } from './page-link-gate.js';
-import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
-import { sqlRows } from './identity-db.js';
 import { noteJobRemark } from './job-run-record.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -87,8 +84,6 @@ export interface HoldingCheckDeps {
   /** The page's address in Chittorgarh's year-wise IPO list, or null when the list has no such company. */
   listedUrl(c: HoldingCandidate): Promise<string | null>;
   fetchHtml(url: string): Promise<string>;
-  /** The page judge (OD-252). False = this page gives no figure for this IPO. */
-  pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   write(c: HoldingCandidate, marks: Array<{ column: HoldingColumn; mark: HoldingCheckMark }>): Promise<void>;
   now(): string;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
@@ -115,7 +110,6 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
     const name = readChittorgarhIssuerPageName(html);
     if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
     if (normalizeCompanyNameForMatching(name) !== want) return null;
-    if (!(await deps.pageIsOwn(c.ipoId, url, html))) return null;
     const reads = readChittorgarhFinancialData(html);
     const figures: Partial<Record<HoldingColumn, number>> = {};
     for (const column of HOLDING_COLUMNS) {
@@ -273,8 +267,6 @@ export function makePromoterHoldingCheckDeps(args: {
 }): HoldingCheckDeps {
   const { db, redis } = args;
   const fieldSources = new FieldSourcesRepository(db, redis);
-  const judge = makePageJudge(db as never);
-  const namedPage = makeNamedPageCheck(db as never, undefined, undefined, undefined, args.fetchHtml);
   const lists = new Map<number, Promise<Map<string, string>>>();
   const memo = (ipoId: string) => `promoter-holding-check:${ipoId}`;
 
@@ -346,13 +338,6 @@ export function makePromoterHoldingCheckDeps(args: {
       return (await lists.get(year)!).get(normalizeCompanyNameForMatching(c.companyName)) ?? null;
     },
     fetchHtml: args.fetchHtml,
-    async pageIsOwn(ipoId, url, html) {
-      const stored = sqlRows<{ url: string | null }>(await db.execute(sql`select verifier_url as url from ipos where id = ${ipoId}`))[0]?.url ?? null;
-      // A page found in the list is judged by the name-found rule; only the stored link's page writes a verdict,
-      // so reading another page never replaces what is known about the link.
-      if (pageIdOfLink(stored) === pageIdOfLink(url)) return judge(ipoId, url, html);
-      return namedPage(ipoId, url);
-    },
     async write(c, marks) {
       for (const { column, mark } of marks) {
         await fieldSources.mergeLineage({
