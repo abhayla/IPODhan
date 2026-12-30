@@ -29,6 +29,8 @@ export interface CircularStepDeps {
   writeStatus: (source: OpeningDaySource, payload: OpeningDayPayload, ipoId: string) => Promise<OpeningDayWriteOutcome>;
   alertUnwritten: (notice: UnwrittenNotice) => Promise<void>;
   env: string;
+  loadLastRead: () => Promise<number | null>;
+  saveLastRead: (ms: number) => Promise<void>;
   isClaimed: (key: string) => Promise<boolean>;
   claim: (key: string) => Promise<void>;
   send: typeof sendOwnerAlert;
@@ -82,17 +84,42 @@ async function alertUnread(ipo: CircularIpo, notice: BseNotice, reason: string, 
   return true;
 }
 
-export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: string): Promise<CircularStepSummary> {
+/** The feed drops old notices: if none it still holds was there at the last good read, some may never be read. */
+async function alertGap(notices: readonly BseNotice[], deps: CircularStepDeps): Promise<'none' | 'sent' | 'unsent'> {
+  const lastRead = await deps.loadLastRead();
+  if (lastRead === null) return 'none';
+  const times = notices.map((n) => n.publishedAt).filter(Number.isFinite);
+  const oldest = times.length ? Math.min(...times) : null;
+  if (oldest !== null && oldest <= lastRead) return 'none';
+  const key = `bse-circular-gap:${deps.env}:${lastRead}`;
+  if (await deps.isClaimed(key)) return 'none';
+  const since = new Date(lastRead).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+  const out = await deps.send('P1', `[${deps.env}] BSE circulars may have been missed`, {
+    body: `The last good read of BSE's notice feed was ${since} IST. ${oldest === null ? 'The feed now gives no notice times' : 'Every notice it holds now is newer than that'}, so a postponement published in between may not have been seen. Check BSE's circulars for open and upcoming IPOs: ${BSE_NOTICE_FEED_URL}`,
+    type: 'pull-notice-not-understood',
+    dedupeKey: key,
+  });
+  if (!out.sent) return 'unsent';
+  await deps.claim(key);
+  return 'sent';
+}
+
+export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: string, now: number = Date.now()): Promise<CircularStepSummary> {
   const summary: CircularStepSummary = { notices: 0, written: [], alerted: [], success: true, errors: [] };
   const targets = await deps.loadTargets(todayIso);
-  if (targets.length === 0) return summary;
+  if (targets.length === 0) {
+    await deps.saveLastRead(now);
+    return summary;
+  }
   const notices = parseNoticeFeed(await deps.fetchFeed());
   summary.notices = notices.length;
   // An empty or reshaped feed must never read as "no postponements".
   if (notices.length === 0) throw new Error('BSE notice feed held no readable notice');
+  const gap = await alertGap(notices, deps);
+  if (gap === 'sent') summary.alerted.push('BSE notice feed');
 
   for (const ipo of targets) {
-    // The newest notice decides: a later one may correct or take back an earlier one.
+    // The newest notice decides: a later one, however worded, may correct or take back an earlier one.
     const [notice] = noticesAbout(notices, ipo.companyName);
     if (!notice) continue;
     try {
@@ -126,6 +153,8 @@ export async function runBseCircularCheck(deps: CircularStepDeps, todayIso: stri
     }
   }
   summary.success = summary.errors.length === 0;
+  // A failed notice or an unsent gap alert keeps the old mark, so a later roll of the feed still alerts.
+  if (summary.success && gap !== 'unsent') await deps.saveLastRead(now);
   logger.info({ notices: summary.notices, targets: targets.length, written: summary.written, alerted: summary.alerted }, 'BSE circulars read');
   return summary;
 }

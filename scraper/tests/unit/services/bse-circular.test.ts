@@ -43,6 +43,9 @@ describe('readCircular on the real BSE circulars', () => {
     ['unknown wording', UTAZZO_TITLE, (t: string) => t.replace('has decided to postpone', 'may postpone')],
     ['a condition on the sentence', UTAZZO_TITLE, (t: string) => t.replace('On the basis of', 'Subject to approval, on the basis of')],
     ['no body', UTAZZO_TITLE, () => ''],
+    ['a later condition', UTAZZO_TITLE, (t: string) => t.replace('Market participants', 'The above applies only if approval is not received. Market participants')],
+    ['a later negation', UTAZZO_TITLE, (t: string) => t.replace('Market participants', 'However the Issue will now open as scheduled. Market participants')],
+    ['a sentence after the closing line', UTAZZO_TITLE, (t: string) => t.replace('note the same.', 'note the same. The Issue will now open as scheduled.')],
   ])('leaves %s to the admin', (_, title, change) => {
     expect(readCircular(title, change(utazzo), UTAZZO).kind).toBe('unread');
   });
@@ -72,6 +75,8 @@ describe('runBseCircularCheck', () => {
       writeStatus: vi.fn(async () => 'updated' as const),
       alertUnwritten: vi.fn(async () => {}),
       env: 'test',
+      loadLastRead: async (): Promise<number | null> => null,
+      saveLastRead: vi.fn(async (_: number) => {}),
       isClaimed: async (k: string) => claimed.has(k),
       claim: async (k: string) => void claimed.add(k),
       send: vi.fn(async () => ({ sent: true }) as never),
@@ -100,6 +105,47 @@ describe('runBseCircularCheck', () => {
     await runBseCircularCheck(d, '2026-12-24');
     expect(d.writeStatus).not.toHaveBeenCalled();
     expect(d.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not hidden by a newer circular of a company whose name contains this one', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', 'Postponement of the SME IPO of New Utazzo Services Ltd']));
+    const summary = await runBseCircularCheck(d, '2026-12-24');
+    expect(summary).toMatchObject({ written: [UTAZZO.companyName], alerted: [] });
+  });
+
+  it.each([
+    'SME IPO of Utazzo Services Limited to open as per original schedule',
+    'Update on the SME IPO of Utazzo Services Limited',
+    'Clarification regarding SME IPO of Utazzo Services Limited',
+  ])('lets a newer "%s" stop the postponement and alerts', async (title) => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE], ['20261224-50', title]));
+    const summary = await runBseCircularCheck(d, '2026-12-24');
+    expect(d.writeStatus).not.toHaveBeenCalled();
+    expect(summary.alerted).toEqual([UTAZZO.companyName]);
+  });
+
+  const timed = (when: string) =>
+    feed(['20261224-47', 'Daily Bulletin']).replace('</item>', `<pubDate>${when}</pubDate></item>`);
+  const lastRead = Date.parse('2026-12-24T10:00:00Z');
+
+  it('alerts once when every notice in the feed is newer than the last good read', async () => {
+    const d = deps([ipo()], timed('Thu, 24 Dec 2026 11:00:00 GMT'), { loadLastRead: async () => lastRead });
+    expect((await runBseCircularCheck(d, '2026-12-24')).alerted).toEqual(['BSE notice feed']);
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not alert while the feed still holds a notice from before the last good read', async () => {
+    const d = deps([ipo()], timed('Thu, 24 Dec 2026 09:00:00 GMT'), { loadLastRead: async () => lastRead });
+    await runBseCircularCheck(d, '2026-12-24', lastRead + 1);
+    expect(d.send).not.toHaveBeenCalled();
+    expect(d.saveLastRead).toHaveBeenCalledWith(lastRead + 1);
+  });
+
+  it('keeps the old read mark when a notice file fails', async () => {
+    const d = deps([ipo()], feed(['20261224-47', UTAZZO_TITLE]), { fetchNoticeText: vi.fn(async () => Promise.reject(new Error('HTTP 403'))) });
+    await runBseCircularCheck(d, '2026-12-24');
+    expect(d.saveLastRead).not.toHaveBeenCalled();
   });
 
   it('does not write again once the page says postponed', async () => {

@@ -231,15 +231,19 @@ export async function runLiveDatesStep(now: Date = new Date()): Promise<LiveDate
 export async function runBseCircularStep(now: Date = new Date()): Promise<CircularStepSummary> {
   const redis = getRedisClient();
   const shared = buildLiveDatesDeps();
+  const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
+  const lastReadKey = `bse-circular:last-read:${env}`;
   return runBseCircularCheck({
     loadTargets: loadCircularTargets,
     fetchFeed: fetchNoticeFeed,
     fetchNoticeText,
     writeStatus: (source, payload, ipoId) => shared.writeNotice(source, payload, ipoId),
     alertUnwritten: shared.alertUnwritten,
-    env: process.env.DEPLOY_SLOT ?? 'unknown-env',
+    env,
+    loadLastRead: async () => Number(await redis.get(lastReadKey)) || null,
+    saveLastRead: async (ms) => void (await redis.set(lastReadKey, String(ms))),
     isClaimed: redisClaims(redis as never).isClaimed,
     claim: async (key) => void (await redis.set(key, '1', 'EX', 2_592_000)),
     send: sendOwnerAlert,
-  }, istDayIso(now));
+  }, istDayIso(now), now.getTime());
 }
