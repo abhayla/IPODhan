@@ -111,3 +111,28 @@ describe('recordNewerDocumentSuggestions — unreadable admin value', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 });
+
+describe('recordSuggestionsForDocumentRead (requirement 8.4: raised by the document save)', () => {
+  it('asks only for held fields of the read, once each, with a row field matched under <table>:<rowKey>', async () => {
+    const { recordSuggestionsForDocumentRead } = await import('../../../src/services/newer-document-suggestions.js');
+    let calls = 0;
+    const db = {
+      execute: async () =>
+        ++calls === 1
+          ? { rows: [{ table_name: 'ipos', field_name: 'registrar' }, { table_name: 'peer_companies:acme', field_name: 'peRatio' }] }
+          : { rows: [] },
+      insert: () => {
+        throw new Error('no newer document, so nothing is inserted');
+      },
+    };
+    const inserted = await recordSuggestionsForDocumentRead(db as never, '00000000-0000-4000-8000-000000000001', [
+      { tableName: 'ipos', rowKey: '', fieldName: 'registrar' },
+      { tableName: 'ipos', rowKey: '', fieldName: 'registrar' },
+      { tableName: 'ipos', rowKey: '', fieldName: 'faceValue' },
+      { tableName: 'peer_companies', rowKey: 'acme', fieldName: 'peRatio' },
+      { tableName: 'peer_companies', rowKey: 'other', fieldName: 'peRatio' },
+    ]);
+    expect(inserted).toBe(0);
+    expect(calls).toBe(3);
+  });
+});
