@@ -26,10 +26,12 @@ const SAYS_REVERTS = /^\s*(this )?reverts\b/im;
 const PHRASE = /\brevert(s|ed)?\b|\btakes? .*\bout\b|\bleaves the release\b/i;
 
 /**
- * The changes main has taken out since `prodSha`: {on, by} = a version holding `on` must also hold `by`, both
- * commits of main's own line. Every commit is read, so a revert inside a group merge counts. A revert of a take-out
- * puts the change back and binds nothing; `on` = null means the target cannot be told, so no version may stop short
- * of `by`. Targets: "This reverts commit <sha>", or the shas and PR numbers on the line that says what is taken out.
+ * The changes main has taken out and put back since `prodSha`, worked out only in the simple case: each change moves at
+ * most once out and once back. {binds, stop}: a bind {on, by} means a version holding `on` must also hold `by`, both
+ * commits of main's own line. `stop` names the first revert that is anything more, or that cannot be tied to exactly one
+ * change; then nothing is chosen, because a guess could ship a change main took out. Every commit is read, so a revert
+ * inside a group merge counts. Targets: "This reverts commit <sha>", or the shas and PR numbers on the line that says
+ * what is taken out.
  */
 export function takeouts({ prodSha, head, pulls, cwd = process.cwd() }) {
   const trunk = readCommits(prodSha, head, cwd).reverse();
@@ -37,58 +39,93 @@ export function takeouts({ prodSha, head, pulls, cwd = process.cwd() }) {
     try {
       return git(cwd, ['rev-parse', '--verify', '--quiet', `${short}^{commit}`]);
     } catch {
-      return null;
+      return undefined;
     }
   };
   // The first commit on main's line that holds a commit; null when it is live already or not on the way to `head`.
   const holding = (sha) => (isAncestor(sha, prodSha, cwd) ? null : (trunk.find((u) => isAncestor(sha, u.sha, cwd))?.sha ?? null));
-  const liveSubjects = () => lines(git(cwd, ['log', '--format=%s', prodSha]));
+  const parentsOf = (sha) => git(cwd, ['show', '-s', '--format=%P', sha]).split(' ');
   let live = null;
-  // The commit a pull request number stands for; undefined when nobody can tell.
+  // The commit a pull request number stands for; `#n` when it is live with no commit here, undefined when nobody can tell.
   const commitOfPr = (n) => {
     const own = trunk.find((u) => u.pr === n)?.sha;
     if (own) return own;
     const sha = pulls.find((p) => p.number === n)?.head?.sha;
     if (sha && full(sha)) return sha;
-    live ??= new Set(liveSubjects().map(prOfSubject));
-    return live.has(n) ? null : undefined;
+    live ??= new Set(lines(git(cwd, ['log', '--format=%s', prodSha])).map(prOfSubject));
+    return live.has(n) ? `#${n}` : undefined;
+  };
+  const moves = new Map(); // revert commit -> {change, kind: 'out' | 'back'}
+  const inUnit = new Map(); // main-line commit -> the moves it brought
+  const changes = new Map(); // change -> {state: 'out' | 'back', by}
+  const binds = [];
+  const named = (ref) => {
+    const pr = trunk.find((u) => u.sha === ref)?.pr;
+    return pr ? `#${pr} (${ref.slice(0, 12)})` : ref.slice(0, 12);
   };
 
-  const kind = new Map();
-  const out = [];
+  // What a revert's target is: the change it moves and what had happened to it there. null = cannot be told.
+  const read = (target) => {
+    if (target.startsWith('#')) return { change: target, was: null, on: null };
+    const on = holding(target);
+    if (!on && !isAncestor(target, prodSha, cwd)) return null;
+    const move = moves.get(target);
+    if (move) return { change: move.change, was: move.kind, on };
+    const brought = on && inUnit.get(on);
+    // Reverting a whole group that brought a revert is a move of that change only if it brought nothing else.
+    if (brought && (target === on || parentsOf(target).length > 1)) {
+      const own = lines(git(cwd, ['rev-list', '--no-merges', `${on}^1..${on}`]));
+      const one = new Set(brought.map((m) => `${m.change} ${m.kind}`)).size === 1;
+      return one && own.every((c) => moves.has(c)) ? { change: brought[0].change, was: brought[0].kind, on } : null;
+    }
+    return { change: on ?? target, was: null, on };
+  };
+
   for (const sha of lines(git(cwd, ['rev-list', '--topo-order', '--reverse', `${prodSha}..${head}`]))) {
+    const by = holding(sha);
+    if (!by) continue;
     const message = git(cwd, ['log', '-1', '--format=%B', sha]);
     const subject = message.split('\n')[0];
     const exact = [...message.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1]);
     const said = message.split('\n').filter((l) => PHRASE.test(l)).join('\n');
-    const shas = exact.length ? exact : (said.match(/\b[0-9a-f]{7,40}\b/g) ?? []).map(full).filter(Boolean);
+    const shas = (exact.length ? exact : (said.match(/\b[0-9a-f]{7,40}\b/g) ?? [])).map(full);
     const prs = exact.length ? [] : [...said.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])).filter((n) => n !== prOfSubject(subject));
-    const targets = [...shas, ...prs.map(commitOfPr)];
-    const by = holding(sha);
-    if (!by) continue;
-    const unknown = targets.includes(undefined) || (!targets.length && (/^revert\b/i.test(subject) || SAYS_REVERTS.test(message)));
-    if (unknown) out.push({ on: null, by });
-    for (const target of new Set(targets.filter(Boolean))) {
-      const on = holding(target);
-      if (kind.get(target) === 'takeout') {
-        kind.set(sha, 'restore');
-        continue;
-      }
-      if (!on) continue;
-      kind.set(sha, 'takeout');
-      if (on !== by) out.push({ on, by });
+    // A hex word in prose that is no commit is not a target; the sha git wrote itself must be one.
+    const targets = [...(exact.length ? shas : shas.filter(Boolean)), ...prs.map(commitOfPr)];
+    const stop = (why) => ({ binds, stop: `${why} (revert in ${named(by)})` });
+    if (!targets.length) {
+      if (/^revert\b/i.test(subject) || SAYS_REVERTS.test(message)) return stop('a revert does not say what it takes out');
+      continue;
     }
+    const got = targets.map((t) => (t === undefined ? null : read(t)));
+    if (got.includes(null)) return stop('a revert names something that cannot be tied to one change');
+    // Added and removed again inside one unit: nothing of it ever reached main.
+    const moved = got.filter((g) => g.was || g.on !== by);
+    if (!moved.length) continue;
+    if (new Set(moved.map((g) => g.change)).size > 1) return stop(`one revert moves more than one change: ${moved.map((g) => named(g.change)).join(', ')}`);
+    const { change, was, on } = moved[0];
+    // A merge commit repeats the words of the revert it brought: that is one move, not a second one.
+    if (parentsOf(sha).length > 1 && inUnit.get(by)?.some((m) => m.change === change)) continue;
+    const before = changes.get(change);
+    if (was === 'back' || (was === 'out' ? before?.state !== 'out' : before)) return stop(`${named(change)} is taken out or put back more than once`);
+    const kind = was === 'out' ? 'back' : 'out';
+    if (kind === 'out' && on) binds.push({ on, by });
+    // A live change taken out and put back again: a version between the two would take it off the site.
+    if (kind === 'back' && !holding(change.startsWith('#') ? prodSha : change)) binds.push({ on: before.by, by });
+    changes.set(change, { state: kind, by });
+    moves.set(sha, { change, kind });
+    inUnit.set(by, [...(inUnit.get(by) ?? []), { change, kind }]);
   }
-  return out;
+  return { binds, stop: null };
 }
 
 /**
  * The newest commit on main's own line that may ship next: at most 10 fixes, a document reader change alone (the
  * release brief's own size check), every live change in it, and no change main has since taken out without its
- * revert. {version, fixes, reader, waiting, blocked}.
+ * revert. {version, fixes, reader, waiting, blocked, stopped}. `stopped` = a person must look before any release.
  */
 export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
-  const none = (blocked, waiting = []) => ({ version: null, fixes: [], reader: false, waiting, blocked });
+  const none = (blocked, waiting = [], stopped = false) => ({ version: null, fixes: [], reader: false, waiting, blocked, stopped });
   // A live release built by cherry-pick is not on main: the next version must hold the source of every pick.
   const sources = [];
   for (const sha of lines(git(cwd, ['rev-list', '--no-merges', `${head}..${prodSha}`]))) {
@@ -98,7 +135,7 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
   }
 
   const trunk = readCommits(prodSha, head, cwd);
-  const out = takeouts({ prodSha, head, pulls, cwd });
+  const { binds, stop } = takeouts({ prodSha, head, pulls, cwd });
 
   const sizeAt = (candidate) => {
     const units = readCommits(prodSha, candidate, cwd);
@@ -110,12 +147,15 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
     return { ...got, fixes: [...got.reader, ...got.other] };
   };
 
+  const ordered = (ids) => [...ids].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  if (stop) return none(`STOP: ${stop}`, ordered(trunk.length ? sizeAt(head).fixes : []), true);
+
   let best = null;
   let first = null;
   // Oldest first, so the list reads in merge order.
   for (const u of [...trunk].reverse()) {
     if (!sources.every((from) => isAncestor(from, u.sha, cwd))) continue;
-    const takenOutLater = out.some((t) => !isAncestor(t.by, u.sha, cwd) && (t.on === null || isAncestor(t.on, u.sha, cwd)));
+    const takenOutLater = binds.some((t) => !isAncestor(t.by, u.sha, cwd) && isAncestor(t.on, u.sha, cwd));
     if (takenOutLater) continue;
     const got = sizeAt(u.sha);
     if (got.fixes.length) first ??= got;
@@ -123,11 +163,9 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
   }
 
   const all = trunk.length ? sizeAt(head).fixes : [];
-  const ordered = (ids) => [...ids].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  const unread = out.find((t) => t.on === null);
-  if (!best) return all.length ? none(unread ? `the revert in ${unread.by.slice(0, 12)} does not say what it takes out` : first ? first.lines.join('; ') : 'no commit on main holds the live changes without one main has taken out', ordered(all)) : none(null);
+  if (!best) return all.length ? none(first ? first.lines.join('; ') : 'no commit on main holds the live changes without one main has taken out', ordered(all)) : none(null);
   const chosen = new Set(best.fixes);
-  return { version: best.version, fixes: ordered(best.fixes), reader: best.reader.length > 0, waiting: ordered(all.filter((id) => !chosen.has(id))), blocked: null };
+  return { version: best.version, fixes: ordered(best.fixes), reader: best.reader.length > 0, waiting: ordered(all.filter((id) => !chosen.has(id))), blocked: null, stopped: false };
 }
 
 /** Why a release is already being prepared by someone, one line each. Empty = none. */
@@ -147,10 +185,20 @@ export function givenUp(closed, fixes) {
   return closed.find((i) => same(i.body))?.number ?? null;
 }
 
+const newestBrief = ({ version, started, runs: briefs }) => {
+  const since = Date.parse(started) - 60_000;
+  return briefs.filter((r) => r.display_title === `Release brief ${version}` && Date.parse(r.created_at) >= since).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+};
+
+/** The stage 1 run that was built and did not succeed, or null. Nothing restarts it, so somebody must be told. */
+export function checksFailed(at) {
+  const newest = newestBrief(at);
+  return newest?.status === 'completed' && newest.artifacts && newest.conclusion !== 'success' ? newest : null;
+}
+
 // A dispatched brief that could not be built leaves no artifact (main moved before it started, or it died).
 export function checksLost({ version, started, runs: briefs, now }) {
-  const since = Date.parse(started) - 60_000;
-  const newest = briefs.filter((r) => r.display_title === `Release brief ${version}` && Date.parse(r.created_at) >= since).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  const newest = newestBrief({ version, started, runs: briefs });
   if (!newest) return now - Date.parse(started) > 30 * 60_000;
   return newest.status === 'completed' && !newest.artifacts;
 }
@@ -202,6 +250,17 @@ export function readRecord(issue) {
 
 const dispatchChecks = (api, candidate, ref) =>
   api('actions/workflows/release-brief.yml/dispatches', { method: 'POST', body: { ref, inputs: { candidate, ref, stage: '1' } } });
+
+export const ALERT_LABEL = 'release-stopped';
+
+/** One open issue per fault: the only way a stopped release is told to a person. */
+export async function alert(title, body, { api, say }) {
+  const open = await api(`issues?state=open&labels=${ALERT_LABEL}&per_page=30`);
+  const had = open.find((i) => i.title === title);
+  if (had) return say(`already told: issue #${had.number}`);
+  const made = await api('issues', { method: 'POST', body: { title, body, labels: [ALERT_LABEL] } });
+  return say(`told: issue #${made.number}`);
+}
 
 /** The record is written first: a start that dies half way leaves it, so a second release is never started. */
 export async function start(picked, { api, ref, now, say }) {
@@ -266,6 +325,7 @@ async function main(argv) {
   const ref = checkRef({ version: current?.version ?? picked.version, main, branches });
   const closed = await api(`issues?state=closed&labels=${RECORD_LABEL}&sort=updated&per_page=20`);
   const got = decide({ record: current, reasons, picked, ref, gaveUp: current || !picked.version ? null : givenUp(closed, picked.fixes) });
+  let failed = null;
   if (current?.started) {
     const briefs = (await runs('release-brief.yml')).filter((r) => r.display_title === `Release brief ${current.version}`);
     for (const r of briefs) r.artifacts = r.status === 'completed' ? (await api(`actions/runs/${r.id}/artifacts`)).total_count : 0;
@@ -273,7 +333,7 @@ async function main(argv) {
       current.started = null;
       got.dispatch = Boolean(ref);
       say('the checks started before were never built: they start again');
-    }
+    } else failed = checksFailed({ version: current.version, started: current.started, runs: briefs });
   }
 
   say(`live ${prodSha.slice(0, 12)}, main ${main.slice(0, 12)}`);
@@ -284,7 +344,12 @@ async function main(argv) {
   if (over) say(`release #${record.number} (${record.version.slice(0, 12)}) is live`);
   if (current) say(`being prepared: ${current.version} with ${list(current.fixes)}`);
   if (got.action === 'start') say(`checks would run from: ${ref ?? 'no branch is at this version yet'}`);
+  if (failed) say(`stage 1 failed: ${failed.html_url}`);
   if (dry) return say('dry run: nothing written, nothing started');
+  // A red run as well as an issue: a release that cannot go on must not look like one with nothing to do.
+  if (picked.stopped || failed) process.exitCode = 1;
+  if (picked.stopped) await alert(`release stopped: ${picked.blocked.slice(6)}`, `No release starts by itself until this is out of the range. The coordinator decides what ships; prepare that release by hand.\nmain: ${main}\nlive: ${prodSha}`, { api, say });
+  if (failed) await alert(`release #${current.number} stage 1 failed (${current.version.slice(0, 12)})`, `The checks ran and did not pass: ${failed.html_url}\nRe-run them, or close #${current.number} to give the version up.`, { api, say });
 
   if (over) {
     await api(`issues/${record.number}/comments`, { method: 'POST', body: { body: `${record.version.slice(0, 12)} is live` } });

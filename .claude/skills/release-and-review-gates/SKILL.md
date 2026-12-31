@@ -119,3 +119,7 @@ live) it opens one issue labelled `release-preparing` with the version, its fixe
 `release-brief.yml` stage 1. The version is the newest commit on main with at most 10 fixes, a reader change alone.
 When that commit is no longer main's head, cut the branch the issue names and the checks start on the next run.
 It never deploys. Close the issue to give the version up. Dry run: `node scripts/ci/release-next.mjs --dry-run`.
+
+It works out at most one take-out and one put-back per change. Anything more, or a revert it cannot tie to exactly one
+change, stops it: no release starts, the run is red and one issue labelled `release-stopped` names the change. The same
+label reports release checks that ran and failed. The coordinator decides what ships.

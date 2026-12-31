@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { checkRef, checksLost, decide, givenUp, inHand, pickVersion, readRecord, recordBody, start, takeouts } from '../release-next.mjs';
+import { alert, checkRef, checksFailed, checksLost, decide, givenUp, inHand, pickVersion, readRecord, recordBody, start, takeouts } from '../release-next.mjs';
 import { READER, repo } from './release-next-repo.mjs';
 
 const NOW = Date.parse('2026-12-31T06:00:00Z');
@@ -199,12 +199,53 @@ test('a take-out written by PR number and short sha stops the version before the
   assert.equal(pick(r).version, a.sha);
 });
 
-test('a revert whose target cannot be told: no version stops short of it', () => {
+const stopped = (got, why) => {
+  assert.equal(got.version, null);
+  assert.equal(got.stopped, true);
+  assert.match(got.blocked, why);
+};
+
+test('a revert that cannot be tied to exactly one change stops: nothing is guessed', () => {
+  const cases = {
+    'no target': (r, all) => revertAs(r, all[1].sha, 'revert: undo the last change'),
+    'unknown sha': (r, all) => revertAs(r, all[1].sha, `revert: x\n\nThis reverts commit ${'d'.repeat(40)}.`),
+    'unknown number': (r, all) => revertAs(r, all[1].sha, 'revert: x\n\nReverts the code of #999999.'),
+    'two changes': (r, all) => revertAs(r, all[1].sha, `revert: x\n\nThis reverts commit ${all[0].sha}.\nThis reverts commit ${all[1].sha}.`),
+  };
+  for (const [name, make] of Object.entries(cases)) {
+    const r = repo();
+    const all = Array.from({ length: 3 }, () => r.fix());
+    make(r, all);
+    const got = pick(r);
+    stopped(got, /STOP: .*\(revert in /);
+    assert.ok(got.waiting.length, name);
+  }
+});
+
+test('out by one pull request and back by the next, naming it, is worked out (2529, 2533, 2534)', () => {
   const r = repo();
-  const all = Array.from({ length: 3 }, () => r.fix());
-  revertAs(r, all[1].sha, 'revert: undo the last change');
+  const bad = r.fix();
+  const out = revertAs(r, bad.sha, `revert: take #${bad.n} out (#900)\n\nThis reverts commit ${bad.sha}.`);
+  revertAs(r, out, `Reapply (#901)\n\nThis reverts commit ${out}.`);
   const got = pick(r);
   assert.equal(got.version, r.git('rev-parse', 'HEAD'));
+  assert.equal(got.stopped, false);
+});
+
+test('a stop is told once', async () => {
+  const { writes, api } = fakeGitHub([{ number: 8, title: 'release stopped: x' }]);
+  await alert('release stopped: x', 'b', { api, say: () => {} });
+  assert.equal(writes.length, 0);
+  await alert('release stopped: y', 'b', { api, say: () => {} });
+  assert.deepEqual(writes.map((w) => [w[0], w[1], w[2].labels]), [['POST', 'issues', ['release-stopped']]]);
+});
+
+test('checks that were built and failed are reported; a success or a run still going is not', () => {
+  const run = { display_title: `Release brief ${picked.version}`, status: 'completed', conclusion: 'failure', created_at: '2026-12-31T05:00:00Z', artifacts: 1 };
+  const at = { version: picked.version, started: '2026-12-31T05:00:00Z' };
+  assert.equal(checksFailed({ ...at, runs: [run] }), run);
+  assert.equal(checksFailed({ ...at, runs: [{ ...run, conclusion: 'success' }] }), null);
+  assert.equal(checksFailed({ ...at, runs: [{ ...run, status: 'in_progress', conclusion: null }] }), null);
 });
 
 test('a take-out that was put back does not hold the version back for ever', () => {
@@ -247,21 +288,20 @@ test('a revert inside a group merge is read, and the version stops before the ch
   assert.equal(pick(r).version, a.sha);
 });
 
-test('a take-out naming a pull request nobody can find binds as unknown; one already live binds nothing', () => {
+test('a take-out naming a pull request nobody can find stops; one already live binds nothing', () => {
   const r = repo();
   r.fix();
-  const unit = () => ({ sha: r.git('rev-parse', 'HEAD') });
+  const head = () => r.git('rev-parse', 'HEAD');
   r.commit('web/x.ts', 'fix: x (#700)\n\nReverts the code of #999999.');
-  assert.deepEqual(takeouts({ prodSha: r.base, head: unit().sha, pulls: [], cwd: r.dir }).map((t) => t.on), [null]);
+  assert.match(takeouts({ prodSha: r.base, head: head(), pulls: [], cwd: r.dir }).stop, /cannot be tied/);
   const live = r.fix();
   r.commit('web/y.ts', `fix: y (#701)\n\nReverts the code of #${live.n}.`);
-  const got = takeouts({ prodSha: live.sha, head: unit().sha, pulls: [], cwd: r.dir });
-  assert.deepEqual(got, []);
+  assert.deepEqual(takeouts({ prodSha: live.sha, head: head(), pulls: [], cwd: r.dir }), { binds: [], stop: null });
 });
 
 test('a normal change whose body starts a line with Revert is not a take-out', () => {
   const r = repo();
   r.fix();
   r.commit('web/x.ts', 'fix: x (#700)\n\nRevert this PR to roll back.');
-  assert.deepEqual(takeouts({ prodSha: r.base, head: r.git('rev-parse', 'HEAD'), pulls: [], cwd: r.dir }), []);
+  assert.deepEqual(takeouts({ prodSha: r.base, head: r.git('rev-parse', 'HEAD'), pulls: [], cwd: r.dir }), { binds: [], stop: null });
 });

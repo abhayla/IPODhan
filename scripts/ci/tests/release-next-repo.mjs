@@ -79,8 +79,9 @@ function world() {
 
 export function tableFor(on) {
   for (const off of WAYS) {
-    for (const back of [null, ...WAYS]) {
-      const name = `on by ${on}, out by ${off}${back ? `, put back by ${back}` : ''}`;
+    // Put back by reverting the take-out's own commit, or the commit it made on main's line.
+    for (const [back, naming] of [[null], ...WAYS.flatMap((w) => [[w, 'own'], ...(off === 'squash' ? [] : [[w, 'sha']])])]) {
+      const name = `on by ${on}, out by ${off}${back ? `, put back by ${back} naming its ${naming === 'own' ? 'commit' : 'merge'}` : ''}`;
       test(`table: ${name}`, () => {
         const w = world();
         const first = w.add('squash');
@@ -89,7 +90,7 @@ export function tableFor(on) {
         const taken = back ? w.revert(off, bad.sha) : null;
         const later = Array.from({ length: 11 }, () => w.add('squash'));
         const out = taken ?? w.revert(off, bad.sha);
-        const returned = back ? w.revert(back, out.own) : null;
+        const returned = back ? w.revert(back, out[naming]) : null;
         const got = w.pickAll();
         assert.equal(got.blocked, null);
         assert.ok(got.fixes.length >= 1 && got.fixes.length <= 10, `${got.fixes.length} fixes`);
@@ -98,6 +99,20 @@ export function tableFor(on) {
         // Without a put-back only the fix before the taken-out change can go; with one, ten fixes beside the pair.
         assert.equal(got.version, back ? later[8].sha : first.sha);
         if (returned) assert.ok(got.waiting.length > 0);
+      });
+    }
+    // Out, back and out again is not worked out, however each step is made.
+    for (const [back, again, target] of [...WAYS.map((w) => [w, off, 'returned']), [off, off, 'original']]) {
+      test(`table: on by ${on}, out by ${off}, back by ${back}, out by ${again} naming the ${target}: stops`, () => {
+        const w = world();
+        const bad = w.add(on);
+        const out = w.revert(off, bad.sha);
+        const returned = w.revert(back, out.sha);
+        w.add('squash');
+        w.revert(again, target === 'returned' ? returned.sha : bad.sha);
+        const got = w.pickAll();
+        assert.equal(got.version, null);
+        assert.match(got.blocked, /^STOP: .*more than once/);
       });
     }
   }
