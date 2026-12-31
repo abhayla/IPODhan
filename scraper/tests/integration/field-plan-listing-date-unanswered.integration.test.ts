@@ -3,12 +3,13 @@
 // Drives the REAL claim SQL. To run:
 //   npx vitest run -c vitest.integration.config.ts tests/integration/field-plan-listing-date-unanswered.integration.test.ts
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
-import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql, inArray } from 'drizzle-orm';
 import * as schema from '../../../packages/shared/src/db/schema';
 import { IpoFieldPlanRepository, FIELD_PLAN_RECLAIM_MAX_ATTEMPTS } from '../../../packages/shared/src/repositories/ipo-field-plan-repository';
 import { NO_ANSWER_MARKER } from '../../src/services/field-plan-unsettled.js';
+import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 // 2027-01-12 12:00 IST.
@@ -23,7 +24,7 @@ const EIGHTH = '00000000-0000-4000-8000-000000000945';
 const IDS = [RECENT, OLD, OPEN, HELD, EIGHTH];
 
 describe.skipIf(!DATABASE_URL)('9.4: an unanswered listing date is asked past the attempts cap', () => {
-  let pool: Pool;
+  let pool: ReturnType<typeof createUtcPool>;
   let db: ReturnType<typeof drizzle>;
   let repo: IpoFieldPlanRepository;
 
@@ -34,7 +35,7 @@ describe.skipIf(!DATABASE_URL)('9.4: an unanswered listing date is asked past th
   };
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 4, options: '-c timezone=UTC' });
+    pool = createUtcPool({ ...resolveTestPoolTarget(), max: 4 });
     const current = (await pool.query('select current_database()')).rows[0].current_database;
     if (current !== 'ipodhan_test') throw new Error(`Refusing to run: connected to '${current}', not 'ipodhan_test'.`);
     db = drizzle(pool, { schema });
