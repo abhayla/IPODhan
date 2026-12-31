@@ -326,14 +326,14 @@ describe('PromoterHoldingSection post-issue range (requirement 2B.15)', () => {
   it('shows the floor to cap range, labelled as a range, and no dilution figure', () => {
     render(<PromoterHoldingSection promoterHoldingPreIssue={93} promoterHoldingPostIssue={null} postIssueRange={range} postIssueExpected />);
     expect(screen.getByTestId('post-issue-range')).toHaveTextContent('74.45% to 75.03%');
-    expect(screen.getByText('Range: the issue price is not fixed yet')).toBeInTheDocument();
+    expect(screen.getByText('Range across the price band')).toBeInTheDocument();
     expect(screen.queryByText('Equity Dilution')).not.toBeInTheDocument();
   });
 
   it('shows one figure when both ends are the same', () => {
     render(<PromoterHoldingSection promoterHoldingPreIssue={93} promoterHoldingPostIssue={null} postIssueRange={{ floorPct: 75, capPct: 75 }} />);
     expect(screen.getByTestId('post-issue-range')).toHaveTextContent(/^75\.00%$/);
-    expect(screen.queryByText('Range: the issue price is not fixed yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Range across the price band')).not.toBeInTheDocument();
   });
 
   it('prefers a single proven figure over the range', () => {

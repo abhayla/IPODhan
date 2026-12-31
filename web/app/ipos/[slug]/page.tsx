@@ -536,7 +536,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       { slug: ipo.slug },
       logger
     ),
-    priceFixed
+    priceFixed,
+    { floor: ipo.priceRangeMin, cap: ipo.priceRangeMax }
   );
   if (postIssueRange && financialData?.promoterHoldingPreIssue) delete blankReasons.promoterHolding;
   const blank = blankLabels(blankReasons);

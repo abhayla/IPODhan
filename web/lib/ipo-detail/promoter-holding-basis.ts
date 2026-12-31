@@ -71,6 +71,8 @@ export interface AdvertHoldingRow {
   pricingEvent: string;
   holdingPostPctAtFloor: string | null;
   holdingPostPctAtCap: string | null;
+  priceFloor?: string | null;
+  priceCap?: string | null;
 }
 
 export interface HoldingRange {
@@ -86,10 +88,15 @@ export interface HoldingRange {
 export function advertHoldingRange(
   rows: readonly AdvertHoldingRow[],
   provenance: readonly HoldingProvenance[] | null,
-  priceFixed: boolean
+  priceFixed: boolean,
+  band: { floor: string | number | null; cap: string | number | null }
 ): HoldingRange | null {
   const row = rows.find((r) => r.pricingEvent === 'PRICE_BAND_AD');
   if (!row || row.holdingPostPctAtFloor === null || row.holdingPostPctAtCap === null) return null;
+  // An advert for another price band (a revised issue) says nothing about this one.
+  const other = (stored: string | null | undefined, current: string | number | null) =>
+    stored != null && current != null && Number(stored) !== Number(current);
+  if (other(row.priceFloor, band.floor) || other(row.priceCap, band.cap)) return null;
   const floorPct = Number(row.holdingPostPctAtFloor);
   const capPct = Number(row.holdingPostPctAtCap);
   const proof = (

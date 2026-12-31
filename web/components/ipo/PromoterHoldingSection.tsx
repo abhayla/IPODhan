@@ -172,7 +172,7 @@ export function PromoterHoldingSection({
                     {low === high ? `${low}%` : `${low}% to ${high}%`}
                   </p>
                   {low !== high && (
-                    <p className="text-xs text-muted-foreground">Range: the issue price is not fixed yet</p>
+                    <p className="text-xs text-muted-foreground">Range across the price band</p>
                   )}
                 </>
               ) : (
@@ -337,7 +337,7 @@ export function PromoterHoldingSection({
           <div className="text-xs text-muted-foreground border-t pt-4">
             <p>
               <strong>Note:</strong> Promoter holding data is sourced from the
-              company&apos;s DRHP/RHP documents. Post-issue percentages reflect the
+              company&apos;s DRHP/RHP documents{range ? ' and the price band advertisement' : ''}. Post-issue percentages reflect the
               shareholding after dilution from the public offering.
             </p>
           </div>
