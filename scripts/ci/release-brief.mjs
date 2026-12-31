@@ -5,13 +5,14 @@
 //
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
 //       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
-//       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none]
+//       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none] [--repeat-runs <file>]
 // --tests-* the two test result lists, one per sha (D178, release-d178.mjs): {sha, listed, declared_skipped,
 //           results: [{size: desktop|phone, name, status: passed|failed|flaky|skipped|not-run}]}.
 // A check that lacks a file or name only the caller has reads INPUT MISSING and names the flag; it is still NOT-READY.
 // A release branch built by `git cherry-pick -x` is read through each commit's "cherry picked from" line
 // (release-picks.mjs); a pick that is not the reviewed change fails until a record on this candidate names its PR.
 // --last-old-tests old-tests.json from the last release's --out folder; `none` only for the first list.
+// --repeat-runs repeat-run logs for a test that failed only on the new version in the single run (release-repeat-runs.mjs).
 // --known-red the exported tracker row that lists the accepted red items (D175, release-known-red.mjs). Without it
 //           a red comparison or a worse audit is a FAIL, as before.
 // --reviews the tracker's review records, exported by the thread that runs the release (release-reviews.mjs).
@@ -34,6 +35,7 @@
 // Without --stage every check runs in one go, for a release that began before the stages existed.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
@@ -839,6 +841,8 @@ export function codeTests(args, { prodSha, candidate, knownRed }) {
   if (absent.length) return inputMissing(name, absent.map(([flag, what]) => `input missing: --${flag} <file> (${what})`));
   const last = args['last-old-tests'];
   const lists = { prod: readJson(args['tests-prod']), cand: readJson(args['tests-candidate']), prodSha, candidate, known: knownRed };
+  const repeatFile = args['repeat-runs'];
+  if (repeatFile) lists.repeat = { input: readJson(repeatFile), read: (f) => readFileSync(resolve(dirname(repeatFile), f), 'utf8') };
   const judged = judgeTests({ ...lists, lastOld: last === undefined || last === 'none' ? last : readJson(last) });
   writeFileSync(`${args.out}/old-tests.json`, `${JSON.stringify({ candidate, items: judged.old }, null, 1)}\n`);
   if (!judged.ok && last === undefined && judgeTests({ ...lists, lastOld: 'none' }).ok) {
@@ -889,6 +893,7 @@ async function main() {
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
       reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
       'tests-prod': { type: 'string' }, 'tests-candidate': { type: 'string' }, 'last-old-tests': { type: 'string' },
+      'repeat-runs': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
       stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
       complete: { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false },

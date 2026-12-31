@@ -19,6 +19,8 @@ up, deploy the head of main to staging (or close its `staging-hold` issue). `.cl
 
 The test site is held only for what needs it. `release-brief.mjs` runs from a checkout of main; `--reviews`, `--known-red`,
 `--tests-prod`, `--tests-candidate` and `--last-old-tests` are the same files in both stages.
+A test that failed only on the candidate in the single run may be proven to fail on both with `--repeat-runs <file>`
+(at least 100 saved runs per version; format and every refusal in `scripts/ci/release-repeat-runs.mjs`).
 
 1. Before taking the test site, also while another release holds it: run the browser lists and `live-value-check.py run
    --base <live sha> --head <C> --report <lv.json>`, then
