@@ -30,6 +30,14 @@ export const HOLDING_RETRY_SECONDS = 6 * 60 * 60;
 export const HOLDING_COLUMNS = ['promoterHoldingPreIssue', 'promoterHoldingPostIssue'] as const;
 export type HoldingColumn = (typeof HOLDING_COLUMNS)[number];
 
+/** A page the judge did not pass for this IPO: kept beside the holding check's mark, never part of it (2A.5). */
+export interface HoldingRefusal {
+  value: string;
+  url: string;
+  at: string;
+  times: number;
+}
+
 export interface StoredHolding {
   value: string | null;
   source: string | null;
@@ -81,6 +89,18 @@ export function decideHoldingCheck(
   });
 }
 
+type RefusalRecords = Array<{ column: HoldingColumn; refusal: HoldingRefusal }>;
+
+/** Pure. A refused page was never compared, so it is not a try and gives no verdict. */
+export function recordHoldingRefusal(c: HoldingCandidate, url: string, at: string): RefusalRecords {
+  return pendingHoldingColumns(c).map((column) => {
+    const value = c.columns[column].value as string;
+    const last = (c.columns[column].lineage as { holdingRefusal?: HoldingRefusal } | null)?.holdingRefusal;
+    const times = (last && Number(last.value) === Number(value) ? last.times : 0) + 1;
+    return { column, refusal: { value, url, at, times } };
+  });
+}
+
 export interface HoldingCheckDeps {
   loadCandidates(): Promise<HoldingCandidate[]>;
   triedRecently(ipoId: string): Promise<boolean>;
@@ -91,6 +111,7 @@ export interface HoldingCheckDeps {
   /** The page judge (OD-252). False = this page gives no figure for this IPO. */
   pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   write(c: HoldingCandidate, marks: Array<{ column: HoldingColumn; mark: HoldingCheckMark }>): Promise<void>;
+  writeRefusal(c: HoldingCandidate, refusals: RefusalRecords): Promise<void>;
   now(): string;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
 }
@@ -98,13 +119,19 @@ export interface HoldingCheckDeps {
 /** A 404 or 410 says the page is not there; any other failure says nothing. */
 const isGone = (err: unknown) => err instanceof Error && /HTTP (404|410)$/.test(err.message);
 
+type FoundPage = { url: string; figures: Partial<Record<HoldingColumn, number>> };
+type RefusedPage = { refused: string };
+type PageSearch = FoundPage | RefusedPage | null;
+const isRefused = (page: PageSearch): page is RefusedPage => page !== null && 'refused' in page;
+
 /**
  * The IPO's own page: its stored link first, then the list. A page naming another company, or a link that is gone,
- * is not found. An answer with no issuer name (a block page, a redesign) says nothing: it is a failed read.
+ * is not found. A page naming this company that the judge does not pass is refused, which is not "not found". An answer with no issuer name (a block page, a redesign) says nothing: it is a failed read.
  */
-async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
+async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate): Promise<PageSearch> {
+  let refused: string | null = null;
   const want = normalizeCompanyNameForMatching(c.companyName);
-  const own = async (url: string | null) => {
+  const own = async (url: string | null): Promise<FoundPage | null> => {
     if (!url?.startsWith('https://www.chittorgarh.com/ipo/')) return null;
     let html: string;
     try {
@@ -116,7 +143,10 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
     const name = readChittorgarhIssuerPageName(html);
     if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
     if (normalizeCompanyNameForMatching(name) !== want) return null;
-    if (!(await deps.pageIsOwn(c.ipoId, url, html))) return null;
+    if (!(await deps.pageIsOwn(c.ipoId, url, html))) {
+      refused = url;
+      return null;
+    }
     const reads = readChittorgarhFinancialData(html);
     const figures: Partial<Record<HoldingColumn, number>> = {};
     for (const column of HOLDING_COLUMNS) {
@@ -135,7 +165,7 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
   const listed = await own(await deps.listedUrl(c));
   if (listed) return listed;
   if (unread) throw unread;
-  return null;
+  return refused ? { refused } : null;
 }
 
 const PROOF_PAGES = 3;
@@ -164,8 +194,9 @@ async function siteStillReads(deps: HoldingCheckDeps, known: HoldingCandidate[],
   for (const c of usable.slice(0, PROOF_PAGES)) {
     try {
       const page = await findPage(deps, { ...c, verifierUrl: null });
-      const read = page?.figures[column];
-      if (read === undefined || !showsWhichColumn(page!.figures)) continue;
+      if (!page || isRefused(page)) continue;
+      const read = page.figures[column];
+      if (read === undefined || !showsWhichColumn(page.figures)) continue;
       if (Math.abs(read - own(c)!) < 0.005) return true;
     } catch (err) {
       deps.logger.warn({ slug: c.slug, err }, 'promoter holding check: proof page not read');
@@ -178,7 +209,7 @@ type Marks = ReturnType<typeof decideHoldingCheck>;
 
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
   const summary = {
-    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, failed: [] as string[], alarms: [] as string[],
+    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, refused: [] as string[], failed: [] as string[], alarms: [] as string[],
   };
   const candidates = await deps.loadCandidates();
   const unproven = (c: HoldingCandidate) => pendingHoldingColumns(c).some((column) => !isProven(c, column));
@@ -204,7 +235,7 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
     summary.waiting++;
     if (summary.checked >= pagesPerCycle || (await deps.triedRecently(c.ipoId))) continue;
     summary.checked++;
-    let page: Awaited<ReturnType<typeof findPage>>;
+    let page: PageSearch;
     try {
       page = await findPage(deps, c);
     } catch (err) {
@@ -212,6 +243,12 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       const cause = (err as { cause?: { message?: string; code?: string } }).cause;
       summary.failed.push(`${c.slug}: ${err instanceof Error ? err.message : String(err)}${cause ? ` (${cause.code ?? ''} ${cause.message ?? ''})` : ''}`);
       await deps.markTried(c.ipoId);
+      continue;
+    }
+    if (isRefused(page)) {
+      summary.refused.push(c.slug);
+      await deps.markTried(c.ipoId);
+      await deps.writeRefusal(c, recordHoldingRefusal(c, page.refused, deps.now()));
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
@@ -278,6 +315,17 @@ export function makePromoterHoldingCheckDeps(args: {
   const namedPage = makeNamedPageCheck(db as never, undefined, undefined, undefined, args.fetchHtml);
   const lists = new Map<number, Promise<Map<string, string>>>();
   const memo = (ipoId: string) => `promoter-holding-check:${ipoId}`;
+  const merge = (ipoId: string, column: HoldingColumn, patch: Record<string, unknown>) =>
+    fieldSources.mergeLineage({
+      ipoId,
+      tableName: 'financial_data',
+      fieldName: column,
+      patch,
+      // Used only for a value with no provenance row, whose writer nobody can trace: the lowest source at no
+      // confidence, so it claims no document and outranks nothing.
+      sourceIfNew: 'API_FALLBACK',
+      updatedBy: 'PROMOTER_HOLDING_CHECK',
+    });
 
   const loadList = async (year: number): Promise<Map<string, string>> => {
     const urls = new Map<string, string>();
@@ -356,18 +404,10 @@ export function makePromoterHoldingCheckDeps(args: {
       return namedPage(ipoId, url);
     },
     async write(c, marks) {
-      for (const { column, mark } of marks) {
-        await fieldSources.mergeLineage({
-          ipoId: c.ipoId,
-          tableName: 'financial_data',
-          fieldName: column,
-          patch: { holdingCheck: mark },
-          // Used only for a value with no provenance row, whose writer nobody can trace: the lowest source at no
-          // confidence, so it claims no document and outranks nothing.
-          sourceIfNew: 'API_FALLBACK',
-          updatedBy: 'PROMOTER_HOLDING_CHECK',
-        });
-      }
+      for (const { column, mark } of marks) await merge(c.ipoId, column, { holdingCheck: mark });
+    },
+    async writeRefusal(c, refusals) {
+      for (const { column, refusal } of refusals) await merge(c.ipoId, column, { holdingRefusal: refusal });
     },
     now: () => new Date().toISOString(),
     logger: args.logger,
