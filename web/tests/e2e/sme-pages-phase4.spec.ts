@@ -5,6 +5,8 @@ type HistoryRow = { id: string; companyName: string; segment: Segment; listingGa
 
 // The year the tracker opens on is the server's, and the test runs on the same machine.
 const currentYear = () => new Date().getFullYear();
+// On 1 January no IPO of the new year can be listed yet (the trackers list days before today, UTC).
+const rowsYear = () => new Date(Date.now() - 86_400_000).getUTCFullYear();
 
 async function historyRows(page: Page, year: number): Promise<HistoryRow[]> {
   const response = await page.request.get(`/api/ipos/history?year=${year}&sort=listing_date&sortOrder=desc&limit=100`);
@@ -17,7 +19,7 @@ async function expectOnlySegment(page: Page, segment: Segment) {
   const names = page.locator('table tbody tr td:first-child button');
   await expect(names.first()).toBeVisible();
   const own = new Set(
-    (await historyRows(page, currentYear())).filter((r) => r.segment === segment).map((r) => r.companyName)
+    (await historyRows(page, rowsYear())).filter((r) => r.segment === segment).map((r) => r.companyName)
   );
   const shown = (await names.allInnerTexts()).map((t) => t.trim());
   expect(shown.filter((name) => !own.has(name))).toEqual([]);
@@ -254,7 +256,7 @@ test.describe('Phase 4: SME Pages Testing', () => {
 
   test('3. /sme-ipo-performance-tracker - Listing Performance', async ({ page }) => {
     // Rendered on the server, so there is no browser API call to read the filter from: the rows are checked.
-    await page.goto(`${BASE_URL}/sme-ipo-performance-tracker`);
+    await page.goto(`${BASE_URL}/sme-ipo-performance-tracker?year=${rowsYear()}`);
     await expectOnlySegment(page, 'SME');
   });
 

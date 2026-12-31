@@ -19,6 +19,7 @@ DECLARE
   days integer;
   t record;
   missing text;
+  page_ipo uuid;
 BEGIN
   IF current_database() <> 'ipodhan_test' THEN
     RAISE EXCEPTION 'refresh-sample-dates.sql rewrites every date; it only runs on ipodhan_test, not %', current_database();
@@ -110,6 +111,35 @@ BEGIN
               ORDER BY slug LIMIT 1)
     AND NOT EXISTS (SELECT 1 FROM ipos
                     WHERE status = 'OPEN' AND segment = 'SME' AND listing_exchanges::jsonb = '["NSE"]'::jsonb);
+
+  -- The snapshot has no subscription, anchor or peer rows, so the IPO page's blocks for them had nothing to show:
+  -- one open mainboard IPO gets them. Skipped where the tables are not beside ipos (the script's own test).
+  IF to_regclass(current_schema() || '.subscriptions') IS NOT NULL THEN
+    SELECT id INTO page_ipo FROM ipos WHERE slug = 'digital-automobile-enterprises';
+    IF page_ipo IS NULL THEN
+      RAISE EXCEPTION 'sample data has no IPO for the page blocks';
+    END IF;
+    DELETE FROM subscriptions WHERE ipo_id = page_ipo;
+    INSERT INTO subscriptions (ipo_id, "timestamp", qib_subscription, nii_subscription, retail_subscription,
+      b_nii_subscription, s_nii_subscription, total_subscription)
+    VALUES (page_ipo, (now() AT TIME ZONE 'UTC') - interval '1 day', 1.10, 2.20, 3.30, 2.40, 1.80, 2.15),
+           (page_ipo, (now() AT TIME ZONE 'UTC') - interval '1 hour', 12.34, 23.45, 4.56, 25.67, 19.01, 11.22);
+    DELETE FROM anchor_investors WHERE ipo_id = page_ipo;
+    INSERT INTO anchor_investors (ipo_id, bid_date, total_shares_offered, total_amount_raised, anchor_investors_count)
+    VALUES (page_ipo, today - 3, 2500000, 1712500000, 12);
+    DELETE FROM peer_companies WHERE ipo_id = page_ipo;
+    INSERT INTO peer_companies (ipo_id, company_name, normalized_name, is_listed, pe_ratio, eps, ronw, nav, pbv_ratio)
+    VALUES (page_ipo, 'Sample Peer Finance Limited', 'sample peer finance', true, 24.50, 12.30, 15.25, 110.40, 3.10),
+           (page_ipo, 'Sample Peer Capital Limited', 'sample peer capital', true, 31.75, 8.60, 11.50, 72.15, 2.45);
+
+    -- The snapshot has no registrar rows, so no registrar link could show.
+    INSERT INTO registrars (name, website) SELECT 'Sample Registrar Services', 'https://registrar.example.com'
+    WHERE NOT EXISTS (SELECT 1 FROM registrars WHERE name = 'Sample Registrar Services');
+    UPDATE ipos SET registrar_id = (SELECT id FROM registrars WHERE name = 'Sample Registrar Services') WHERE id = page_ipo;
+
+    -- And one upcoming IPO with no ISIN or symbol yet, as a new issue has.
+    UPDATE ipos SET isin = NULL, symbol = NULL WHERE slug = 'urban-manufacturing';
+  END IF;
 
   -- Every kind the pages show must exist today, or the tests would fail for lack of data.
   WITH wanted AS (
