@@ -47,6 +47,7 @@
  *                                                  read, CHECK_FAILED when the board failed
  */
 
+import { offeringEventConflict } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import { refusesOneDayWindow, reportRefusedWindow, type BiddingWindow, type StoredWindow } from './one-day-exchange-window.js';
 import type { FieldFetcher, FieldFetcherAnswer } from './field-plan-walk.js';
 import type { IPORepository } from '@ipodhan/shared';
@@ -231,7 +232,9 @@ export class NseFieldFetcherState {
     const ipo = await deps.ipoRepository.findById(ipoId);
     if (!ipo) return { status: 'not_found' };
 
-    const board = await this.getBoard();
+    // Requirement 3.9: the board carries the rights list too, and a later event shares the company's
+    // symbol, ISIN and name. Only rows of the same event may answer for this record.
+    const board = (await this.getBoard()).filter((r) => !offeringEventConflict(r.offeringType, ipo.offeringType));
 
     if (ipo.symbol) {
       const bySymbol = board.filter((r) => r.symbol && r.symbol === ipo.symbol);

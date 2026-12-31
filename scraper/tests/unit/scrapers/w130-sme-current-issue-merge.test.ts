@@ -208,6 +208,27 @@ describe('W-130: scrapeNSEAPI merges current-issue IPO rows into the final resul
     });
   });
 
+  it('(requirement 3.9) a rights-list row that shares a symbol with a current issue stays its own row', async () => {
+    const rights = {
+      companyName: 'Qualiance International Limited', issueStartDate: '21-Sep-2026', issueEndDate: '29-Sep-2026',
+      issuePrice: 'Rs.60 to Rs.70', series: 'RI', status: 'Forthcoming', symbol: 'QUALIANCE', issueSize: '100000',
+    };
+    const lists = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (input: any) =>
+      String(input).includes('category=rights') ? jsonResponse([rights]) : lists(input));
+
+    await withNSEModule(async ({ scrapeNSEAPI }) => {
+      const promise = scrapeNSEAPI();
+      await vi.runAllTimersAsync();
+      const rows = (await promise).ipos.filter(i => i.symbol === 'QUALIANCE');
+
+      expect(rows.map(r => [r.offeringType, r.priceRangeMin, r.status]).sort()).toEqual([
+        ['IPO', 90, 'OPEN'],
+        ['RIGHTS', 60, 'UPCOMING'],
+      ]);
+    });
+  });
+
   it('(round-2 review) merges fields into the existing row instead of swapping objects: a sparser current-issue row must not null lotSize/priceRange the upcoming row had', async () => {
     await withNSEModule(async ({ scrapeNSEAPI }) => {
       const promise = scrapeNSEAPI();

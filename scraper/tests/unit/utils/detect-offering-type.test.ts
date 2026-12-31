@@ -1,3 +1,5 @@
+import { offeringTypeExplicitForNameReader } from '../../../src/utils/detect-offering-type.js';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 /**
  * Tests for Offering Type Detection Utility
  * Story 11.8: Restructure Category Field into Segment + Offering Type
@@ -370,5 +372,30 @@ describe('detectOfferingTypeFromBSEType — BSE SHORT codes (#23 pollution recur
     expect(detectOfferingType({ symbol: 'ZYDUSLIFE', bseType: 'OTB' })).toBe('TENDER');
     expect(detectOfferingType({ symbol: '', bseType: 'DPI' })).toBe('NCD');
     expect(detectOfferingType({ symbol: 'OASIS SECURITIES LTD', bseType: 'RI' })).toBe('RIGHTS');
+  });
+});
+
+describe('a type read only out of a company name never separates a record from its IPO row (requirement 3.9)', () => {
+  it.each(['Tendercare Foods Limited', 'Acme Buyback Services Limited', 'Sunrise TDR'])('%s', (companyName) => {
+    const detected = detectOfferingType({ symbol: companyName, bseType: 'IPO' });
+    const offeringTypeExplicit = offeringTypeExplicitForNameReader({ bseType: 'IPO', detected });
+    expect(offeringTypeExplicit).toBe(false);
+    expect(statedOfferingType({ offeringType: detected, offeringTypeExplicit })).toBeUndefined();
+  });
+
+  it.each([
+    ['Acme Ltd - Buyback', 'OTB'],
+    ['Acme Buyback Services Ltd', 'RI'],
+    ['Tendercare Foods Ltd', 'RI'],
+  ])('never drops a later event the exchange stated: %s (%s)', (companyName, bseType) => {
+    const detected = detectOfferingType({ symbol: companyName, bseType });
+    const offeringTypeExplicit = offeringTypeExplicitForNameReader({ bseType, detected });
+    expect(statedOfferingType({ offeringType: detected, offeringTypeExplicit })).toBe(detected);
+  });
+
+  it('keeps a type the exchange itself stated', () => {
+    const detected = detectOfferingType({ symbol: 'Acme Limited', bseType: 'RI' });
+    const offeringTypeExplicit = offeringTypeExplicitForNameReader({ bseType: 'RI', detected });
+    expect(statedOfferingType({ offeringType: detected, offeringTypeExplicit })).toBe('RIGHTS');
   });
 });

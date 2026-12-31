@@ -1,22 +1,55 @@
 // One definition of the two same-name separators, shared by the identity resolver and the
 // repository's ambiguous-name hold (#1235: one concept, one definition).
 
+// Requirement 3.9 / OD-70: a later corporate event of a listed company is its own record. A buyback is
+// made by tender offer and BSE serves both as "OTB", so those two are one event.
+const EVENT_OF_TYPE: Readonly<Record<string, string>> = {
+  OFS: 'OFS',
+  RIGHTS: 'RIGHTS',
+  BUYBACK: 'BUYBACK_TENDER',
+  TENDER: 'BUYBACK_TENDER',
+};
+
+// No source hands these out as a default, so a record carrying one has stated it.
+const NEVER_ASSUMED: ReadonlySet<string> = new Set(['RIGHTS', 'BUYBACK', 'TENDER']);
+
+/** The type to match on: `undefined` when the source only assumed it (the 'IPO' default). */
+export function statedOfferingType(record: {
+  offeringType?: string | null;
+  offeringTypeExplicit?: boolean;
+}): string | undefined {
+  // `false`: the source only guessed the type (the old list readers read it out of the company name).
+  if (record.offeringTypeExplicit === false) return undefined;
+  const type = record.offeringType ?? undefined;
+  return type && (record.offeringTypeExplicit === true || NEVER_ASSUMED.has(type)) ? type : undefined;
+}
+
 /**
- * True when exactly one side of the match is OFS — an OFS record identifies
- * a DIFFERENT calendar entry than the company's IPO row and must never
- * resolve to it (or vice versa). Deliberately narrower than "any offering
- * type mismatch": IPO<->FPO reclassification (a real, existing use of this
- * resolver — see `guardSmeOfferingTypeAgainstFpo`) must keep resolving to
- * the same row. Either side unset means "no information", never a conflict.
+ * True when the record and the row are different corporate events (or one is an event and the other
+ * is not). IPO<->FPO reclassification keeps resolving to the same row (see
+ * `guardSmeOfferingTypeAgainstFpo`). Either side unset means "no information", never a conflict.
  */
-export function ofsIdentityConflict(
+export function offeringEventConflict(
   identityOfferingType: string | null | undefined,
   candidateOfferingType: string | null | undefined
 ): boolean {
   if (!identityOfferingType || !candidateOfferingType) {
     return false;
   }
-  return (identityOfferingType === 'OFS') !== (candidateOfferingType === 'OFS');
+  return (EVENT_OF_TYPE[identityOfferingType] ?? null) !== (EVENT_OF_TYPE[candidateOfferingType] ?? null);
+}
+
+/**
+ * A record that states no type, facing several rows of one company: the rights, buyback and tender
+ * rows step aside. They exist beside the IPO row and must not turn its identifier or name ambiguous.
+ */
+export function withoutLaterEventRows<T extends { offeringType?: string | null }>(
+  rows: T[],
+  identityOfferingType: string | null | undefined
+): T[] {
+  if (identityOfferingType) return rows;
+  const others = rows.filter((r) => !NEVER_ASSUMED.has(r.offeringType ?? ''));
+  return others.length > 0 ? others : rows;
 }
 
 /**

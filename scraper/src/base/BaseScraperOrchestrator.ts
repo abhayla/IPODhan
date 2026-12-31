@@ -43,6 +43,7 @@ import {
 // Own subpath on purpose: a record scope is plumbing, not a collaborator, so unit tests that
 // vi.mock('@ipodhan/shared') still run each record inside a real (empty) lineage scope.
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
 import { ROW_REREAD_FAILED, freshIpoRow } from '../services/fresh-ipo-row.js';
@@ -610,7 +611,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // here so a re-scrape of a legacy OFS row still resolves to it
       // (legacy behavior), instead of declining every tier and colliding on
       // create.
-      offeringType: (validatedIPO as any).offeringTypeExplicit ? validatedIPO.offeringType : undefined,
+      offeringType: statedOfferingType(validatedIPO as any),
       detectedOfferingType: validatedIPO.offeringType ?? null,
       // OD-85 (§2.3.3.2): the record's own source numbers, tried before every other step.
       sourceKeys,

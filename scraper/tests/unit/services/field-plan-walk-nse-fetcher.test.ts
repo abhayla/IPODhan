@@ -156,3 +156,35 @@ describe('NSE walk: a one-day exchange window never answers over a longer stored
     expect(answer).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
   });
 });
+
+describe('NSE walk: a later event of the same company never supplies the IPO page (requirement 3.9)', () => {
+  const stored = { id: IPO_ID, symbol: 'ACME', companyName: 'Acme Ltd', isin: 'INE000A01011', offeringType: 'IPO', openDate: '2026-09-01', closeDate: '2026-09-03' };
+  const rights = { offeringType: 'RIGHTS', openDate: '2026-12-21', closeDate: '2026-12-29' };
+  async function ask(rows: unknown[], ipo: unknown = stored) {
+    const nse = await import('../../../src/scrapers/nse-scraper.js');
+    (nse.scrapeNSEIPOs as unknown as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ ipos: rows, subscriptions: [] });
+    const fetcher = buildNseFetcher(depsWith(true, ipo), new NseFieldFetcherState());
+    return fetcher(IPO_ID, 'ipos', '', 'close_date');
+  }
+
+  it.each([
+    ['symbol', { symbol: 'ACME', companyName: 'Acme Ltd' }],
+    ['isin', { isin: 'INE000A01011', companyName: 'Acme Limited Rights' }],
+    ['name', { companyName: 'Acme Ltd' }],
+  ])('does not supply from a rights row matched by %s', async (_key, identity) => {
+    expect((await ask([{ ...identity, ...rights }])).outcome).toBe('NOT_AVAILABLE_YET');
+  });
+
+  it.each(['RIGHTS', 'BUYBACK', 'TENDER', 'OFS'])('takes the IPO row when a %s row shares the symbol', async (offeringType) => {
+    const answer = await ask([
+      { symbol: 'ACME', companyName: 'Acme Ltd', ...rights, offeringType },
+      { symbol: 'ACME', companyName: 'Acme Ltd', offeringType: 'IPO', closeDate: '2026-09-04' },
+    ]);
+    expect(answer).toMatchObject({ outcome: 'SUPPLIED', value: '2026-09-04' });
+  });
+
+  it('still supplies a rights record its own dates', async () => {
+    const answer = await ask([{ symbol: 'ACME', companyName: 'Acme Ltd', ...rights }], { ...stored, offeringType: 'RIGHTS' });
+    expect(answer).toMatchObject({ outcome: 'SUPPLIED', value: '2026-12-29' });
+  });
+});
