@@ -36,6 +36,7 @@ import { runPreRankChecks, type PreRankCheckDeps } from './data-consolidation-se
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim, type OmitKeptValues } from '@ipodhan/shared/repositories';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
@@ -1781,7 +1782,7 @@ async function upsertIPOInScope(
             segment: scrapedIPO.segment ?? null,
             // T-478 round 3: explicit-only, same rationale as
             // BaseScraperOrchestrator.ts.
-            offeringType: offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            offeringType: statedOfferingType(scrapedIPO as any),
             detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,

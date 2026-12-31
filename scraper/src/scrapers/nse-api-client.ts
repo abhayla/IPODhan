@@ -19,6 +19,7 @@
  */
 
 import { nseIssueKeyValue } from '@ipodhan/shared/repositories';
+import { offeringEventConflict } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import logger from '../utils/logger.js';
 import { nseFetch } from './nse-host-guard.js';
 import { canonicalNseSeries } from '../utils/nse-series.js';
@@ -1348,7 +1349,8 @@ export async function scrapeNSEAPI(): Promise<NSEAPIResult> {
       // it is the live feed; the upcoming list can be stale by comparison.
       for (const ipo of currentData.ipos) {
         const existingIndex = ipo.symbol
-          ? allIPOs.ipos.findIndex(i => i.symbol === ipo.symbol)
+          // Requirement 3.9: a rights row shares the company's symbol and must never merge with its IPO row.
+          ? allIPOs.ipos.findIndex(i => i.symbol === ipo.symbol && !offeringEventConflict(i.offeringType, ipo.offeringType))
           : -1;
         if (existingIndex === -1) {
           allIPOs.ipos.push(ipo);

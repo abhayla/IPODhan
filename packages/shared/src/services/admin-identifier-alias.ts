@@ -19,7 +19,7 @@
  * records it, so the real owner's records stop being held. CIN, ISIN
  * and symbol name the COMPANY or its SHARE, so only another row that could be the SAME offering
  * refuses (not ended, not a different offering type, open dates within OD-35's 180 days): a
- * company's later OFS or rights row legitimately shares them (`resolveByCin`, `ofsIdentityConflict`).
+ * company's later OFS or rights row legitimately shares them (`resolveByCin`, `offeringEventConflict`).
  * A symbol edit also moves the row's NSE source record numbers (SYMBOL|SERIES, OD-85): the old key
  * becomes SUPERSEDED and the new symbol with the same series becomes ACTIVE, attributes carried over,
  * so the next NSE record with the new symbol binds and writes instead of failing OD-83.
