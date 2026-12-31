@@ -321,6 +321,8 @@
     @apply border-border outline-ring/50;
   }
   body {
+    --font-sans: var(--plex-sans-ext), var(--plex-sans);
+    --font-mono: var(--plex-mono-ext), var(--plex-mono);
     --font-heading: var(--font-sans);
     @apply bg-page text-foreground;
     font-size: 14px;
