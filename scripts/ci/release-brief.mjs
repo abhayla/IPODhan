@@ -6,6 +6,9 @@
 //   GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref <branch at that sha>] [--prod-sha <sha>]
 //       [--shadow] [--since <iso>] [--out dir] [--known-red <file>] --reviews <file> [--reviews <file> ...]
 //       --tests-prod <file> --tests-candidate <file> [--last-old-tests <file>|none] [--repeat-runs <file>]
+//       --state-current <file>
+// --state-current tracker document state/current, exported just now (release-state.mjs): red when it names another
+//           live version than /api/version.
 // --tests-* the two test result lists, one per sha (D178, release-d178.mjs): {sha, listed, declared_skipped,
 //           results: [{size: desktop|phone, name, status: passed|failed|flaky|skipped|not-run}]}.
 // A check that lacks a file or name only the caller has reads INPUT MISSING and names the flag; it is still NOT-READY.
@@ -44,6 +47,7 @@ import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
 import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
+import { judgeLiveState } from './release-state.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
@@ -311,6 +315,7 @@ const TESTS_CHECK = 'Code tests on production and the candidate (D178)';
 const COMPARISON = 'Chittorgarh list comparison (staging against production)';
 const AUDITS = 'Coverage and substance audits';
 const SITE_AUDIT = 'Public-site audit (audit:prod)';
+const STATE_CHECK = 'Tracker state names the live version';
 const PICKS = 'Cherry-picked changes are the reviewed ones';
 const UNREVIEWED = 'Changes without a review record';
 
@@ -809,17 +814,38 @@ async function auditRuns(ref, mode) {
   ]) };
 }
 
-async function auditProd(known, knownRedGiven) {
+const auditFinished = (out) => /^=== \d+\/\d+ passed, \d+ failed ===$/m.test(out);
+const auditTail = (out) => out.trim().slice(-200);
+
+/**
+ * A run that did not finish is run once more (release 5: it died on one request, then passed by hand). A run that
+ * finished is never repeated, and a check the dead run already failed stays failed.
+ */
+export async function auditProd(known, knownRedGiven, run = runNode) {
   const name = SITE_AUDIT;
-  const failures = {};
+  const failures = { notes: [] };
   for (const [slot, base] of [['prod', PROD], ['staging', STAGING]]) {
-    const { code, out } = await runNode('scripts/audit-prod.mjs', [], { BASE_URL: base });
-    failures[slot] = auditProdFailures(out);
-    const finished = /^=== \d+\/\d+ passed, \d+ failed ===$/m.test(out);
-    const broken = finished ? auditBroken(code, failures[slot]) : `did not finish (exit ${code})`;
-    if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${out.trim().slice(-200)}`]);
+    const audit = () => run('scripts/audit-prod.mjs', [], { BASE_URL: base });
+    let got = await audit();
+    let early = new Map();
+    if (!auditFinished(got.out)) {
+      const dead = got;
+      early = auditProdFailures(dead.out);
+      got = await audit();
+      if (!auditFinished(got.out)) return check(name, 'FAIL', [`${slot}: did not finish twice (exit ${dead.code}, then ${got.code}): ${auditTail(dead.out)}`, `second run: ${auditTail(got.out)}`]);
+      failures.notes.push(`${slot}: the first run did not finish (exit ${dead.code}): ${auditTail(dead.out)}`, `${slot}: run once more and it finished`);
+    }
+    const read = auditProdFailures(got.out);
+    const broken = auditBroken(got.code, read);
+    if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${auditTail(got.out)}`]);
+    for (const [failed, detail] of early) {
+      if (read.has(failed) && failureSize(read.get(failed)) >= failureSize(detail)) continue;
+      read.set(failed, detail);
+      failures.notes.push(`${slot}: failed in the run that did not finish, kept: ${failed} (${detail})`);
+    }
+    failures[slot] = read;
   }
-  return judgeSaved({ staging: [...failures.staging], prod: [...failures.prod] }, known, knownRedGiven);
+  return judgeSaved({ staging: [...failures.staging], prod: [...failures.prod], notes: failures.notes }, known, knownRedGiven);
 }
 
 /** The public-site audit's verdict from the failures a run read, so finishing it never reads the sites again. */
@@ -829,7 +855,7 @@ export function judgeSaved(failures, known, knownRedGiven) {
   const judged = judgeSiteFailures(staging, prod, known, failureSize);
   const worse = [...staging].filter(([n, v]) => !prod.has(n) || failureSize(v) > failureSize(prod.get(n))).length;
   const status = knownRedStatus(judged.ok, { knownRedGiven, worse });
-  const lines = status === 'INPUT MISSING' ? [KNOWN_RED_MISSING, ...judged.lines] : judged.lines;
+  const lines = [...(status === 'INPUT MISSING' ? [KNOWN_RED_MISSING] : []), ...judged.lines, ...(failures.notes ?? [])];
   return { ...check(SITE_AUDIT, status, lines), failures, listCouldClear: status === 'FAIL' && !knownRedGiven };
 }
 
@@ -896,7 +922,7 @@ async function main() {
       'repeat-runs': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
       stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
-      complete: { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false },
+      complete: { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
     },
   });
   const { stage } = args;
@@ -962,6 +988,11 @@ async function main() {
     return verdict(checks);
   };
 
+  const liveState = () => guarded(STATE_CHECK, async () => {
+    if (!args['state-current']) return inputMissing(STATE_CHECK, ['input missing: --state-current <file> (tracker document state/current, db_get with as_file, read just now)']);
+    const got = judgeLiveState(readFileSync(args['state-current'], 'utf8'), await servedSha(PROD));
+    return check(STATE_CHECK, got.status, got.lines);
+  });
   const liveValues = () => guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() }));
   const writeStage1 = (checks, v) => {
     const early = checks.filter((c) => [CI_CHECK, LIVE_CHECK].includes(c.name));
@@ -973,6 +1004,7 @@ async function main() {
     const tests = () => guarded(TESTS_CHECK, () => codeTests(args, mode));
     const again = {
       [LIVE_CHECK]: liveValues,
+      [STATE_CHECK]: liveState,
       [TESTS_CHECK]: tests,
       [REVIEW_GO]: () => guarded(REVIEW_GO, () => reviewGo(candidate, args)),
       [COMPARISON]: (c) => guarded(COMPARISON, () => comparison(args.ref, { ...mode, pinned: c.runs ?? {} })),
@@ -987,6 +1019,8 @@ async function main() {
     };
     for (const c of change.checks) if (c.name === PICKS || c.name === UNREVIEWED) again[c.name] = async () => c;
     const checks = await finishChecks(saved.checks, again);
+    // A run made before the check existed does not hold it.
+    if (!checks.some((c) => c.name === STATE_CHECK)) checks.push(await liveState());
     // Stage 1's own results travel with its pass, as in a stage 2 run that was given the record.
     if (record) checks.unshift(...record.checks.filter((c) => !checks.some((have) => have.name === c.name)));
     const v = finish(checks);
@@ -1004,6 +1038,7 @@ async function main() {
       await guarded(TESTS_CHECK, () => codeTests(args, mode)),
       await guarded('Rollback', () => rollback(candidate, prodSha)),
       await noGmp(),
+      await liveState(),
       ...change.checks,
     ];
     const v = finish([...early, ...rest]);
@@ -1026,6 +1061,7 @@ async function main() {
   checks.push(await guarded('Current IPO documents read by the new reader (D177)', () => rereads(candidate, prodSha, mode)));
   checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
   checks.push(await noGmp());
+  checks.push(await liveState());
   checks.push(...change.checks);
   // Staging may move while the checks run: what they read must still be what they were asked about.
   {
