@@ -4,6 +4,7 @@ A value is kept only when a SECOND row of the same document prints the same numb
 period (decision_eps, row E-DOC-pr1), and no row prints a different one. Anything else stays blank:
 a wrong figure on the page is worse than a missing one. EBITDA, ratios and totals are never computed.
 """
+import itertools
 import re
 import sys
 
@@ -318,7 +319,7 @@ _PART_COLUMN = re.compile(
 # Part-year marks `_PART_COLUMN` does not name: "HY 2025-26", "H.Y.", "1H FY26", "H1FY26", "9MFY26", "6 months". One column at a time.
 _UNNAMED_PART = re.compile(
     r"(?<![A-Za-z0-9])(?:H\.Y\.|HYE|HY|Hy|1H|2H)(?![A-Za-z])|(?<![A-Za-z0-9])(?:H[12]|9M|6M|3M)(?=FY)"
-    r"|(?<![A-Za-z0-9])[369][\s-]*[Mm]onths?(?![A-Za-z])")
+    r"|(?<![A-Za-z0-9])[369][\s-]*[Mm]onths?(?=\s*(?:ended\s+)?(?:FY|F\.Y\.|Fiscal|20\d\d))")
 # What may stand between such a mark and the year it belongs to.
 _MARK_TO_YEAR = re.compile(r"[\s'\u2019.-]*(?:FY|F\.Y\.|Fiscal)?[\s'\u2019-]*", re.I)
 # A title or a sentence that mentions a part year is no column heading. "As at and for the HY" is one.
@@ -327,9 +328,32 @@ _SENTENCE = re.compile(
     re.I)
 
 
-def _heads_columns(line):
-    """A part-year mark on a row of column headings, not one a title or a sentence merely mentions."""
-    return bool(_UNNAMED_PART.search(line)) and not _SENTENCE.search(line)
+_YEAR_LABEL = re.compile(r"(?<![A-Za-z])(?:FY|F\.Y\.|Fiscal)(?![A-Za-z])", re.I)
+# A row of column headings ends in its last column; a sentence that names years runs on.
+_ENDS_AS_COLUMN = re.compile(
+    r"(?:(?:19|20)\d\d(?:-\d\d)?|FY\s*'?\d\d|(?<![A-Za-z])(?:FY|HY|H\.Y\.|1H|2H))(?:[\s*^#)]|\(\d\))*$")
+# A figure with decimals. A dotted date ("30.09.2025") is not one.
+_DECIMAL = re.compile(r"(?<![\d./-])\(?-?[\d,]*\d\.\d+\)?%?(?![\d./-])")
+
+
+def _heads_columns(line, count):
+    """A part-year mark on a row of column headings, not one a title or a sentence merely mentions. A row
+    that carries `count` columns is a heading whatever its label says ("Profit and Loss HY ... FY ...")."""
+    if not _UNNAMED_PART.search(line):
+        return False
+    if not _SENTENCE.search(line):
+        return True
+    columns = max(len(financial_ratios.period_tokens(line)),
+                  len(_UNNAMED_PART.findall(line)) + len(_YEAR_LABEL.findall(line)))
+    return columns >= count and bool(_ENDS_AS_COLUMN.search(line))
+
+
+def _mark_heads_table(above, below, count):
+    """A heading row around a table names a part year. A row of figures is no heading, and ends the headings."""
+    def figures(line):
+        return len(_DECIMAL.findall(line)) >= 2
+    rows = [l for l in above if not figures(l)] + list(itertools.takewhile(lambda l: not figures(l), below))
+    return any(_heads_columns(l, count) for l in rows)
 
 
 # A column of a part year: it holds no full year's figure.
@@ -418,11 +442,11 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if _other_company(line, issuer) and not financial_ratios.period_tokens(line):
             return None
         near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
-        marked = _part_year_columns(line, count) if _heads_columns(line) else None
+        marked = _part_year_columns(line, count) if _UNNAMED_PART.search(line) else None
         if marked and PART_PERIOD in marked:
             full = [d for d in marked if d is not PART_PERIOD]
-            others = lines[max(top, i - 2):i] + lines[i + 1:row_at]
-            if not full or any(d[1] != 3 for d in full) or any(map(_heads_columns, others)) \
+            if not full or any(d[1] != 3 for d in full) \
+                    or _mark_heads_table(lines[max(top, i - 2):i], lines[i + 1:row_at], count) \
                     or _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])) \
                     or _names_a_company(lines[max(0, i - 6):i + 1], issuer) \
                     or not (all(a > b for a, b in zip(full, full[1:])) or all(a < b for a, b in zip(full, full[1:]))):
@@ -486,7 +510,8 @@ def _header_columns(lines, row_at, count, reach, issuer):
             # cell short (wrapped), or these years head a table above, and every figure would move a column.
             if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])):
                 return None
-            if all(d[1] == 3 for d in dates) and any(map(_heads_columns, lines[max(top, i - 2):row_at])):
+            if all(d[1] == 3 for d in dates) and (
+                    _UNNAMED_PART.search(line) or _mark_heads_table(lines[max(top, i - 2):i], lines[i + 1:row_at], count)):
                 return None
             if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None

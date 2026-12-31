@@ -74,7 +74,7 @@ def test_period_ended_before_fiscal_years_is_the_neighbour_columns_wrap_and_keep
 
 # Both readers together, as the extractor runs them: a text refusal must not be refilled by word position.
 def _both(*heads, columns=("FY 2025-26", "FY 2024-25", "FY 2023-24"), values=("20.28", "34.24", "19.71"),
-          below=(), pages=2):
+          below=(), pages=2, label="Particulars"):
     def words(line, x, top):
         out = []
         for part in line.split(" "):
@@ -86,7 +86,7 @@ def _both(*heads, columns=("FY 2025-26", "FY 2024-25", "FY 2023-24"), values=("2
     tops = [20 + 12 * n for n in range(len(lines))]
     ws = [w for (x, text), top in zip(lines, tops) for w in words(text, x, top)]
     top = tops[-1] + 12
-    ws += words("Particulars", 20, top) + [w for x, c in zip((250, 340, 430), columns) for w in words(c, x, top)]
+    ws += words(label, 20, top) + [w for x, c in zip((250, 340, 430), columns) for w in words(c, x, top)]
     for x, text in below:
         top += 11
         ws += words(text, x, top)
@@ -125,3 +125,22 @@ def test_other_spellings_of_a_part_year_are_not_a_full_year():
     for mark in ("H.Y.", "Hy", "HYE", "6 months", "6-month"):
         rows = _both(columns=(mark + " FY26", "FY 2024-25", "FY 2023-24"))
         assert "2026-03-31" not in rows, mark
+
+
+def test_a_label_on_the_year_row_never_hides_its_half_year_mark():
+    for label in ("Profit and loss", "Ratios and KPIs", "Our KPIs"):
+        head = label + " HY 2025-26 FY 2024-25 FY 2023-24"
+        text = _rows("%s\nRoE (%%) 20.28 34.24 19.71" % head)
+        assert "2026-03-31" not in text, label
+        both = _both((250, "x"), columns=("HY 2025-26", "FY 2024-25", "FY 2023-24"), label=label)
+        assert "2026-03-31" not in both and both["2025-03-31"] == 34.24, label
+
+
+def test_a_row_of_figures_that_names_months_keeps_the_full_years():
+    row = "Trade receivables over 6 months 12.30 11.20 10.10"
+    text = _rows("Particulars FY 2025-26 FY 2024-25 FY 2023-24\n%s\nRoE (%%) 20.28 34.24 19.71" % row)
+    assert text["2026-03-31"]["roe"] == 20.28
+    below = [(20, "Trade receivables over 6 months"), (250, "12.30")]
+    assert _both(below=[(20, row)]) == FULL
+    assert _both(below=below) == FULL
+    assert _both(below=[(20, "Debtors over 6 months"), (20, "and other dues")]) == FULL

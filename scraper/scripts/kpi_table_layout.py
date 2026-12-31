@@ -399,13 +399,14 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
                 under = [0]
             for n in under:
                 cells[n].append(text)
-                if K._heads_columns(rows[i].text) and K._UNNAMED_PART.search(text):
+                if K._heads_columns(rows[i].text, len(centres)) and K._UNNAMED_PART.search(text):
                     marked.add(n)
     dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
     # "HY 2025-26" is left out of its table: its column holds no full year, and the others still read.
     part_marked = {n for n in marked if not K._MONTH_MARK.search(" ".join(cells[n]))}
     # A mark on a heading row that stands over no column: which year is the part year is unknown.
-    if not part_marked and any(K._heads_columns(r.text) for r in rows[max(0, band[0] - 2):row_at]):
+    if not part_marked and K._mark_heads_table([r.text for r in rows[max(0, band[0] - 2):band[0]]],
+                                                [r.text for r in rows[band[0]:row_at]], len(centres)):
         return None
     for n in part_marked:
         dates[n] = None
