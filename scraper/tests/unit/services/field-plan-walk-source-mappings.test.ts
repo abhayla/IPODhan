@@ -68,7 +68,8 @@ describe('BSE fetcher -- item 43 mappings on the live 2026-10-02 board + detail 
       .filter((r) => r.IPO_NO === 8022)
       .map((r) => ({ ...r, Start_Dt: '' }));
     fetchBSEBoardMock.mockResolvedValue(board);
-    expect(await ask('open_date')).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+    // The board row is this IPO's own and its open date is blank (8.3): flagged, still not a value.
+    expect(await ask('open_date')).toEqual({ outcome: 'NOT_AVAILABLE_YET', recordBlank: true });
   });
 
   describe('name matching is exact on the normalised name, never partial', () => {

@@ -116,6 +116,13 @@ describe('NSE fetcher — outcome contract (item 6)', () => {
     expect((await fetcher(IPO_ID, 'ipos', '', 'close_date')).outcome).toBe('NOT_AVAILABLE_YET');
   });
 
+  it('the board row of THIS IPO with a blank date says so (recordBlank); an IPO not on the board does not (8.3)', async () => {
+    const nse = await import('../../../src/scrapers/nse-scraper.js');
+    vi.mocked(nse.scrapeNSEIPOs).mockResolvedValueOnce({ ipos: [{ symbol: 'ACME', companyName: 'Acme Ltd', openDate: '2026-10-01' }], subscriptions: [] } as never);
+    const fetcher = buildNseFetcher(depsWith(true, { id: IPO_ID, symbol: 'ACME', companyName: 'Acme Ltd', isin: null }), new NseFieldFetcherState());
+    expect(await fetcher(IPO_ID, 'ipos', '', 'close_date')).toEqual({ outcome: 'NOT_AVAILABLE_YET', recordBlank: true });
+  });
+
   it('fetches the board AT MOST ONCE per state instance (ruling 33)', async () => {
     const nse = await import('../../../src/scrapers/nse-scraper.js');
     const spy = nse.scrapeNSEIPOs as unknown as ReturnType<typeof vi.fn>;

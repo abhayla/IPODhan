@@ -99,6 +99,8 @@ export interface ExchangeAnswer {
   value: unknown;
   /** Absent on a witness written before OD-103 (then it was SUPPLIED). */
   outcome?: string;
+  /** With NOT_AVAILABLE_YET: the exchange's own record for the IPO was found and the date was blank. */
+  recordBlank?: boolean;
 }
 
 /** Why an admin value was kept (every KEEP names one). */
@@ -133,19 +135,23 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
  * ONE rule for what a piece of stored evidence says about an exchange's baseline, used at EVERY
  * site that writes one (admin save, admin re-save, held read; the legacy rebuild from
  * `previous_value` is the only other source): a SUPPLIED answer with a value -> that value; an
- * explicit NOT_PRINTED -> null (the exchange does not print the field); anything else
- * (NOT_AVAILABLE_YET, no answer stored, CHECK_FAILED, FAILED, SUPPLIED with no value) -> unknown
+ * explicit NOT_PRINTED -> null (the exchange does not print the field); NOT_AVAILABLE_YET from the
+ * exchange's own record with a blank date (`recordBlank`) -> null; anything else
+ * (NOT_AVAILABLE_YET otherwise, no answer stored, CHECK_FAILED, FAILED, SUPPLIED with no value) -> unknown
  * (OD-145). Absence of evidence is never "stated nothing".
  */
-export type BaselineEvidence = { known: true; value: string | null; at: string | null } | { known: false };
+export type BaselineEvidence = { known: true; value: string | null; at: string | null; blank?: true } | { known: false };
 
-export function baselineEvidenceFromAnswer(a: { value?: unknown; outcome?: unknown; at?: unknown }): BaselineEvidence {
+export function baselineEvidenceFromAnswer(a: { value?: unknown; outcome?: unknown; at?: unknown; recordBlank?: unknown }): BaselineEvidence {
   const at = typeof a.at === 'string' ? a.at : null;
   if (a.outcome === undefined || a.outcome === 'SUPPLIED') {
     const value = normalizeExchangeValue(a.value);
     return value === null ? { known: false } : { known: true, value, at };
   }
   if (STATED_NOTHING_OUTCOMES.has(String(a.outcome))) return { known: true, value: null, at };
+  // Requirement 8.3: the exchange's own record, read with a blank date, is "stated nothing", so a date it
+  // publishes later is new. A record not found stays unknown (OD-145).
+  if (a.outcome === 'NOT_AVAILABLE_YET' && a.recordBlank === true) return { known: true, value: null, at, blank: true };
   return { known: false };
 }
 
@@ -181,7 +187,9 @@ export function baselineForAdminSave(args: {
     const carried = args.prior && hasKnownBaseline(args.prior.baseline, src);
     if (carried) {
       const evMs = ev?.known && ev.at ? Date.parse(ev.at) : NaN;
-      const newer = ev?.known === true && Number.isFinite(evMs) && (!Number.isFinite(sinceMs) || evMs > sinceMs);
+      // A later blank on the record never erases a date the exchange had stated: that date coming back is not new.
+      const blankOverDate = ev?.known === true && ev.blank === true && (args.prior!.baseline[src] ?? null) !== null;
+      const newer = !blankOverDate && ev?.known === true && Number.isFinite(evMs) && (!Number.isFinite(sinceMs) || evMs > sinceMs);
       if (!newer) {
         baseline[src] = args.prior!.baseline[src] ?? null;
         origin[src] = args.prior!.origin[src] ?? 'SAVE';
@@ -297,7 +305,9 @@ export function decideExchangeOverride(args: {
     const baselineKnown = hasKnownBaseline(known, x.source);
     const baselineValue = baselineKnown ? normalizeExchangeValue(known[x.source]) : undefined;
 
-    if (!x.ev.known) return keep('TOP_EXCHANGE_UNKNOWN', i, x.source);
+    // A blank on the exchange's own record only records a baseline: as a NEXT answer it keeps the admin
+    // value and never hands the decision to a lower rank (only NOT_PRINTED does, OD-145).
+    if (!x.ev.known || x.ev.blank) return keep('TOP_EXCHANGE_UNKNOWN', i, x.source);
     const now = x.ev.value;
     if (now === null) {
       // An explicit NOT_PRINTED (the only "stated nothing", OD-145). A date at save means rank 1
