@@ -79,13 +79,20 @@ export function bseDebutScrip(
   const files: Record<'NSE' | 'BSE', DailyFileRead> = { BSE: { state: 'ok', url: file.url, rows: [...file.rows] }, NSE: nse };
   const names = (r: DailyRow) => [master.byIsin.get(r.isin)?.name, r.name].filter((n): n is string => !!n);
   const doubts = new Set<string>();
-  const hits = firstDayEquities(row.listingDate, file.rows).filter((r) =>
-    names(r).some((n) => {
-      if (!isShortened({ ...r, name: n })) return sameName(row.name, n);
-      const doubt = cutNameDoubt(row, r, n, files);
-      if (doubt && doubt !== 'other') doubts.add(doubt);
-      return doubt === null;
-    }));
+  const hits = firstDayEquities(row.listingDate, file.rows).filter((r) => {
+    const all = names(r);
+    // A name printed whole (usually the scrip master's) outranks a shortened one of the same ISIN.
+    const whole = all.filter((n) => !isShortened({ ...r, name: n }));
+    if (whole.some((n) => sameName(row.name, n))) return true;
+    const found = all.filter((n) => isShortened({ ...r, name: n })).map((n) => cutNameDoubt(row, r, n, files)).filter((d) => d !== 'other');
+    if (found.length === 0) return false;
+    if (whole.length > 0) {
+      doubts.add('shortened name, but BSE also prints a whole name that is not this company');
+      return false;
+    }
+    found.forEach((d) => d && doubts.add(d));
+    return found.includes(null);
+  });
   if (hits.length !== 1) {
     if (hits.length === 0) held.push(...doubts);
     return null;
@@ -171,7 +178,7 @@ export async function runListingDebutKeyFill(
     const scrip = bseDebutScrip({ ...row, cutNameShared: shared.has(row.id) }, file, master, nse, why);
     if (!scrip) {
       out.held.push(...why.map((reason) => `${row.slug}: ${reason}`));
-      if (why.length && nse.state === 'failed') {
+      if (nse.state === 'failed' && why.includes(HELD['nse-unread'])) {
         out.unread.push(row.id);
         lastReason = nse.reason;
         out.failed.push(`${row.slug}: ${nse.reason}`);

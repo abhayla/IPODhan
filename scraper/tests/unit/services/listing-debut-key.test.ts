@@ -152,6 +152,24 @@ describe('a BSE name shortened at 30 characters', () => {
     expect(bseDebutScrip({ ...ours, name, symbol: 'JULIET' }, bse, none, nse(102))).toBeNull();
   });
 
+  // The scrip master's full name of that ISIN outranks the shortened line: here it is another company.
+  it.each([['BSE'], ['NSE', 'BSE']])('a contradicting full name in the scrip master refuses (%s)', (...listingExchanges) => {
+    const master = (printedName: string) => indexBseScrips([{ scripCode: '545064', name: printedName, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
+    for (const ourName of ['Juliet Speciality Chemical Works Limited', 'Juliet Speciality Chemical Work Limited']) {
+      const row = { ...ours, name: ourName, listingExchanges };
+      expect(bseDebutScrip(row, bse, master('Juliet Speciality Chemical Worldwide Ltd'), nse(102))).toBeNull();
+      expect(bseDebutScrip(row, bse, master(ourName.replace('Limited', 'Ltd')), nse(102))).toMatchObject({ scripCode: '545064' });
+    }
+  });
+
+  it('an NSE-only IPO held on a failed NSE read is not retried for it', async () => {
+    const rows = [{ id: 'a', slug: 'juliet', name, companyName: name, listingDate: day, listingExchanges: ['NSE'] }];
+    const db = { execute: async () => ({ rows }) } as never;
+    const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, day, async (e) => (e === 'BSE' ? bse : failed));
+    expect(out).toMatchObject({ unread: [], failed: [], unproven: ['juliet'] });
+    expect(out.held).toEqual([expect.stringContaining('does not list on BSE')]);
+  });
+
   const run = async (nseRead: 'ok' | 'failed' | 'absent', companies: string[] = [name]) => {
     let writes = 0;
     let call = 0;
