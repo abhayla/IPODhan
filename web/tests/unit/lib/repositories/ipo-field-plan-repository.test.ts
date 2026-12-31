@@ -138,3 +138,29 @@ describe('item 21 (OD-72): the date is the READ date, never updated_at', () => {
 });
 
 
+
+describe('10.1: a value the plan has no source for takes the source that wrote it (field_sources)', () => {
+  function makeSplitRepo(planRows: Row[], sourceRows: Row[]) {
+    let call = 0;
+    const where = vi.fn().mockImplementation(async () => (call++ === 0 ? planRows : sourceRows));
+    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })) } as unknown as never;
+    const redis = { get: vi.fn().mockResolvedValue(null), set: vi.fn(), setex: vi.fn(), del: vi.fn(), keys: vi.fn() } as unknown as never;
+    return new IpoFieldPlanRepository(db, redis);
+  }
+  const written = (over: Row = {}): Row => ({
+    tableName: 'ipos', fieldName: 'priceRangeMax', source: 'CHITTORGARH', lineage: null, updatedAt: '2026-12-21 02:32:26', ...over,
+  });
+
+  it('names the writer, with no date, when the plan chose nothing', async () => {
+    const repo = makeSplitRepo([row({ fieldName: 'price_range_max', state: 'CHECK_FAILED', chosenSource: null })], [written()]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.price_range_max']).toMatchObject({ chosenSource: 'CHITTORGARH', confirmedAt: null });
+  });
+
+  it('keeps the plan source and its read date when the plan has one', async () => {
+    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize' })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.issue_size'].chosenSource).toBe('DOC');
+    expect(map['ipos.issue_size'].confirmedAt).not.toBeNull();
+  });
+});

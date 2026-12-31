@@ -127,7 +127,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
     const cached = await this.getFromCache(
       getIPOProvenanceKey(slug),
       async () => {
-        const [planRows, adminRows] = await Promise.all([
+        const [planRows, sourceRows] = await Promise.all([
           this.db
             .select({
               tableName: ipoFieldPlan.tableName,
@@ -140,18 +140,23 @@ export class IpoFieldPlanRepository extends BaseRepository {
             })
             .from(ipoFieldPlan)
             .where(eq(ipoFieldPlan.ipoId, ipoId)),
-          // An admin value is recorded in field_sources, never in the plan (the ONE admin write).
+          // field_sources records who wrote each value. An admin value is only there (the ONE admin write).
           this.db
             .select({
+              source: fieldSources.source,
               tableName: fieldSources.tableName,
               fieldName: fieldSources.fieldName,
               lineage: fieldSources.dataLineage,
               updatedAt: sql<string>`${fieldSources.updatedAt}::text`,
             })
             .from(fieldSources)
-            .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.rowKey, ''), eq(fieldSources.source, 'ADMIN'))),
+            .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.rowKey, ''))),
         ]);
-        return { planRows, adminRows };
+        return {
+          planRows,
+          adminRows: sourceRows.filter((r) => r.source === 'ADMIN'),
+          writerRows: sourceRows.filter((r) => r.source && r.source !== 'ADMIN'),
+        };
       },
       900
     );
@@ -159,7 +164,16 @@ export class IpoFieldPlanRepository extends BaseRepository {
     const rows = Array.isArray(cached) ? cached : cached?.planRows;
     const adminRows: AdminProvenanceRow[] = Array.isArray(cached) ? [] : (cached?.adminRows ?? []);
 
+    const writerRows = Array.isArray(cached) ? [] : (cached?.writerRows ?? []);
+
     const out: Record<string, FieldProvenance> = {};
+    // Requirement 10.1: a value the plan has no source for takes the source that wrote it. No date:
+    // field_sources records the write, not the read.
+    for (const row of writerRows) {
+      const fieldName = toSnake(row.fieldName);
+      const key = `${row.tableName}.${fieldName}`;
+      out[key] = { key, tableName: row.tableName, fieldName, chosenSource: row.source, chosenDocumentType: null, confirmedAt: null };
+    }
     for (const row of rows ?? []) {
       if (!row.chosenSource) continue;
       // A singleton table's row_key is '' (see the schema comment on
