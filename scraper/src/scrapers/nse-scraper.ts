@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeNSEAPI, testNSEAPIConnection } from './nse-api-client.js';
 import { notifyOwner } from '../services/owner-notify.js';
-import { detectOfferingType, detectSegmentFromExchange } from '../utils/detect-offering-type.js';
+import { detectOfferingType, detectSegmentFromExchange, offeringTypeExplicitForNameReader } from '../utils/detect-offering-type.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
 
 const NSE_URL = config.scraper.nseUrl;
@@ -324,6 +324,7 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
             listingExchange: 'NSE' as const,
             segment: segment as 'MAINBOARD' | 'SME' | null | undefined,
             offeringType: offeringType as 'IPO' | 'FPO' | 'RIGHTS' | 'OFS' | 'BUYBACK' | 'DELISTING' | 'TENDER' | 'NCD' | 'BONDS' | 'INVITS' | 'REITS' | 'IPP' | 'QIP' | 'PREFERENTIAL',
+            offeringTypeExplicit: offeringTypeExplicitForNameReader({ issueType, detected: offeringType }),
             status: status,
             lotSize: undefined, // NSE doesn't always show lot size in listing
             faceValue: undefined // W-02: NSE list page doesn't carry face value; don't fabricate it

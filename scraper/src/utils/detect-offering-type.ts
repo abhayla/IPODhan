@@ -244,6 +244,19 @@ export function detectOfferingType(params: {
 }
 
 /**
+ * For the list readers that pass the company name as the symbol: `false` when only the name suggested
+ * the type, so it is never used to separate the record from the company's IPO row (requirement 3.9).
+ */
+export function offeringTypeExplicitForNameReader(params: {
+  bseType?: string | null | undefined;
+  issueType?: string | null | undefined;
+  detected: string;
+}): false | undefined {
+  const { bseType, issueType, detected } = params;
+  return detected !== detectOfferingType({ symbol: '', bseType, issueType }) ? false : undefined;
+}
+
+/**
  * Sentinel returned by `detectOfferingTypeFromBSEIRFlag` for a BSE board row that is
  * authoritatively NOT an IPO, but whose specific corporate-action category is not
  * (yet) mapped to a value in `offeringTypeEnum` (packages/shared/src/db/schema.ts).

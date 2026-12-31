@@ -18,6 +18,8 @@ export function statedOfferingType(record: {
   offeringType?: string | null;
   offeringTypeExplicit?: boolean;
 }): string | undefined {
+  // `false`: the source only guessed the type (the old list readers read it out of the company name).
+  if (record.offeringTypeExplicit === false) return undefined;
   const type = record.offeringType ?? undefined;
   return type && (record.offeringTypeExplicit === true || NEVER_ASSUMED.has(type)) ? type : undefined;
 }
