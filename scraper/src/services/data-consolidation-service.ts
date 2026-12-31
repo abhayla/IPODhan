@@ -89,6 +89,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { statusRunsAheadOfWindow, type StoredBiddingDates } from './website-status-guard.js';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { documentBidDateRefused } from './document-bid-date-guard.js';
@@ -2930,6 +2931,7 @@ export class DataConsolidationService {
 
     let recorded = false;
     try {
+      const at = (await readDatabaseNow(this.fieldSourcesRepository.db)).toISOString();
       await this.fieldSourcesRepository.updateWitnessesOnly({
         ipoId,
         tableName,
@@ -2940,7 +2942,7 @@ export class DataConsolidationService {
           recorded = true;
           // The same answer again writes nothing (OD-73).
           if (list.some((w) => isThisAnswer(w) && ladderDay(w.value) === value)) return null;
-          const answer = { source: incomingSource, value, outcome: 'SUPPLIED', at: new Date().toISOString() };
+          const answer = { source: incomingSource, value, outcome: 'SUPPLIED', at };
           return { witnesses: [...list.filter((w) => !isThisAnswer(w)), answer], verdict };
         },
       });
