@@ -31,7 +31,7 @@ test.describe('Score Range Filtering', () => {
   test('should update URL with scoreRange parameter', async ({ page }) => {
     // Navigate directly with filter
     await page.goto('/dashboard?scoreRange=7.5-10');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
 
     // URL should contain the filter
     expect(page.url()).toContain('scoreRange=7.5-10');
@@ -43,7 +43,7 @@ test.describe('Score Range Filtering', () => {
 
   test('should clear score filter when "All Scores" selected', async ({ page }) => {
     await page.goto('/dashboard?scoreRange=7.5-10');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
     await openFilters(page);
 
     const select = page.getByLabel('Filter IPOs by score range');
@@ -61,7 +61,7 @@ test.describe('Score Range Filtering', () => {
   test('should work with other filters combined', async ({ page }) => {
     // Apply multiple filters
     await page.goto('/dashboard?status=OPEN&category=MAINBOARD&scoreRange=5-7.4');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
 
     // All filters should be present in URL
     expect(page.url()).toContain('status=OPEN');

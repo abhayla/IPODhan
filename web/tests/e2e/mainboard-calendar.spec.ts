@@ -90,7 +90,7 @@ test.describe('Mainboard IPO Calendar Page', () => {
     await page.goto(`${CALENDAR_URL}?month=10&year=2025`);
 
     // Month should be October 2025
-    await expect(page.locator('text=October 2025')).toBeVisible();
+    await expect(page.getByText('October 2025', { exact: true })).toBeVisible();
   });
 
   test('should have search input', async ({ page }) => {
@@ -104,7 +104,7 @@ test.describe('Mainboard IPO Calendar Page', () => {
     await page.goto(CALENDAR_URL);
 
     const searchInput = page.getByPlaceholder(/Search by company name/);
-    const searchButton = page.getByLabel('Search');
+    const searchButton = page.getByRole('button', { name: 'Search', exact: true });
 
     // Type search query
     await searchInput.fill('Tech');
@@ -112,11 +112,8 @@ test.describe('Mainboard IPO Calendar Page', () => {
     // Click search button
     await searchButton.click();
 
-    // Wait for navigation
-    await page.waitForLoadState('networkidle');
-
     // URL should have search param
-    expect(page.url()).toContain('search=Tech');
+    await expect(page).toHaveURL(/search=Tech/);
   });
 
   test('should perform search when Enter key pressed', async ({ page }) => {
@@ -256,21 +253,26 @@ test.describe('Mainboard IPO Calendar Page', () => {
   test('should be accessible with keyboard navigation', async ({ page }) => {
     await page.goto(CALENDAR_URL);
 
-    // Tab to search input
-    await page.keyboard.press('Tab');
+    const searchInput = page.getByPlaceholder(/Search by company name/);
+    const searchButton = page.getByRole('button', { name: 'Search', exact: true });
+    await expect(searchInput).toBeVisible();
 
-    // Type search query
+    // Tab through the header until the control has focus; never click it.
+    const tabTo = async (target: typeof searchInput) => {
+      for (let presses = 0; presses < 80; presses++) {
+        if (await target.evaluate((el) => el === document.activeElement)) break;
+        await page.keyboard.press('Tab');
+      }
+      await expect(target).toBeFocused();
+    };
+
+    await tabTo(searchInput);
     await page.keyboard.type('Tech');
-
-    // Tab to search button and press Enter
-    await page.keyboard.press('Tab');
+    await tabTo(searchButton);
     await page.keyboard.press('Enter');
 
-    // Wait for navigation
-    await page.waitForLoadState('networkidle');
-
     // Search should have been performed
-    expect(page.url()).toContain('search=Tech');
+    await expect(page).toHaveURL(/search=Tech/);
   });
 
   test('should have proper ARIA labels', async ({ page }) => {
@@ -280,7 +282,7 @@ test.describe('Mainboard IPO Calendar Page', () => {
     await expect(page.getByLabel('Previous month')).toBeVisible();
     await expect(page.getByLabel('Next month')).toBeVisible();
     await expect(page.getByLabel('Search calendar events')).toBeVisible();
-    await expect(page.getByLabel('Search')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
   });
 
   test('should display loading state initially', async ({ page }) => {

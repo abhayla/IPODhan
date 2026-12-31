@@ -64,15 +64,15 @@ test.describe('SME IPO Prospectus Page', () => {
   test('should filter by exchange', async ({ page }) => {
     await page.goto('/sme-ipo-prospectus');
 
-    // Wait for page load
-    await page.waitForLoadState('networkidle');
+    // Rows are fetched in the browser, so the count means the page is interactive
+    await expect(page.getByText('Total Records:')).toBeVisible({ timeout: 10000 });
 
     // Open exchange dropdown
-    const exchangeSelect = page.locator('text=Exchange').locator('..').locator('button');
+    const exchangeSelect = page.getByRole('combobox').filter({ hasText: 'All Exchanges' });
     await exchangeSelect.click();
 
     // Select NSE
-    await page.locator('text=NSE').first().click();
+    await page.getByRole('option', { name: 'NSE', exact: true }).click();
 
     // Wait for URL update
     await page.waitForTimeout(300);
@@ -248,7 +248,7 @@ test.describe('SME IPO Prospectus Page', () => {
 
     // Check page title and description mention SME
     await expect(page.locator('h1')).toContainText('SME');
-    const description = page.locator('text=SME IPOs');
+    const description = page.getByText(/documents for SME IPOs/);
     await expect(description).toBeVisible();
   });
 

@@ -121,7 +121,7 @@ test.describe('Homepage - IPO Tables Section (Story 9.3)', () => {
     });
 
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     // Wait a bit to ensure any async errors are captured
     await page.waitForTimeout(2000);
@@ -204,7 +204,7 @@ test.describe('Homepage - IPO Tables Section (Story 9.3)', () => {
   test('should have fast page load (LCP < 2s)', async ({ page }) => {
     const startTime = Date.now();
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     // Get LCP (Largest Contentful Paint)
     const lcp = await page.evaluate(() => {
