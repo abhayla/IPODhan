@@ -23,7 +23,7 @@ export const sameValue = (a, b) => (isEmpty(a) && isEmpty(b)) || (!isEmpty(a) &&
 export const latestSubscription = (detail) =>
   [...(detail.subscriptions ?? [])].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0] ?? null;
 
-export function cells(detail) {
+export function cells(detail, { sameSite = false } = {}) {
   const out = new Map();
   const add = (block, object) => {
     for (const [k, v] of Object.entries(object ?? {})) {
@@ -34,6 +34,18 @@ export function cells(detail) {
   add('subscription', latestSubscription(detail));
   for (const [k, v] of Object.entries(detail.page ?? {})) out.set(`page.${k}`, v);
   for (const peer of detail.peerCompanies ?? []) add(`peer[${peer.normalizedName ?? peer.companyName}]`, peer);
+  // Against itself the site's own names, document links and yearly valuation figures must not move unseen. Between
+  // two sites they differ by collection, so the live comparison leaves them out.
+  if (sameSite) {
+    if (!isEmpty(detail.ipo?.companyName)) out.set('ipo.companyName', detail.ipo.companyName);
+    // One cell per type with every link: type and sequence number are not unique, and the page shows each row.
+    for (const d of detail.documents ?? []) {
+      if (d.isActive === false || !d.url) continue;
+      const key = `document[${d.type}].urls`;
+      out.set(key, [...(out.get(key) ?? []), d.url]);
+    }
+    for (const v of detail.valuationFigures ?? []) add(`valuation[${v.fiscalYear} ${v.basis} ${v.periodEnd}]`, { pat: v.pat, nav: v.nav, epsDiluted: v.epsDiluted, epsBasic: v.epsBasic, unit: v.unit });
+  }
   return out;
 }
 
@@ -44,10 +56,11 @@ export function staleSubscription(before, after) {
   return !!a && (!b || String(b.timestamp) < String(a.timestamp));
 }
 
-export function diffCells(before, after) {
-  const stale = staleSubscription(before, after);
-  const a = cells(before);
-  const b = cells(after);
+// sameSite: two readings of one database, where an older or missing subscription is a loss, not another slot's reading.
+export function diffCells(before, after, { sameSite = false } = {}) {
+  const stale = !sameSite && staleSubscription(before, after);
+  const a = cells(before, { sameSite });
+  const b = cells(after, { sameSite });
   const out = [];
   for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
     if (sameValue(a.get(key), b.get(key)) || (stale && key.startsWith('subscription.'))) continue;
@@ -167,7 +180,8 @@ const CATEGORY_KEYS = ['qibSubscription', 'niiSubscription', 'retailSubscription
 /** Every contradiction on one IPO as { keys, why }. Runs on all cells, changed or not. */
 export function ruleFindings(detail) {
   const found = [];
-  const flag = (keys, why, storedOnly = false) => found.push({ keys, why, ...(storedOnly && { storedOnly }) });
+  // each: every named cell is wrong by itself; without it a rule naming several cells cannot say which one is.
+  const flag = (keys, why, storedOnly = false, each = keys.length === 1) => found.push({ keys, why, each, ...(storedOnly && { storedOnly }) });
   const flags = detail.pageFlags;
   const ipo = detail.ipo ?? {};
   const d = detail.ipoDetails ?? {};
@@ -177,7 +191,7 @@ export function ruleFindings(detail) {
   const price = num(ipo.priceRangeMax);
   if (sub && num(sub.totalSubscription) > 0) {
     const zero = CATEGORY_KEYS.filter((k) => num(sub[k]) === 0);
-    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`, flags?.zeroTimes === false);
+    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`, flags?.zeroTimes === false, true);
   }
   if (sub && ['CLOSED', 'LISTED'].includes(ipo.status) && ipo.closeDate) {
     const close = Date.parse(`${String(ipo.closeDate).slice(0, 10)}T17:00:00+05:30`);
@@ -545,6 +559,91 @@ export function lostReads(before, after) {
     if (!after[slug]) return [`${slug} (API)`];
     return before[slug].page && !after[slug].page ? [`${slug} (page)`] : [];
   });
+}
+
+// ---------------------------------------------------------------- one site, before the deploy and after its data run
+
+// Requirement 14.9 (row W14-11). Live against the test site mixes what the release does with what was already there;
+// the test site against itself shows only what the deploy and its data run did.
+
+export const SNAPSHOT_META = '__snapshot';
+
+const dayOf = (v) => (v ? String(v).slice(0, 10) : '');
+/** D177: open, upcoming and closed within 7 days, a listed one included. */
+export function inReleaseScope(row, today) {
+  const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+  return row.status === 'OPEN' || row.status === 'UPCOMING' || dayOf(row.closeDate) >= cutoff;
+}
+
+/** What was in scope when the snapshot was taken (IST day): still owed afterwards, even if no list names it now. */
+export function snapshotScope(shot) {
+  const { [SNAPSHOT_META]: meta, ...ipos } = shot ?? {};
+  if (!meta?.takenAt) return [];
+  const day = new Date(Date.parse(meta.takenAt) + 330 * 60_000).toISOString().slice(0, 10);
+  return Object.entries(ipos).filter(([, d]) => d?.ipo && inReleaseScope(d.ipo, day)).map(([slug]) => slug);
+}
+
+export const sameSha = (a, b) => !!a && !!b && Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/** Why the two readings cannot be compared; none means they can. Every line here makes the run untrusted. */
+export function deployProblems({ before, after, candidate, live, testBase, required, now = Date.now() }) {
+  if (!before) return ['no snapshot of the test site taken before the deploy'];
+  const out = [];
+  const was = before[SNAPSHOT_META];
+  const is = after[SNAPSHOT_META];
+  if (!was?.version || !was?.takenAt) return ['the snapshot before the deploy records no version or time (take it with --snapshot)'];
+  if (was.base !== testBase) out.push(`the snapshot before the deploy was read from ${was.base}, not from ${testBase}`);
+  if (!sameSha(was.version, live)) out.push(`the snapshot before the deploy was taken while the test site served ${was.version}, not the live version ${live}`);
+  if (!(now - Date.parse(was.takenAt) <= 86_400_000)) out.push(`the snapshot before the deploy was taken ${was.takenAt}, older than 24 h`);
+  if (!sameSha(is?.version, candidate)) out.push(`the test site serves ${is?.version ?? 'no version'}, not the version under release ${candidate}`);
+  if (!(Date.parse(is?.takenAt) > Date.parse(was.takenAt))) out.push('the reading after was not taken after the snapshot before');
+  if (!required.length) out.push('no open, upcoming or just-closed IPO found: the run proves nothing');
+  for (const slug of required) {
+    for (const [side, shot] of [['the snapshot before', before], ['the reading after', after]]) {
+      if (!shot[slug]) out.push(`${slug}: missing from ${side}`);
+      else if (!shot[slug].page) out.push(`${slug}: missing from ${side} (page)`);
+    }
+  }
+  return out;
+}
+
+/** What the deploy and data run changed, plus untouched cells that a change elsewhere turned self-contradicting. */
+export function deployChanges(before, after) {
+  const changes = diffCells(before, after, { sameSite: true });
+  const broke = ruleFindings(before);
+  const already = new Set(broke.flatMap((f) => f.keys));
+  const alone = new Set(broke.filter((f) => f.each).flatMap((f) => f.keys));
+  const moved = new Set(changes.map((c) => c.key));
+  const now = cells(after);
+  const turned = ruleFindings(after).filter((f) => !f.storedOnly).flatMap((f) => f.keys)
+    .filter((k) => !already.has(k) && !moved.has(k) && now.has(k));
+  // A loss passes only when that very cell was wrong; a cell already wrong that only moved is for a person.
+  const marked = changes.map((c) => ({ ...c, wasWrong: already.has(c.key), ...(c.change === 'blanked' && already.has(c.key) && !alone.has(c.key) && { unsure: true }) }));
+  return [...marked, ...[...new Set(turned)].map((key) => ({ key, before: now.get(key), after: now.get(key), change: 'turned_wrong' }))];
+}
+
+/** A value lost that was not proven wrong, or a changed value that is wrong on the page. */
+export const deployFails = (r) => (isLoss(r) ? r.verdict !== 'wrong' || !!r.unsure : r.verdict === 'wrong' && !r.storedOnly && !r.wasWrong);
+/** Not failing and not proven by the exchange file or arithmetic, and every loss let through: a person decides. */
+export const toJudge = (rows) => rows.filter((r) => !deployFails(r) && (isLoss(r) || r.verdict !== 'matches'));
+
+const identity = (name) => String(name ?? '').toLowerCase().replace(/\b(limited|ltd)\b/g, '').replace(/[^a-z0-9]/g, '');
+/** The test site's slug for each live row (same slug, ISIN or name); a row with no match keeps its own and reads missing. */
+export function liveOnTest(liveRows, testRows) {
+  return liveRows.map((l) => (testRows.find((t) => t.slug === l.slug)
+    ?? testRows.find((t) => l.isin && t.isin === l.isin)
+    ?? testRows.find((t) => identity(l.companyName) && identity(t.companyName) === identity(l.companyName)))?.slug ?? l.slug);
+}
+
+export function renderDeploy({ problems, rows }) {
+  const table = (title, list) => ['', `### ${title} (${list.length})`, ...(list.length
+    ? ['', '| IPO | Field | Before | After | Source | Why |', '|---|---|---|---|---|---|',
+      ...list.map((r) => `| ${r.slug} | ${r.key} | ${cell(r.before)} | ${cell(r.after)} | ${cell(r.source ?? '')} | ${String(r.note ?? '').replace(/\|/g, '/')} |`)]
+    : [])];
+  return ['## Test site: before the deploy against after the data run (this decides)',
+    ...(problems.length ? ['', 'NOT A PASS, the two readings cannot be compared:', ...problems.map((p) => `- ${p}`)]
+      : [...table('Fails: turned wrong or blank by this version', rows.filter(deployFails)), ...table('To judge: changed, no proven source', toJudge(rows))]),
+    ''].join('\n');
 }
 
 // ---------------------------------------------------------------- the report
