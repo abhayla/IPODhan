@@ -1252,6 +1252,28 @@ async function checkT_bseSubscriptionIstShift() {
     rows.length === 0 ? 'PASS' : 'FAIL', `${rows.length} row(s) at exactly 17:00:00`);
 }
 
+// f_final_sub_exchange_moved (E-final-sub-kept-when-category-missing, requirement 1.28): a subscription the page calls
+// final while the exchange's newest after-close answer differs from it. The final-subscription pass notes that answer
+// on the reading's mark (data_lineage.exchangeDiffers) and clears it when the two agree again.
+async function checkF_finalSubExchangeMoved() {
+  const rows = await q(
+    `SELECT i.slug, i.company_name AS "companyName", f.data_lineage->'exchangeDiffers'->>'total' AS "exchangeTotal",
+            f.data_lineage->'exchangeDiffers'->>'at' AS "answeredAt", s.total_subscription AS "shownTotal"
+       FROM field_sources f
+       JOIN ipos i ON i.id = f.ipo_id AND i.hidden_at IS NULL
+       JOIN LATERAL (SELECT id, total_subscription FROM subscriptions WHERE ipo_id = i.id ORDER BY "timestamp" DESC LIMIT 1) s ON true
+      WHERE f.table_name = 'subscriptions' AND f.field_name = 'totalSubscription'
+        AND f.data_lineage->>'snapshotId' = s.id::text
+        AND f.data_lineage->'exchangeDiffers'->>'snapshotId' = s.id::text
+        AND (f.data_lineage->>'method' = 'final-subscription-confirmed'
+             OR (f.source = 'CHITTORGARH' AND (f.data_lineage->>'exchangeAgreed' IS NOT NULL
+                 OR (f.data_lineage->>'asOn')::timestamptz >= ((i.close_date::date::text || 'T19:00:00+05:30')::timestamptz))))`
+  );
+  record('f_final_sub_exchange_moved', "no subscription is shown as final after the exchange's newest answer moved away from it",
+    rows.length === 0 ? 'PASS' : 'FAIL',
+    rows.length === 0 ? '0 final figure(s) behind the exchange' : rows.map((r) => `${r.slug}: shown ${r.shownTotal}, exchange ${r.exchangeTotal} at ${r.answeredAt}`).join('; '));
+}
+
 // d_ocr_lone_leg_below_total (OD-212, A16 rule 2): exactly one of fresh_issue and ofs_issue is stored, its provenance
 // carries a known OCR mark (data_lineage.ocr.sourceText = 'OCR') and it is not the whole issue (within 0.5%). That is the
 // shape the persister now holds back; this finds stored rows from before the rule and any write path that bypasses it.
@@ -5203,6 +5225,7 @@ async function main() {
   await runCheck(checkS_incompletePagesUnretried, ['m_incomplete_pages_unretried']);
   await runCheck(checkS_corpusShape, ['corpus_shape']);
   await runCheck(checkT_bseSubscriptionIstShift, ['t_source_local_time_shift']);
+  await runCheck(checkF_finalSubExchangeMoved, ['f_final_sub_exchange_moved']);
   await runCheck(checkD_iposDocLineageDocumentId, ['d_ipos_doc_lineage_document_id']);
   await runCheck(checkD_loneLegExceedsTotal, ['d_lone_leg_exceeds_total']);
   await runCheck(checkD_loneLegBelowTotal, ['d_lone_leg_below_total']);

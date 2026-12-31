@@ -55,7 +55,7 @@ export function compareRows(stored, nse, bse) {
   const reference = nse ? 'NSE' : bse && stored?.scope === 'BSE_ONLY' ? 'BSE' : null;
   const live = nse ?? (reference ? bse : null);
   const lagMinutes =
-    stored?.timestamp && live?.timestamp && !live.fetchTimed
+    stored?.timestamp && live?.timestamp && live.exchangeTimed
       ? Math.round((new Date(live.timestamp) - new Date(stored.timestamp)) / 60000)
       : 0;
   const rows = FIELDS.map(([name, storedTimes, bidKey, liveTimes]) => {

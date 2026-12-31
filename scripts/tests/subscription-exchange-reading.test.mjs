@@ -38,7 +38,7 @@ test("BSE judges only a BSE-only figure: its book is not the whole market", () =
 });
 
 test('an exchange reading timed by our own fetch gives no lag excuse', () => {
-  const r = compareRows(site, { timestamp: '2026-12-29T05:20:00.000Z', fetchTimed: true, totalSubscription: 2, totalSharesBid: 200 }, null);
+  const r = compareRows(site, { timestamp: '2026-12-29T05:20:00.000Z', totalSubscription: 2, totalSharesBid: 200 }, null);
   assert.equal(row(r, 'total').verdict, 'DIFF');
 });
 

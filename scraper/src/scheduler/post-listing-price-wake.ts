@@ -182,12 +182,13 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
         notReached: summary.notReached,
         delisting: summary.delisting,
         calls: summary.calls,
+        bseAccess: summary.bseAccess,
         elapsedMs: Date.now() - startedAt,
       },
       `Post-listing price job: run complete — ${summary.calls.total} exchange calls (NSE ${summary.calls.nse}, BSE ${summary.calls.bse}, BSE list ${summary.calls.bseList}) for ${summary.candidates} IPOs`
     );
     const priced = summary.updated.length + summary.confirmed.length + summary.unchanged.length + summary.stale.length;
-    const decision = decidePriceJobExit({ refused: summary.refused.length, priced, notReached: summary.notReached.length });
+    const decision = decidePriceJobExit({ refused: summary.refused.length, priced, notReached: summary.notReached.length, bse: summary.bseAccess });
     if (decision.code === 1) {
       noteJobFailure(decision.reason ?? 'price run failed');
       logger.warn(

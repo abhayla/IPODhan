@@ -13,7 +13,7 @@ import type { ScrapedSubscription } from '../../src/utils/validators.js';
 const SME: FinalPassCandidate = { id: 'ipo-a', companyName: 'A Ltd', symbol: '', bseIpoNo: 1, closeDate: '2026-12-07', unproven: true };
 const day = (n: number, hourUtc = 4) => new Date(Date.UTC(2026, 11, 7 + n, hourUtc));
 const answer = (total: number, over: Partial<ScrapedSubscription> = {}): ScrapedSubscription =>
-  ({ ipoCompanyName: 'A Ltd', totalSubscription: total, qibSubscription: 1, niiSubscription: 11.85, retailSubscription: 2, sharesOffered: 1000, totalSharesBid: 9425, timestamp: '2026-12-07T13:30:00.000Z', ...over }) as ScrapedSubscription;
+  ({ ipoCompanyName: 'A Ltd', totalSubscription: total, qibSubscription: 1, niiSubscription: 11.85, retailSubscription: 2, sharesOffered: 1000, totalSharesBid: 9425, timestamp: '2026-12-07T13:30:00.000Z', exchangeTimed: true, ...over }) as ScrapedSubscription;
 const row = (total: number, over: Partial<StoredReading> = {}): StoredReading => ({ id: 'snap-0', total, at: '2026-12-07T13:30:00.000Z', hasShares: false, confirmed: false, counts: { qibSubscription: '1.00', niiSubscription: '11.85', retailSubscription: '2.00' }, ...over });
 
 function setup(stored: StoredReading, answers: ScrapedSubscription[]) {

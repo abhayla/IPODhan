@@ -161,3 +161,16 @@ describe('job failure alerts (requirement 1.14)', () => {
     expect(holdingCheckStepResult({ checked: 1, failed: ['b: HTTP 503'], alarms: [kept] }).success).toBe(false);
   });
 });
+
+describe('2A.4: two price runs in a row failed by a BSE refusal', () => {
+  it('raise no same-day alert (listed IPOs only, D215) and make one digest line', async () => {
+    const reason = 'BSE refused every price request this run (21 of 21): HTTP 403: Access Denied';
+    const runs = [failure('price', { reason }), failure('price', { reason, at: new Date(AT.getTime() + 900_000) })];
+    for (const run of runs) expect(await alertJobFailure(run, deps())).toBe('digest');
+    expect(sends).toEqual([]);
+    const lines = await jobFailureDigestLines(new Date('2026-12-29T00:00:00Z'), deps(runs));
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain('Price after listing job failed 2 times');
+    expect(lines[0]).toContain('BSE refused every price request');
+  });
+});
