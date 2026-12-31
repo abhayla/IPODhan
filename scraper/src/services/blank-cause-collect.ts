@@ -108,6 +108,12 @@ export function collectBlankCauses(input: CollectInput): BlankCauseRow[] {
   // Chittorgarh must have been read. ipowatch's address is guessed from our slug, so a missing page there is normal.
   const { chittorgarh, ipowatch } = input.sites;
   const otherSitesUnread = chittorgarh !== 'read' || (ipowatch !== 'read' && ipowatch !== 'no page');
+  const partsShownElsewhere = new Set(
+    [...BLANK_CAUSE_FIELDS.values()].flatMap((f) => {
+      const shown = f.page61 ? input.fields[f.page61] : undefined;
+      return f.needs && (shown?.cg || shown?.ipowatch) ? [f.needs] : [];
+    }),
+  );
   const rows: BlankCauseRow[] = [];
   for (const field of BLANK_CAUSE_FIELDS.values()) {
     const page = field.page61;
@@ -134,6 +140,7 @@ export function collectBlankCauses(input: CollectInput): BlankCauseRow[] {
       answersKeptSince: input.answersKeptSince,
       anotherSiteShows,
       otherSitesUnread,
+      partsShownElsewhere,
     });
     rows.push({ fieldKey: field.key, anotherSiteShows, ...picked });
   }

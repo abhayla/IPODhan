@@ -132,3 +132,72 @@ describe('collectBlankCauses', () => {
     expect(run({ fields: { marketMakerName: rule }, sites }).mm_name!.cause).toBe('UNKNOWN');
   });
 });
+
+// The audit's row for a part the offer does not have, and for the market maker rule that only the mainboard has.
+const parts = [
+  {
+    part: 'ofs' as const,
+    reason: 'fresh issue only',
+    pages: ['offerForSale', 'sellingShareholders'],
+    keys: ['ofs', 'seller', 'seller.*.shares', 'seller.*.type'],
+    names: ['ofs_amount', 'ofs_shares', 'cover_ofs_shares', 'selling_shareholders', 'promoter_selling_shareholders'],
+    otherPartName: 'fresh_issue_amount',
+    otherPartPage: 'freshIssue',
+  },
+  {
+    part: 'fresh' as const,
+    reason: 'offer for sale only',
+    pages: ['freshIssue', 'objects'],
+    keys: ['fresh', 'obj.*.amount'],
+    names: ['fresh_issue_amount', 'cover_fresh_shares', 'offer_shares_fresh', 'objects_of_offer', 'objects_table'],
+    otherPartName: 'ofs_shares',
+    otherPartPage: 'offerForSale',
+  },
+];
+const segments = [
+  ['mainboard', { class: 'not_applicable', reason: 'mainboard issues have no market maker' }],
+  ['NSE SME', { class: 'value' }],
+  ['BSE SME', { class: 'value' }],
+] as const;
+
+describe.each(segments)('%s: never "not applicable" while something shows the part exists', (_segment, marketMaker) => {
+  describe.each(parts)('$part part', ({ reason, pages, keys, names, otherPartName, otherPartPage }) => {
+    const rule = { class: 'not_applicable', reason };
+    const blankRule = () => ({ marketMakerName: marketMaker, [pages[0]!]: rule, [pages[1]!]: rule });
+    const causes = (over: Partial<CollectInput>) => {
+      const rows = run({ fields: blankRule(), ...over });
+      return keys.map((k) => rows[k]!.cause);
+    };
+    const all = (cause: string) => keys.map(() => cause);
+
+    it('control: nothing contradicts, the claim is made', () => {
+      expect(causes({})).toEqual(all('NOT_APPLICABLE'));
+    });
+
+    it('control: a value for the other part contradicts nothing', () => {
+      const fields = { ...blankRule(), [otherPartPage]: { class: 'fail_one_site', cg: true } };
+      expect(causes({ fields, documents: [doc('RHP', { [otherPartName]: { s: 'VALUE' } })] })).toEqual(all('NOT_APPLICABLE'));
+    });
+
+    it.each(pages.flatMap((page) => [{ page, site: 'cg' }, { page, site: 'ipowatch' }]))(
+      '$site shows a value for $page: every row of the part is UNKNOWN',
+      ({ page, site }) => {
+        expect(causes({ fields: { ...blankRule(), [page]: { ...rule, [site]: true } } })).toEqual(all('UNKNOWN'));
+      },
+    );
+
+    it.each(names.flatMap((name) => ['RHP', 'PRICE_BAND_AD', 'DRHP'].map((type) => ({ name, type }))))(
+      'our $type holds $name: every row of the part is UNKNOWN',
+      ({ name, type }) => {
+        expect(causes({ documents: [doc(type, { [name]: { s: 'VALUE' } })] })).toEqual(all('UNKNOWN'));
+      },
+    );
+
+    it('the rule taken from the sibling cell is contradicted the same way', () => {
+      const fields = { marketMakerName: marketMaker, [pages[0]!]: rule, [pages[1]!]: { class: 'fail_no_proof' } };
+      expect(run({ fields })[keys[keys.length - 1]!]!.cause).toBe('NOT_APPLICABLE');
+      const held = run({ fields, documents: [doc('RHP', { [names[0]!]: { s: 'VALUE' } })] });
+      for (const k of keys) expect(held[k]!.cause).not.toBe('NOT_APPLICABLE');
+    });
+  });
+});

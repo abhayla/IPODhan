@@ -57,6 +57,10 @@ export const BLANK_CAUSE_FIELDS: ReadonlyMap<string, BlankCauseField> = new Map(
   registry.fields.map((f) => [f.key, f])
 );
 
+/** Every reader name of the fields that exist only when the offer has this part. */
+const partReaderNames = (part: 'fresh' | 'ofs') =>
+  [...BLANK_CAUSE_FIELDS.values()].flatMap((f) => (f.needs === part ? (f.reader ?? []) : []));
+
 /** A later document supersedes an earlier one: the prospectus fills the RHP's placeholders. */
 const RANK: Readonly<Record<string, number>> = { PROSPECTUS: 3, RHP: 2, PRICE_BAND_AD: 1 };
 
@@ -83,6 +87,8 @@ export interface BlankCauseEvidence {
   anotherSiteShows?: boolean;
   /** A site we compare with was not read, so we do not know whether it shows a value. */
   otherSitesUnread?: boolean;
+  /** Parts of the offer another site shows a value for, on any cell of that part. */
+  partsShownElsewhere?: ReadonlySet<'fresh' | 'ofs'>;
 }
 
 export interface PickedCause {
@@ -115,11 +121,14 @@ export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): P
 
 /**
  * "Not applicable" and "not printed" are never claimed while another site shows a value, a site was not read, or
- * any stored read of any document (old reads included) found one.
+ * any stored read of any document (old reads included) found one. A field of an offer part is also contradicted
+ * by a value for any other field of that part: it shows the part exists.
  */
 function absenceContradicted(field: BlankCauseField, e: BlankCauseEvidence): boolean {
   if (e.anotherSiteShows || e.otherSitesUnread) return true;
-  return e.documents.some((d) => (field.reader ?? []).some((n) => d.answers?.[n]?.s === 'VALUE'));
+  if (field.needs && e.partsShownElsewhere?.has(field.needs)) return true;
+  const names = [...(field.reader ?? []), ...(field.needs ? partReaderNames(field.needs) : [])];
+  return e.documents.some((d) => names.some((n) => d.answers?.[n]?.s === 'VALUE'));
 }
 
 /** The cause the stored documents prove, or null when they prove none. */
