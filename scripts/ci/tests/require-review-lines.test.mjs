@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { classifyFiles, hunkRanges, safePath, SPEC_FILE, specSectionRange } from '../review-tiers.mjs';
-import { checkBody, needsTester, parseBody, RULE_CUTOFF, sameTestedFiles, testerErrors } from '../require-review-lines.mjs';
+import { checkBody, needsTester, parseBody, READ_ONLY_FILES, writeAdded, RULE_CUTOFF, sameTestedFiles, testerErrors } from '../require-review-lines.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const none = { readBase: async () => null, readHead: async () => null };
@@ -485,8 +485,9 @@ test('tester: a data or web page change is refused without a pass for this head,
 test('tester: test-only, script-only and docs-only changes are not asked', () => {
   const files = ['scraper/tests/unit/a.test.ts', 'web/tests/e2e/a.spec.ts', 'scraper/src/a.test.ts', 'scraper/scripts/test_reader.py',
     'scraper/tests/fixtures/a.json', 'web/lib/services/README.md', 'docs/ops/a.md', 'scripts/ci/require-repair-tool-module.mjs',
-    'scripts/ops/reading.mjs', 'scripts/deploy-linux.sh', '.github/workflows/pr-gate.yml'];
-  assert.deepEqual(files.filter(needsTester), []);
+    'scripts/ops/reading.mjs', 'scripts/deploy-linux.sh', '.github/workflows/pr-gate.yml', 'package-lock.json',
+    'web/scripts/check-sme-count.ts', '.github/workflows/floor-reading.yml'];
+  assert.deepEqual(files.filter((f) => needsTester(f)), []);
   assert.deepEqual(tested('', files), []);
 });
 
@@ -514,4 +515,66 @@ test('tester: the merge check itself refuses, on new and old PRs', () => {
   assert.match(check(b, C2, pr).errors.join(), /Tester: PASS/);
   assert.equal(check(body(b, `Tester: PASS @ ${SHA.slice(0, 9)}`), C2, pr).ok, true);
   assert.equal(check(b, C2, { ...pr, createdAt: '2026-12-01T00:00:00Z' }).ok, false);
+});
+
+// Row E-tester-line-missed-paths (requirement 13.10): web/scripts, scraper-wake.sh and workflows that write data.
+const PASS = `Tester: PASS @ ${SHA.slice(0, 12)}`;
+const PLANTED = [
+  'scripts/scraper-wake.sh', 'web/scripts/fix-outdated-statuses.ts', 'web/scripts/fix-lot-size-defaults.sql',
+  'web/scripts/clear-listings-cache.ts', 'web/scripts/seed.js', 'web/scripts/lib/prod-write-guard.ts',
+  '.github/workflows/correct-field.yml', '.github/workflows/repair-lone-leg.yml', '.github/workflows/deploy-linux.yml',
+  '.github/workflows/scraper-run-now.yml', '.github/workflows/staging-auto.yml', '.github/workflows/staging-test-fault.yml',
+  '.github/workflows/reread-one-ipo.yml', '.github/workflows/sync-rank-rules-from-prod.yml',
+  // A new file cannot be judged, so it asks.
+  'web/scripts/a-new-script.ts', '.github/workflows/a-new-workflow.yml',
+];
+
+test('tester: a change to a data-writing script or workflow is refused without a pass for this head', () => {
+  for (const file of PLANTED) {
+    assert.match(tested('', [file])[0] ?? '', /Tester: PASS @ abcdef123456/, file);
+    assert.match(tested('Tester: PASS @ 1234567', [file])[0] ?? '', /not for this version/, file);
+    assert.deepEqual(tested(PASS, [file]), [], file);
+  }
+});
+
+test('tester: a read-only workflow or script, docs and a lockfile-only change pass with no line', () => {
+  for (const file of ['.github/workflows/floor-reading.yml', 'web/scripts/check-sme-count.ts', 'web/scripts/README-SEEDING.md',
+    '.github/workflows/README.md', 'docs/ops/a.md', 'package-lock.json']) {
+    assert.deepEqual(tested('', [file]), [], file);
+  }
+});
+
+test('tester: every file on the read-only list is there, and none of them writes to a database', () => {
+  for (const p of READ_ONLY_FILES) {
+    const text = readFileSync(path.join(root, p), 'utf8');
+    assert.ok(!/\.(insert|upsert)\(|\b(INSERT INTO|DELETE FROM|TRUNCATE TABLE)\b.*[`'"]|\s--apply --expect-db\b/.test(
+      text.split('\n').filter((l) => !/^\s*(#|--|\/\/|\*)/.test(l)).join('\n')), p);
+  }
+});
+
+test('tester: a read-only file that gains a write, or has no readable diff, is asked', () => {
+  const wf = '.github/workflows/floor-reading.yml';
+  const script = 'web/scripts/check-sme-count.ts';
+  const patch = (line) => `@@ -1,2 +1,3 @@\n context\n+${line}`;
+  for (const line of ['await db.insert(ipos).values(row);', 'await redis.del(key);', "sql`UPDATE ipos SET lot_size = 1`",
+    'npx tsx scripts/x.ts --apply', 'npm run db:migrate', 'psql "$URL" -c "DELETE FROM ipos"', 'gh workflow run deploy-linux.yml']) {
+    assert.equal(writeAdded(patch(line)), true, line);
+  }
+  for (const line of ['const n = await db.select().from(ipos);', 'run: node scripts/ops/reading.mjs', '--health-cmd "redis-cli ping"',
+    '  #   gh workflow run test.yml --ref main', 'npm run seed:force > seed.log']) {
+    assert.equal(writeAdded(patch(line)), false, line);
+  }
+  assert.equal(writeAdded('@@ -1 +1 @@\n-await db.insert(ipos);\n+// gone'), false);
+  assert.equal(writeAdded(undefined), true);
+  assert.equal(tested('', [wf], { files: [{ filename: wf }] }).length, 1, 'GitHub gave no diff');
+  for (const file of [wf, script]) {
+    const files = [{ filename: file, patch: patch('npx tsx x.ts --apply') }];
+    assert.equal(tested('', [file], { files }).length, 1, file);
+    assert.deepEqual(tested(PASS, [file], { files }), [], file);
+    assert.deepEqual(tested('', [file], { files: [{ filename: file, patch: patch('echo read') }] }), [], file);
+    assert.equal(sameTestedFiles([{ filename: file, sha: 'a', status: 'modified', patch: patch('npx tsx x.ts --apply') }],
+      [{ filename: file, sha: 'b', status: 'modified', patch: patch('npx tsx x.ts --apply') }]), false, file);
+  }
+  const b = body('Review tier: 1', 'Tracker row: B26', `Review: PASS @ ${SHA.slice(0, 9)}`);
+  assert.match(check(b, C1, { filenames: [wf], files: [{ filename: wf, patch: patch('run: npm run db:migrate') }] }).errors.join(), /Tester: PASS/);
 });
