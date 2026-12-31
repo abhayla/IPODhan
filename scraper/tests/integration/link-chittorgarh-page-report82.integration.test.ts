@@ -24,34 +24,38 @@ const FIXTURES: Record<string, [string, string, string, string | null, (string |
   'od182-shifted': ['Od182 Kappa Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-09'],
   // Open one day early but close on the list's own day: not the OD-185 drift signature, so it links only under OD-211 (unique name, equal close, no witness).
   'od182-open-only': ['Od182 Lambda Widgets Limited', 'LISTED', '2025-12-07', null, '2025-12-10'],
-  'od182-no-name': ['Od182 Gamma Widgets Limited', 'CLOSED', '2025-12-16', null],
+  'od182-no-name': ['Quartz Harbour Foods Limited', 'CLOSED', '2025-12-16', null],
   'od182-held': ['Od182 Delta Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-taken': ['Od182 Epsilon Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-owner': ['Od182 Unrelated Owner Limited', 'LISTED', '2025-12-16', url('928205')],
-  'od182-key-taken': ['Od182 Zeta Widgets Limited', 'LISTED', '2025-12-16', null],
+  'od182-key-taken': ['Od182 Quartzite Holdings Limited', 'LISTED', '2025-12-16', null],
   'od182-locked': ['Od182 Eta Widgets Limited', 'LISTED', '2025-12-16', null],
   'od182-own-key': ['Od182 Theta Widgets Limited', 'LISTED', '2025-12-16', null],
   // Twins: one free, one locked. The locked one is never written, yet it still makes the page ambiguous.
-  'od182-twin-free': ['Od182 Iota Widgets Limited', 'LISTED', '2025-12-16', null],
-  'od182-twin-locked': ['Od182 Iota Widgets Ltd', 'LISTED', '2025-12-16', null],
+  'od182-twin-free': ['Od182 Iota Widgets Limited', 'LISTED', '2025-12-16', null, '2025-12-18'],
+  'od182-twin-locked': ['Od182 Iota Widgets Ltd', 'LISTED', '2025-12-16', null, '2025-12-18'],
   // OD-211: open date 8 days off, close date equal, unique name. Linked only when no BSE/NSE/document stated the open date.
   'od182-wide': ['Od182 Mu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
   'od182-wide-bse': ['Od182 Nu Widgets Limited', 'LISTED', '2025-11-30', null, '2025-12-14'],
 };
+const SIZED_SLUGS = ['od182-shifted', 'od182-wide'];
+const SIZED_PAGES = new Set(['928210', '928212']);
 const REPORT = [
   ['Od182 Alpha Widgets IPO', '928201', '2025-12-16'],
   ['Od182 Beta Widgets IPO', '928202', '2025-12-08'],
   ['Od182 Delta Widgets IPO', '928204', '2025-12-16'],
   ['Od182 Epsilon Widgets IPO', '928205', '2025-12-16'],
-  ['Od182 Zeta Widgets IPO', '928206', '2025-12-16'],
+  ['Od182 Quartzite Holdings IPO', '928206', '2025-12-16'],
   ['Od182 Eta Widgets IPO', '928207', '2025-12-16'],
   ['Od182 Theta Widgets IPO', '928208', '2025-12-16'],
-  ['Od182 Iota Widgets IPO', '928209', '2025-12-16'],
+  ['Od182 Iota Widgets IPO', '928209', '2025-12-16', '2025-12-18'],
   ['Od182 Kappa Widgets IPO', '928210', '2025-12-08', '2025-12-10'],
   ['Od182 Lambda Widgets IPO', '928211', '2025-12-08', '2025-12-10'],
   ['Od182 Mu Widgets IPO', '928212', '2025-12-08', '2025-12-14'],
   ['Od182 Nu Widgets IPO', '928213', '2025-12-08', '2025-12-14'],
 ].map(([name, id, open, close]) => ({
+  // OD-250: an issue size that agrees is what lifts a one-day-early or wide-open-date row over the line.
+  ...(SIZED_PAGES.has(id) ? { 'Issue Amount (Rs.cr.)': '50' } : {}),
   Company: `<a href="/ipo/od182-ipo/${id}/">${name}</a>`,
   '~Issue_Open_Date': `${open}T00:00:00`,
   ...(close ? { '~IssueCloseDate': `${close}T00:00:00` } : {}),
@@ -91,6 +95,7 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
         VALUES (${name}, ${slug}, ${status}::ipo_status, 'IPO', ${open}::date, ${close ?? null}::date, ${link}) RETURNING id`);
       idOf[slug] = rows[0].id;
     }
+    for (const slug of SIZED_SLUGS) await q(sql`UPDATE ipos SET issue_size = 500000000 WHERE id = ${idOf[slug]}`);
     await q(sql`INSERT INTO field_protection_metadata (table_name, field_name, ipo_id, is_protected) VALUES ('ipos', 'verifierUrl', ${idOf['od182-held']}, true)`);
     await q(sql`INSERT INTO ipo_source_keys (ipo_id, source, key_type, key_value, binding_value, state, bound_via, bound_by)
       VALUES (${idOf['od182-owner']}, 'CHITTORGARH', 'CG_PAGE_ID', '928206', '928206', 'ACTIVE', 'BACKFILL', 'test')`);
@@ -112,9 +117,9 @@ describe.skipIf(!DATABASE_URL)('link-chittorgarh-page-from-report82 (OD-182) on 
     const before = await snapshot();
     const r = run([]);
     expect(r.code, r.out).toBe(0);
-    for (const line of ['LINK              od182-match', 'OPEN_DATE_DIFFERS od182-date-off', 'LINK              od182-shifted', 'one day early (OD-185)', 'LINK              od182-open-only', 'NO_NAME_MATCH     od182-no-name',
+    for (const line of ['LINK              od182-match', 'SCORE_HELD        od182-date-off', 'LINK              od182-shifted', 'scores 10, next', 'LINK              od182-open-only', 'NO_NAME_MATCH     od182-no-name',
       'KEEP_HELD         od182-held', 'PAGE_TAKEN        od182-taken', 'PAGE_TAKEN        od182-key-taken',
-      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked', 'LINK              od182-wide', 'OD-211', 'OPEN_DATE_DIFFERS od182-wide-bse']) {
+      'KEEP_HELD         od182-locked', 'KEY_ON_ROW        od182-own-key', 'STORED_AMBIGUOUS  od182-twin-free', 'KEEP_HELD         od182-twin-locked', 'LINK              od182-wide', 'OD-211', 'SCORE_HELD        od182-wide-bse']) {
       expect(r.out).toContain(line);
     }
     expect(r.out).not.toContain('od182-owner [');
