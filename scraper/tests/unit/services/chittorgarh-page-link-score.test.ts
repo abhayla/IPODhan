@@ -44,11 +44,30 @@ describe('page link by score (requirement 3.8)', () => {
   });
 
   it('two companies with similar names opening the same days: each takes its own page', () => {
-    const rows = [row({ id: 'a', slug: 'a', companyName: 'Shree Ram Industries Limited' }), row({ id: 'b', slug: 'b', companyName: 'Shree Ganesh Industries Limited' })];
-    const pages = [page('1', { name: 'Shree Ram Industries' }), page('2', { name: 'Shree Ganesh Industries' })];
-    const d = plan(rows, pages);
-    // Held or its own page, never the other company's.
-    d.forEach((x, i) => expect(x.verdict === 'LINK' ? x.page?.pageId : 'held').toBe(x.verdict === 'LINK' ? String(i + 1) : 'held'));
+    const rows = [
+      row({ id: 'a', slug: 'a', companyName: 'Patel Foods Limited', issueSize: 5e8 }),
+      row({ id: 'b', slug: 'b', companyName: 'Patel Tools Limited', issueSize: 9e8 }),
+    ];
+    const pages = [page('1', { name: 'Patel Foods', issueSize: 5e8 }), page('2', { name: 'Patel Tools', issueSize: 9e8 })];
+    expect(plan(rows, pages).map((x) => [x.verdict, x.page?.pageId])).toEqual([['LINK', '1'], ['LINK', '2']]);
+  });
+
+  it('similar names whose pages the figures cannot tell apart: both held, never swapped', () => {
+    const rows = [row({ id: 'a', slug: 'a', companyName: 'Patel Foods Limited' }), row({ id: 'b', slug: 'b', companyName: 'Patel Food Limited' })];
+    const d = plan(rows, [page('1', { name: 'Patel Foods' })]);
+    expect(d.map((x) => x.verdict)).toEqual(['STORED_AMBIGUOUS', 'STORED_AMBIGUOUS']);
+  });
+
+  it("a relaunch is not linked to the earlier offering's page that prints no close date", () => {
+    const old = page('1', { openDate: '2025-03-01', closeDate: null, isin: 'INE000A01010' });
+    const d = one(row({ isin: 'INE000A01010' }), [old]);
+    expect(d).toMatchObject({ verdict: 'SCORE_HELD', score: 10 });
+    expect(d.reason).toContain('no close date');
+  });
+
+  it('a page with no close date that opens within 3 days of the row still links', () => {
+    const d = one(row({ isin: 'INE000A01010' }), [page('1', { openDate: '2026-12-25', closeDate: null, isin: 'INE000A01010' })]);
+    expect(d.verdict).toBe('LINK');
   });
 
   it("an earlier offering's page of the same name and ISIN is not taken, even when size agrees", () => {

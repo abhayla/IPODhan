@@ -8,7 +8,7 @@
  * A row with no open date is never linked: a relaunch carries the earlier offering's name and company ISIN.
  */
 import { chittorgarhPageId, ENDED_STATUSES } from '@ipodhan/shared/repositories';
-import { DEFAULT_IDENTITY_RULES, pickLink, scoreLink, type IdentityRules, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
+import { DEFAULT_IDENTITY_RULES, daysBetweenIso, pickLink, scoreLink, type IdentityRules, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
 
 export const PAGE_LINK_TOOL = 'link-chittorgarh-page-from-report82';
 
@@ -137,7 +137,8 @@ export function collectReportPages(
     const isin = read.isin ? normalizeIsin(read.isin(r)) : null;
     const seen = byId.get(pageId);
     if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}), ...(isin ? { isin } : {}), ...(read.extra ? read.extra(r) : {}) });
-    // Two list rows for one page that disagree on a date: the date is not a fact, so it links nothing.
+    // Two list rows for one page that disagree on a date: that date is not a fact and is blanked. The page is still
+    // scored on what is left (name, the other date, ISIN, size) and can still link.
     else {
       if (seen.openDate !== openDate) seen.openDate = null;
       if ((seen.closeDate ?? null) !== (closeDate ?? null)) seen.closeDate = null;
@@ -181,6 +182,15 @@ export function windowsContradict(
   page: { openDate?: string | null; closeDate?: string | null }
 ): boolean {
   return !!(row.openDate && page.closeDate && page.closeDate < row.openDate) || !!(row.closeDate && page.openDate && page.openDate > row.closeDate);
+}
+
+/**
+ * With no close date on the page, `windowsContradict` cannot see an earlier offering; an open date far from the row's
+ * (the score's `open_far`, over 3 days) is then the only sign, and it holds the link.
+ */
+function farOpenWithoutClose(row: Pick<StoredRow, 'openDate'>, page: Pick<ReportPage, 'openDate' | 'closeDate'>): boolean {
+  const days = daysBetweenIso(row.openDate, page.openDate);
+  return !page.closeDate && days !== null && Math.abs(days) > 3;
 }
 
 /**
@@ -229,10 +239,15 @@ export function planPageLinks(
     const mine = new Set<string>();
     // An open date alone (same day, or one day early) is enough to contest: a twin with no close date still claims.
     for (const p of reachOf(r)) if (p.openDate && r.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) mine.add(p.pageId);
-    for (const p of scored) {
-      const s = scoreLink(subjectOf(r), p, rules);
-      if (r.openDate && s.name >= rules['link.name_min'] && s.score >= rules['link.min_score'] && !windowsContradict(r, p)) mine.add(p.source.pageId);
-    }
+    // By score a row claims only the pages it cannot itself tell apart: its best and any under `min_margin` behind.
+    const byScore = r.openDate
+      ? scored
+          .filter((p) => !windowsContradict(r, p) && !farOpenWithoutClose(r, p))
+          .map((p) => ({ pageId: p.source.pageId, ...scoreLink(subjectOf(r), p, rules) }))
+          .filter((s) => s.name >= rules['link.name_min'] && s.score >= rules['link.min_score'])
+      : [];
+    const top = Math.max(...byScore.map((s) => s.score));
+    for (const s of byScore) if (top - s.score < rules['link.min_margin']) mine.add(s.pageId);
     for (const id of mine) claims.set(id, (claims.get(id) ?? 0) + 1);
   }
 
@@ -252,6 +267,7 @@ export function planPageLinks(
     const figures = `page ${page.pageId} "${page.name}" (${page.openDate ?? 'no date'}) scores ${pick.score}, next ${pick.runnerUp ?? 'none'}`;
     if (pick.verdict === 'HELD') { say('SCORE_HELD', `${pick.reason}: ${figures}`, found); continue; }
     if (windowsContradict(row, page)) { say('SCORE_HELD', `page dates contradict the row's: ${figures}`, found); continue; }
+    if (farOpenWithoutClose(row, page)) { say('SCORE_HELD', `page prints no close date and its open date is far from the row's: ${figures}`, found); continue; }
     const owner = linkedPageOwner.get(page.pageId) ?? boundElsewhere.get(page.pageId);
     if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, found); continue; }
     const od211 = leansOnOd211(row, page);
