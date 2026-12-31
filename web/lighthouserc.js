@@ -10,11 +10,11 @@ const BASE = 'http://localhost:3000';
 
 // [path, min performance score, max LCP ms, max CLS, max total blocking ms]
 const PAGES = [
-  ['/', 0.72, 3000, 0.05, 300],
-  ['/mainboard-ipos', 0.55, 3600, 0.05, 550],
-  ['/dashboard', 0.5, 5400, 0.05, 550],
-  ['/tools/lot-calculator', 0.65, 3400, 0.05, 450],
-  ['/tools/compare', 0.42, 3400, 0.25, 700],
+  ['/', 0.72, 3200, 0.05, 200],
+  ['/mainboard-ipos', 0.7, 3600, 0.05, 200],
+  ['/dashboard', 0.65, 5200, 0.05, 250],
+  ['/tools/lot-calculator', 0.7, 3250, 0.05, 300],
+  ['/tools/compare', 0.48, 3200, 0.25, 550],
 ];
 
 const exactly = (url) => `^${url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
