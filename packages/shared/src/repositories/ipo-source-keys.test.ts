@@ -408,6 +408,13 @@ describe('6.2 proof that an exchange record is the same IPO', () => {
     expect(sameIpoBySymbol(record, { ...row, offeringType: 'FPO' })).toBe(true);
   });
 
+  it.each(['RIGHTS', 'NCD', 'TENDER', 'IPP'])('a %s record is never the IPO row\'s record', (type) => {
+    const record = { companyName: 'Acme Widgets Limited', symbol: 'ACME', detectedOfferingType: type };
+    expect(sameIpoByOwnKey(record, row, nse)).toBe(false);
+    expect(sameIpoBySymbol(record, row)).toBe(false);
+    expect(sameIpoBySymbol({ ...record, detectedOfferingType: 'IPO' }, row)).toBe(true);
+  });
+
   it('a record that names only a non-exchange source proves nothing by a symbol', () => {
     const record = { companyName: 'Acme Widgets Limited', symbol: 'ACME' };
     expect(sameIpoBySymbol({ ...record, sourceKeys: [{ source: 'CHITTORGARH' }] }, row)).toBe(false);

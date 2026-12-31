@@ -78,7 +78,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
         ipoId: 'lumino-ipo',
         tableName: 'ipos',
         fieldName: 'priceRangeMax',
-        source: 'DRHP',
+        source: 'NSE',
         value: '95',
         confidence: 90,
         dataLineage: null,
@@ -94,7 +94,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
       ipoId: 'lumino-ipo',
       tableName: 'ipos',
       incomingData: { priceRangeMax: 120 },
-      source: 'NSE',
+      source: 'DRHP',
       confidence: 95,
       existingData: { status: 'UPCOMING', priceRangeMax: 95 },
       scrapedAt: new Date('2026-08-26T00:01:00Z'),
@@ -102,17 +102,17 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
 
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
     expect(fieldResult).toBeDefined();
-    // The previously-published value MUST stay — NSE's wrong value never wins one-sided.
+    // The previously-published value MUST stay — a source below the holder never wins.
     expect(fieldResult!.finalValue).toBe(95);
-    expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
+    expect(fieldResult!.chosenSource).toBe('NSE');
     expect(fieldResult!.hadConflict).toBe(true);
 
     // Alert-to-correction link groundwork: a data_conflicts row is written
-    // with the HOLD reason so downstream (UI + alert body) can read it.
+    // for the admin list, naming both sources.
     expect(mockConflictsRepo.upsertConflict).toHaveBeenCalledWith(
       expect.objectContaining({
         fieldName: 'priceRangeMax',
-        resolutionReason: 'HELD_DISPUTED_HIGH_VALUE_LIVE',
+        resolutionReason: 'TERMS_DIFFER_SOURCE_ORDER',
       })
     );
   });
@@ -123,7 +123,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
         ipoId: 'lumino-ipo-2',
         tableName: 'ipos',
         fieldName: 'priceRangeMax',
-        source: 'DRHP',
+        source: 'NSE',
         value: '2026-09-02',
         confidence: 90,
         dataLineage: null,
@@ -139,7 +139,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
       ipoId: 'lumino-ipo-2',
       tableName: 'ipos',
       incomingData: { priceRangeMax: 120 },
-      source: 'NSE',
+      source: 'DRHP',
       confidence: 95,
       existingData: { status: 'OPEN', priceRangeMax: 95 },
       scrapedAt: new Date('2026-08-26T00:01:00Z'),
@@ -147,7 +147,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
 
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
     expect(fieldResult!.finalValue).toBe(95);
-    expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
+    expect(fieldResult!.chosenSource).toBe('NSE');
   });
 
   it('negative control: a LOW_VALUE field (registrar) still resolves by SOURCE_PRIORITY on a live IPO — HOLD does not apply', async () => {
@@ -215,7 +215,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     expect([fieldResult!.finalValue, fieldResult!.chosenSource]).toEqual(['2026-08-26', 'NSE']);
   });
 
-  it('holds a price band disputed by a wide margin', async () => {
+  it('D202: the exchange replaces a document band, however wide the margin', async () => {
     const existingFieldSources = [
       {
         ipoId: 'multi-day-ipo',
@@ -236,7 +236,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const result = await service.consolidateIPOData({
       ipoId: 'multi-day-ipo',
       tableName: 'ipos',
-      incomingData: { priceRangeMax: 120 }, // NSE, 5 days later — not the TZ signature
+      incomingData: { priceRangeMax: 120 }, // NSE
       source: 'NSE',
       confidence: 95,
       existingData: { status: 'UPCOMING', priceRangeMax: 95 },
@@ -244,7 +244,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     });
 
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMax');
-    expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
+    expect([fieldResult!.finalValue, fieldResult!.chosenSource]).toEqual([120, 'NSE']);
   });
 
   it('negative control: HIGH_VALUE field disagreement on a CLOSED IPO resolves by the matrix as today (not held)', async () => {
@@ -295,12 +295,15 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
     const loggerModule = await import('../../../src/utils/logger.js');
     const warnSpy = vi.spyOn(loggerModule.default, 'warn');
 
+    const { FEATURE_FLAGS } = await import('../../../src/config/feature-flags.js');
+    Object.assign(FEATURE_FLAGS, { ENABLE_CONFLICT_DETECTION: true });
+
     const existingFieldSources = [
       {
         ipoId: 'kanohar-ipo',
         tableName: 'ipos',
         fieldName: 'priceRangeMax',
-        source: 'DRHP',
+        source: 'CHITTORGARH',
         value: '95',
         confidence: 90,
         dataLineage: null,
@@ -316,7 +319,7 @@ describe('T-328 HOLD disputed HIGH_VALUE fields (Lumino shape)', () => {
       ipoId: 'kanohar-ipo',
       tableName: 'ipos',
       incomingData: { priceRangeMax: 120 },
-      source: 'NSE',
+      source: 'CHITTORGARH',
       confidence: 95,
       existingData: { status: 'OPEN', priceRangeMax: 95 },
       scrapedAt: new Date('2026-09-05T06:30:00Z'),

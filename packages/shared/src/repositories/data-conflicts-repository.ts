@@ -5,7 +5,7 @@
  */
 
 import { eq, and, isNull, isNotNull, lt, desc, sql } from 'drizzle-orm';
-import { SOURCE_CHANGED_OWN_VALUE, UNTRACKED_STORED_VALUE_DIFFERS, SOURCE_NO_LONGER_FIRST, DATE_DIFFERS_SOURCE_ORDER, isAdminOnlyConflict, isBehaviourConflict, isWriterBookkeepingField } from '../utils/conflict-reasons';
+import { SOURCE_CHANGED_OWN_VALUE, UNTRACKED_STORED_VALUE_DIFFERS, SOURCE_NO_LONGER_FIRST, DATE_DIFFERS_SOURCE_ORDER, TERMS_DIFFER_SOURCE_ORDER, isAdminOnlyConflict, isBehaviourConflict, isWriterBookkeepingField } from '../utils/conflict-reasons';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { Redis } from 'ioredis';
 import * as schema from '../db/schema';
@@ -90,7 +90,8 @@ function isRefusedSameSource(input: LogConflictInput): boolean {
   return (
     input.source1 === input.source2 &&
     input.resolutionReason !== SOURCE_CHANGED_OWN_VALUE &&
-    input.resolutionReason !== UNTRACKED_STORED_VALUE_DIFFERS
+    input.resolutionReason !== UNTRACKED_STORED_VALUE_DIFFERS &&
+    input.resolutionReason !== TERMS_DIFFER_SOURCE_ORDER
   );
 }
 
@@ -357,7 +358,9 @@ export class DataConflictsRepository extends BaseRepository {
               // admin save); two sources converging is not one of them and must not erase its marker.
               sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${SOURCE_NO_LONGER_FIRST}`,
               // Requirement 1.5: a third source repeating the shown date does not answer the differing one.
-              sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${DATE_DIFFERS_SOURCE_ORDER}`
+              sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${DATE_DIFFERS_SOURCE_ORDER}`,
+              // Requirement 6.2: the same for a price band or lot, and for a replacement the admin has yet to see.
+              sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${TERMS_DIFFER_SOURCE_ORDER}`
             )
           )
           .returning({ id: dataConflicts.id });

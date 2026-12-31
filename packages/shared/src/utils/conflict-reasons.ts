@@ -55,6 +55,12 @@ export const UNTRACKED_STORED_VALUE_DIFFERS = 'UNTRACKED_STORED_VALUE_DIFFERS';
  */
 export const DATE_DIFFERS_SOURCE_ORDER = 'DATE_DIFFERS_SOURCE_ORDER';
 
+/**
+ * Requirement 6.2 (D202): two sources state another price band or lot on a live IPO. The page follows the
+ * source order; this one row lists both for the admin, whether the new value replaced the old one or not.
+ */
+export const TERMS_DIFFER_SOURCE_ORDER = 'TERMS_DIFFER_SOURCE_ORDER';
+
 export const ADMIN_ONLY_CONFLICT_REASONS: readonly string[] = [
   SOURCE_CHANGED_OWN_VALUE,
   OVERRIDE_SOURCE_LOST_TO_PRIORITY,
@@ -62,6 +68,7 @@ export const ADMIN_ONLY_CONFLICT_REASONS: readonly string[] = [
   SOURCE_NO_LONGER_FIRST,
   UNTRACKED_STORED_VALUE_DIFFERS,
   DATE_DIFFERS_SOURCE_ORDER,
+  TERMS_DIFFER_SOURCE_ORDER,
 ];
 
 /** True for a row that exists only for the admin list and must not affect behaviour or counts. */

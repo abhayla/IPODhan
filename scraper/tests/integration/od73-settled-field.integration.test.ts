@@ -117,7 +117,7 @@ beforeEach(() => {
 });
 
 describe.skipIf(!DATABASE_URL)('OD-73 settled fields on the real write path (ipodhan_test)', () => {
-  it('A: an identical value from another source writes nothing; only a live date is taken over by the better source (Adroit 126 -> 126)', async () => {
+  it('A: an identical value from another source changes nothing shown; a live date or price band is taken over by the better source (Adroit 126 -> 126)', async () => {
     await seed('OPEN', [['priceRangeMin', 'CHITTORGARH', '126'], ['openDate', 'CHITTORGARH', '2026-09-24']]);
     const result = await service!.consolidateIPOData({
       ipoId: IPO_ID, tableName: 'ipos', source: 'NSE', confidence: 90,
@@ -126,9 +126,10 @@ describe.skipIf(!DATABASE_URL)('OD-73 settled fields on the real write path (ipo
       scrapedAt: new Date('2026-09-23T03:15:00Z'),
     });
     // Requirement 1.5 (D202): the one take-over is counted; the shown date does not change.
-    expect(result.fieldsUpdated).toBe(1);
+    expect(result.fieldsUpdated).toBe(2);
     expect(result.consolidatedData.openDate).toBe('2026-09-24');
-    expect(await stampOf('priceRangeMin')).toEqual({ updatedAt: STAMP, source: 'CHITTORGARH' });
+    expect(Number(result.consolidatedData.priceRangeMin)).toBe(126);
+    expect((await stampOf('priceRangeMin'))!.source).toBe('NSE');
     expect((await stampOf('openDate'))!.source).toBe('NSE');
   });
 

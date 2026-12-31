@@ -295,8 +295,9 @@ export function sameIpoBySymbol(
 }
 
 function sameOfferingByNameOrCin(identity: ProofIdentity, row: ProofRow): boolean {
-  // An FPO is a different offering of the same company: same symbol and name, never the IPO's record.
-  if (identity.detectedOfferingType === 'FPO' && row.offeringType !== 'FPO') return false;
+  // A later event (FPO, rights, NCD, tender, IPP) has the same symbol and name: never the IPO's record.
+  const type = identity.detectedOfferingType;
+  if (type && type !== 'IPO' && type !== row.offeringType) return false;
   const inCin = normalizeCin(identity.cin ?? null);
   const rowCin = normalizeCin(row.cin ?? null);
   if (inCin && rowCin) return sameCinCompany(inCin, rowCin);

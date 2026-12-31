@@ -1770,6 +1770,7 @@ jobs:
           tests/integration/cg-new-row-dates.integration.test.ts
           tests/integration/bse-missing-date.integration.test.ts
           tests/integration/hard-date-source-order.integration.test.ts
+          tests/integration/live-terms-source-order.integration.test.ts
           tests/integration/exchange-pull-notice.integration.test.ts
           tests/integration/later-corporate-event-w3-01.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
