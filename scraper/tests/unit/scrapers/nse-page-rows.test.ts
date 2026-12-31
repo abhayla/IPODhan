@@ -17,8 +17,8 @@ describe('readNSEPageTables', () => {
 
   it('reads columns by heading, not by position', () => {
     const { ipos } = read(
-      [['Active', '02-Jan-2027', 'Swapped Company Limited', '30-Dec-2026']],
-      ['Status', 'Issue End Date', 'COMPANY NAME', 'Issue Start Date']
+      [['Active', '02-Jan-2027', 'Swapped Company Limited', '30-Dec-2026', 'EQ']],
+      ['Status', 'Issue End Date', 'COMPANY NAME', 'Issue Start Date', 'SECURITY TYPE']
     );
     expect(ipos[0]).toMatchObject({
       companyName: 'Swapped Company Limited',
@@ -84,5 +84,14 @@ describe('readNSEPageTables: numbers printed with commas (R-NSEPAGE-1-W1)', () =
     const { ipos, blankedCells } = one('Rs.1,000 to Rs.1,050', '1,0000');
     expect(ipos[0]).toMatchObject({ priceRangeMin: 1000, priceRangeMax: 1050, issueSize: undefined });
     expect(blankedCells).toEqual(['NSE page number unreadable (Comma Limited): shares offered "1,0000"']);
+  });
+
+  it('skips a row whose type it does not read, a bad date included, without calling the reading failed', () => {
+    const { ipos, brokenRows } = read([
+      ['Tender Limited', 'Tender Offer', 'Rs.500', 'not a date', '05-Jan-2027', 'Active'],
+      ['Blank Limited', '-', '-', '30-Dec-2026', '05-Jan-2027', 'Active'],
+      ['Kept Limited', 'Equity', '-', '30-Dec-2026', '05-Jan-2027', 'Active'],
+    ]);
+    expect([ipos.map((i) => i.companyName), brokenRows]).toEqual([['Kept Limited'], []]);
   });
 });

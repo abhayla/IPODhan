@@ -37,7 +37,12 @@ const TYPES = [
   { label: 'RIGHTS', type: 'RIGHTS', stated: false, joins: false },
   { label: 'BUYBACK', type: 'BUYBACK', stated: false, joins: false },
   { label: 'TENDER', type: 'TENDER', stated: false, joins: false },
+  { label: 'NCD', type: 'NCD', stated: false, joins: false },
+  { label: 'BONDS', type: 'BONDS', stated: false, joins: false },
+  { label: 'REITS', type: 'REITS', stated: false, joins: false },
+  { label: 'INVITS', type: 'INVITS', stated: false, joins: false },
 ];
+const TRUSTS = ['REITS', 'INVITS'];
 
 const sourceKey = (exchange: 'NSE' | 'BSE') =>
   exchange === 'NSE'
@@ -105,7 +110,7 @@ describe.skipIf(!DATABASE_URL)('a later corporate event never enters the IPO rec
       companyName: named ? page.companyName : `${PREFIX} Other Trading Name Limited`,
       offeringType: c.type,
       offeringTypeExplicit: c.stated ? true : undefined,
-      segment: c.type === 'RIGHTS' || c.type === 'TENDER' || c.type === 'BUYBACK' ? null : c.segment,
+      segment: ['IPO', 'FPO', 'OFS'].includes(c.type) ? c.segment : null,
       status: isEvent ? 'OPEN' : 'CLOSED',
       openDate: isEvent ? '2026-12-21' : '2026-12-01',
       closeDate: isEvent ? '2026-12-29' : '2026-12-03',
@@ -121,6 +126,12 @@ describe.skipIf(!DATABASE_URL)('a later corporate event never enters the IPO rec
       Object.assign(record, { openDate: undefined, closeDate: undefined, priceRangeMin: undefined, priceRangeMax: undefined, lotSize: undefined });
     }
 
+    if (TRUSTS.includes(c.type)) {
+      // The row is an IPO but the record says it is a trust: held for review (or nothing), never a second page.
+      await send(record, c.exchange).catch((e: Error) => expect(e.message).toContain('held for review'));
+      expect(await mine()).toEqual([page]);
+      return;
+    }
     await send(record, c.exchange);
 
     const rows = await mine();

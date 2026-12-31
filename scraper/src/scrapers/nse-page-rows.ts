@@ -4,7 +4,7 @@
  * Columns are found by their heading, never by position: an unrecognised column stays blank.
  * Each row goes through the same `transformIPOData` as a data-service record.
  */
-import { transformIPOData, parseNSEDate } from './nse-api-client.js';
+import { transformIPOData, parseNSEDate, nseListRowSkipped } from './nse-api-client.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
 import { parsePrintedNumber } from '../services/printed-number.js';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -83,6 +83,10 @@ export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()
     for (const cells of table.rows) {
       // A single cell is the page's "no records" line, not an issue.
       if (cells.length < 2) continue;
+
+      const cell = (column: Column) => (at[column] === undefined ? undefined : cells[at[column] as number]?.trim());
+      // Before anything else is judged: a row we do not read cannot make the reading fail.
+      if (nseListRowSkipped({ companyName: cell('companyName'), series: cell('series'), issueType: cell('series') })) continue;
 
       const record: Partial<Record<Column, string>> = {};
       for (const [column, index] of Object.entries(at) as [Column, number][]) {
