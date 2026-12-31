@@ -9,7 +9,8 @@
 
 import { db } from '@/lib/db';
 import { ipos, documents } from '@/lib/db';
-import { eq, and, ilike, sql } from 'drizzle-orm';
+import { eq, and, ilike, sql, inArray } from 'drizzle-orm';
+import { REAL_IPO_OFFERING_TYPES } from '@ipodhan/shared/utils/offering-type';
 import { publicDocuments, publicDocumentTitle } from '@/lib/db/public-documents';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 
@@ -75,7 +76,12 @@ export async function getSMEProspectusDocuments(
     const exchange = filters?.exchange || 'All';
 
     // Build WHERE conditions - CRITICAL: Filter for SME segment only
-    const conditions = [eq(ipos.segment, 'SME'), publicIpoVisible()]; // §9.2 item 23
+    // A rights issue can carry segment='SME' too: it is not an IPO and has no page (same gate as mainboard).
+    const conditions = [
+      eq(ipos.segment, 'SME'),
+      inArray(ipos.offeringType, [...REAL_IPO_OFFERING_TYPES]),
+      publicIpoVisible(), // §9.2 item 23
+    ];
 
     // Add company name filter (case-insensitive partial match)
     if (companyName) {
