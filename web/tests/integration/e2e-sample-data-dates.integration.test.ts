@@ -1,5 +1,5 @@
 /**
- * The browser tests restore a snapshot with fixed dates; refresh-dates.sql moves it to the day of
+ * The browser tests restore a snapshot with fixed dates; scripts/e2e/refresh-sample-dates.sql moves it to the day of
  * the run. Runs the real script against a throwaway schema inside a rolled-back transaction.
  */
 import { readFileSync } from 'fs';
@@ -8,7 +8,7 @@ import type { PoolClient } from 'pg';
 import { afterAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
-const SQL = readFileSync(path.resolve(__dirname, '../e2e/sample-data/refresh-dates.sql'), 'utf8');
+const SQL = readFileSync(path.resolve(__dirname, '../../../scripts/e2e/refresh-sample-dates.sql'), 'utf8');
 const AGE = 40;
 
 // open_date, close_date, listing_date as days from the day the snapshot was made.

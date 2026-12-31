@@ -4,7 +4,8 @@
 -- so a snapshot a few days old has no open IPO and the card tests fail. Shifting all dates by
 -- the snapshot's age keeps the data exactly as it looked on the day it was made.
 --
--- Run after restoring the snapshot: psql -v ON_ERROR_STOP=1 -d ipodhan_test -f refresh-dates.sql
+-- The snapshot is e2e-baseline/seed.dump in the project folder. After restoring and migrating it:
+--   psql -v ON_ERROR_STOP=1 -d ipodhan_test -f scripts/e2e/refresh-sample-dates.sql
 -- Safe to run again (the shift is measured from ipos.created_at, which moves too).
 DO $$
 DECLARE
@@ -14,7 +15,7 @@ DECLARE
   missing text;
 BEGIN
   IF current_database() <> 'ipodhan_test' THEN
-    RAISE EXCEPTION 'refresh-dates.sql rewrites every date; it only runs on ipodhan_test, not %', current_database();
+    RAISE EXCEPTION 'refresh-sample-dates.sql rewrites every date; it only runs on ipodhan_test, not %', current_database();
   END IF;
 
   -- Timestamps are stored in UTC.
