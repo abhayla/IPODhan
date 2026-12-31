@@ -5,7 +5,9 @@
 //
 //   convert --listing <list.json> --run <report.json> --sha <sha> --out <file>
 //   pack <side> <file>                     prints the list into the job log (artifacts cannot be downloaded from cloud)
-//   fetch --run <run id> --out <dir>       writes <dir>/live.json and <dir>/candidate.json from that log
+//   fetch --run <run id> --candidate <sha> --live <sha> --out <dir>
+//     writes <dir>/live.json, <dir>/candidate.json and <dir>/candidate-full-run.log (the full_run_log the repeat rule
+//     for unstable tests reads, release-repeat-runs.mjs). Reads each job's whole log: `gh run view --log` cuts it.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,9 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 
 const SIDES = ['live', 'candidate'];
+const REPO = 'abhayla/IPODhan';
+const WORKFLOW = '.github/workflows/test.yml';
+const SHA = /^[0-9a-f]{40}$/;
 const RAN = new Set(['passed', 'failed', 'flaky']);
 
 function testsOf(report) {
@@ -72,7 +77,7 @@ export function pack(side, list) {
   return [`E2E-LIST ${side} BEGIN`, ...body.map((b) => `E2E-LIST ${side} ${b}`), `E2E-LIST ${side} END ${sum}`].join('\n');
 }
 
-export function unpack(log) {
+export function unpack(log, sides = SIDES) {
   const parts = {};
   const sums = {};
   for (const [, side, word, sum] of log.matchAll(/E2E-LIST (live|candidate) ([A-Za-z0-9+/=]+)(?: ([0-9a-f]{64}))?[ \t]*\r?$/gm)) {
@@ -81,7 +86,7 @@ export function unpack(log) {
     else parts[side]?.push(word);
   }
   const lists = {};
-  for (const side of SIDES) {
+  for (const side of sides) {
     if (!parts[side] || !sums[side]) throw new Error(`the log has no list for ${side}`);
     let json;
     try {
@@ -93,6 +98,47 @@ export function unpack(log) {
     lists[side] = JSON.parse(json);
   }
   return lists;
+}
+
+// Only test.yml on main builds the sample data and the lists with reviewed tools; its run name carries the candidate.
+function refusal(run, candidate) {
+  if (run.repository?.full_name !== REPO || run.head_repository?.full_name !== REPO) return 'it is from another repository';
+  if (run.path !== WORKFLOW) return `it is a run of another workflow (${run.path})`;
+  if (run.event !== 'workflow_dispatch') return `it was not started by hand (${run.event})`;
+  if (run.head_branch !== 'main') return `it was not started on main (${run.head_branch})`;
+  if (run.display_title !== `Release browser tests ${candidate}`) return `it tested another commit (${run.display_title})`;
+  if (run.status !== 'completed') return `it has not ended (${run.status})`;
+  return null;
+}
+
+const gh = (path) => execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+
+export function fetchLists({ runId, candidate, live, out }, api = gh) {
+  if (!/^\d+$/.test(runId)) throw new Error(`not a run id: ${runId}`);
+  const want = { live, candidate };
+  for (const side of SIDES) if (!SHA.test(want[side])) throw new Error(`--${side} needs a full 40-character sha`);
+  const at = `repos/${REPO}/actions`;
+  const why = refusal(JSON.parse(api(`${at}/runs/${runId}`)), candidate);
+  if (why) throw new Error(`run ${runId} is refused: ${why}`);
+  const { jobs } = JSON.parse(api(`${at}/runs/${runId}/jobs?per_page=100`));
+  const lists = {};
+  const logs = {};
+  for (const side of SIDES) {
+    const job = jobs.find((j) => j.name === `Release browser tests (${side})`);
+    if (!job) throw new Error(`run ${runId} has no ${side} job`);
+    logs[side] = api(`${at}/jobs/${job.id}/logs`);
+    lists[side] = unpack(logs[side], [side])[side];
+    if (lists[side].sha !== want[side]) throw new Error(`the ${side} list is for another commit: ${lists[side].sha}, not ${want[side]}`);
+    const unfinished = incomplete(lists[side]);
+    if (unfinished) throw new Error(`the ${side} list is not a finished run: ${unfinished}`);
+  }
+  mkdirSync(out, { recursive: true });
+  const files = SIDES.map((side) => [`${side}.json`, JSON.stringify(lists[side]), `${lists[side].sha}, ${lists[side].listed} tests`]);
+  files.push(['candidate-full-run.log', logs.candidate.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), 'full_run_log for --repeat-runs']);
+  for (const [name, text, note] of files) {
+    writeFileSync(join(out, name), text);
+    console.log(`${join(out, name)}: ${note}`);
+  }
 }
 
 function main([command, ...rest]) {
@@ -112,14 +158,7 @@ function main([command, ...rest]) {
   } else if (command === 'pack') {
     console.log(pack(rest[0], json(rest[1])));
   } else if (command === 'fetch') {
-    const out = arg('out');
-    const log = execFileSync('gh', ['run', 'view', arg('run'), '-R', 'abhayla/IPODhan', '--log'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-    const lists = unpack(log);
-    mkdirSync(out, { recursive: true });
-    for (const side of SIDES) {
-      writeFileSync(join(out, `${side}.json`), JSON.stringify(lists[side]));
-      console.log(`${join(out, `${side}.json`)}: ${lists[side].sha}, ${lists[side].listed} tests${incomplete(lists[side]) ? ` — NOT a finished run: ${incomplete(lists[side])}` : ''}`);
-    }
+    fetchLists({ runId: arg('run'), candidate: arg('candidate'), live: arg('live'), out: arg('out') });
   } else throw new Error('usage: release-e2e-lists.mjs convert|pack|fetch');
 }
 
