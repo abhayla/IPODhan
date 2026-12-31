@@ -195,9 +195,10 @@ export function transformActiveCategorySubscription(
   }
 
   const exchangeTime = parseNseIstTimestamp(String(payload?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
-  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
-  // No `updateTime`: the time on the reading is ours, and nothing may treat it as the exchange's.
-  else subscription.fetchTimed = true;
+  if (exchangeTime) {
+    subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
+    subscription.exchangeTimed = true;
+  }
 
   if (!sawUsableRow) {
     logger.warn(
@@ -313,8 +314,10 @@ export function transformSmeBidDetails(
   subscription.sharesOffered = offered;
   subscription.totalSubscription = times;
   const exchangeTime = parseNseIstTimestamp(String(detail?.activeCat?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
-  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
-  else subscription.fetchTimed = true;
+  if (exchangeTime) {
+    subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
+    subscription.exchangeTimed = true;
+  }
   return subscription;
 }
 

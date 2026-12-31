@@ -25,7 +25,7 @@ import { SUBSCRIPTION_CONFIRMED_METHOD, SUBSCRIPTION_REPLACED_METHOD, subscripti
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
 import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, readChittorgarhPageTotal, crossCheckChittorgarhTotal, storedReadingTime, parseOnlySlugs, type CgPageTotal, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
-import { isLaterIstDay, isTimedAfterExchangeClose, isUntimedReading, ownReadingLineage } from '../src/services/final-subscription-marks.js';
+import { earlyTableDiffers, isLaterIstDay, isTimedAfterExchangeClose, isUntimedReading, ownReadingLineage } from '../src/services/final-subscription-marks.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { fetchConsolidatedSubscription } from '../src/scrapers/nse-api-client.js';
 import { fetchBSESubscription } from '../src/scrapers/bse-api-scraper.js';
@@ -186,6 +186,10 @@ async function main(): Promise<number> {
           console.log(`${ipo.slug}: Chittorgarh page not read: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+    }
+    if (basis && earlyTableDiffers(ipo.closeDate, cg!.reading.timestamp, e.total, cg!.reading.totalSubscription)) {
+      unconfirmed.push(`${ipo.slug} [${ipo.segment}] closed ${ipo.closeDate}: ours ${e.total}, Chittorgarh ${cg!.reading.totalSubscription} from a table timed before 19:00`);
+      continue;
     }
     if (basis) {
       agreed.push({ ipo, snapshotId: e.stored.id, basis, cg: cg!, total: e.total, readAt: e.at });

@@ -12,7 +12,7 @@ const ROW = {
 const cg = parseReport21Row(ROW, 'Everestims')!;
 const stored = { closeDate: '2026-10-05', total: 1.66, at: '2026-10-01T17:00:00.000Z' };
 const ok = { ok: true } as const;
-const exchange = (total: number, timestamp = '2026-10-05T13:00:00.000Z') => ({ totalSubscription: total, timestamp }) as ScrapedSubscription;
+const exchange = (total: number, timestamp = '2026-10-05T13:00:00.000Z') => ({ totalSubscription: total, timestamp, exchangeTimed: true }) as ScrapedSubscription;
 
 describe('early-reading repair', () => {
   it('reads every category from one report row, in IST', () => {
@@ -28,7 +28,7 @@ describe('early-reading repair', () => {
     ['no answer', null],
     ['a zero total', exchange(0)],
     ['a figure from before the close', exchange(5, '2026-10-05T06:00:00.000Z')],
-    ['an untimed answer', { ...exchange(281), fetchTimed: true } as ScrapedSubscription],
+    ['an untimed answer', { ...exchange(281), exchangeTimed: undefined } as ScrapedSubscription],
   ])('uses Chittorgarh when the exchange gives %s', (_n, answer) => {
     expect(decideEarlyReadingRepair(stored, 'BEFORE_CLOSE', answer, cg, ok)).toMatchObject({ action: 'CHITTORGARH', url: cg.url });
   });

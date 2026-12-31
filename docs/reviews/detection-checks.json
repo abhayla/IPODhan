@@ -626,6 +626,15 @@
       "unverifiableWhen": "data_conflicts table not present"
     },
     {
+      "id": "f_final_sub_exchange_moved",
+      "findingClass": "a subscription shown as final while the exchange's newest after-close answer differs from it (requirement 1.28)",
+      "round7Findings": [],
+      "failThreshold": "any shown subscription reading with a final mark whose mark carries exchangeDiffers for that same reading",
+      "severity": "P1",
+      "unverifiableWhen": "never — always runs against the field_sources and subscriptions tables",
+      "note": "Row E-final-sub-kept-when-category-missing. It lists what the final-subscription pass saw; a figure the pass no longer asks about (marked done) is not re-read by this check."
+    },
+    {
       "id": "fixture_provenance",
       "findingClass": "a committed test fixture (HTML/JSON/TXT/PNG under scraper/tests/fixtures/** or scraper/tests/unit/pipeline-stages/fixtures/**) has no recorded source URL/capture date, or an HTML fixture's own embedded company name (its <title>/<h1>) disagrees with the company its filename claims — so the fixture silently backs a test with the WRONG page and the test still passes",
       "githubIssue": "T-518, 2026-09-08: PR #425 shipped scraper/tests/fixtures/historical/vikran-engineering-cg-detail.html whose own <title> read \"Neochem Bio IPO...\"; a test asserting \"Vikran Engineering -> Specialty Chemicals\" against it PASSED. Nothing in CI could catch it — a human caught it by opening the file.",

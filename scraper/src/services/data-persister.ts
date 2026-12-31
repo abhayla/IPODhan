@@ -7,6 +7,7 @@ import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
 import { ownReadingLineage, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { markReading } from './final-subscription-marks.js';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
@@ -2906,6 +2907,21 @@ export async function createSubscriptionSnapshot(
     `Create subscription snapshot for IPO: ${ipoId}`
   );
 
+  // A reading is timed only when its reader says the exchange printed the time. Untimed unsaid, a second
+  // site's table would read our fetch time as the exchange's and call the figure final. Every writer comes
+  // through here. A Chittorgarh table is no exchange reading: its writers record their own "as on" mark.
+  const isUntimed = !scrapedSubscription.exchangeTimed && options.source !== 'CHITTORGARH';
+  const untimed = isUntimed ? { untimed: true } : {};
+  if (isUntimed && !scrapedSubscription.computedFromBids) {
+    try {
+      const marks = options.fieldSources ?? getFieldSourcesRepository();
+      const exchange = options.source === 'NSE' || options.source === 'BSE' ? options.source : scrapedSubscription.coverage ? 'NSE' : 'BSE';
+      await markReading(marks as Parameters<typeof markReading>[0], ipoId, exchange, result, scrapedSubscription.timestamp, true);
+    } catch (error) {
+      logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'untimed subscription reading was stored but not marked as untimed');
+    }
+  }
+
   if (scrapedSubscription.computedFromBids) {
     // The snapshot is stored either way; a lost note must not fail the write.
     try {
@@ -2914,7 +2930,7 @@ export async function createSubscriptionSnapshot(
       const prior = await marks.findByField?.(ipoId, 'subscriptions', 'totalSubscription');
       await marks.trackFieldUpdate({
         ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100,
-        dataLineage: ownReadingLineage(prior, result, { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }) as Record<string, unknown>, updatedBy: 'BSE_BIDS_COMPUTED',
+        dataLineage: ownReadingLineage(prior, result, { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result, ...untimed }) as Record<string, unknown>, updatedBy: 'BSE_BIDS_COMPUTED',
       });
     } catch (error) {
       logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'computed subscription total was stored but not marked as computed');

@@ -147,7 +147,7 @@ describe('fetchBSESubscription: BSE prints the bids but no shares offered and no
       computedFromBids: true,
       timestamp: '2026-12-24T08:08:11.000Z',
     });
-    expect(sub?.fetchTimed).toBeUndefined();
+    expect(sub?.exchangeTimed).toBe(true);
     for (const key of ['qibSubscription', 'niiSubscription', 'retailSubscription', 'employeeSubscription', 'qibSharesBid', 'retailSharesBid']) {
       expect(sub).not.toHaveProperty(key);
     }

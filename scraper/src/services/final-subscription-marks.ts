@@ -4,7 +4,8 @@
  * shown, and the page prints the source's time, never the stored one (R-PR2171 W9).
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { SUBSCRIPTION_CONFIRMED_METHOD, ownReadingLineage, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { storedHundredths } from './subscription-count-gaps.js';
+import { SUBSCRIPTION_CONFIRMED_METHOD, isTimedAfterExchangeClose, ownReadingLineage, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 
 export { isTimedAfterExchangeClose, ownReadingLineage } from '@ipodhan/shared/utils/subscription-finality';
 
@@ -26,6 +27,13 @@ export function isUntimedReading(marker: Marker, snapshotId: string): boolean {
   const lineage = marker?.dataLineage as { snapshotId?: string; untimed?: boolean } | null | undefined;
   return lineage?.snapshotId === snapshotId && !!lineage.untimed;
 }
+
+/**
+ * A second site's table timed before 19:00 on the close day may not be its final one, so only the very same
+ * figure at two decimals counts as agreement; the usual tolerance is for its final table (requirement 1.28).
+ */
+export const earlyTableDiffers = (closeDate: string, tableAt: string | Date, ours: number, theirs: number): boolean =>
+  !isTimedAfterExchangeClose(closeDate, tableAt) && storedHundredths(ours) !== storedHundredths(theirs);
 
 /** Nothing more to ask: recorded final, or a Chittorgarh reading the exchange has agreed with. */
 export const isSettled = (f: SubscriptionFinality): boolean =>

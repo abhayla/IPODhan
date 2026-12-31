@@ -52,8 +52,25 @@ function categoryRows(snapshot: SubscriptionDataRaw) {
 }
 
 /**
+ * The shown reading's rows, plus a row with no figure for every category an earlier reading showed
+ * and this one lacks (requirement 1.28). A category never read for the issue gets no row.
+ */
+function rowsWithAwaited(snapshot: SubscriptionDataRaw, earlier: SubscriptionDataRaw[]) {
+  const shown = categoryRows(snapshot);
+  const before = new Set(earlier.flatMap((s) => categoryRows(s).map((r) => r.label)));
+  return CATEGORIES.flatMap(([label]) => {
+    const row = shown.find((r) => r.label === label);
+    if (row) return [{ ...row, awaited: false }];
+    return before.has(label) ? [{ label, times: null, offered: null, bid: null, awaited: true }] : [];
+  });
+}
+
+const listed = (names: string[]): string =>
+  names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+
+/**
  * Times, shares offered and shares bid per category, all from ONE reading: the newest one that
- * has categories (a total-only reading must not blank the table). Never mixes readings.
+ * has categories (a total-only reading must not blank the table). Never mixes readings' figures.
  */
 export function SubscriptionCategoryTable({
   snapshots,
@@ -77,7 +94,7 @@ export function SubscriptionCategoryTable({
   const older = new Date(snapshot.timestamp).getTime() < new Date(newestFirst[0].timestamp).getTime();
   const oneBook = snapshot.scope === 'BSE_ONLY' ? 'BSE' : snapshot.scope === 'NSE_ONLY' ? 'NSE' : null;
   const reserved = isSme ? marketMakerShares(snapshot) : null;
-  const categories = categoryRows(snapshot);
+  const categories = rowsWithAwaited(snapshot, newestFirst.slice(newestFirst.indexOf(snapshot) + 1));
   const noOffered = isSme && oneBook === 'NSE' && categories.some((r) => present(r.bid) && !present(r.offered));
   // The bid book was read (sNII is there) but NII was left out: the maker's bid could not be removed.
   const niiWithheld = isSme && oneBook === 'NSE' && !present(snapshot.niiSharesBid) && !present(snapshot.niiSubscription) && present(snapshot.sNiiSharesBid);
@@ -91,9 +108,11 @@ export function SubscriptionCategoryTable({
   const rows = [
     // bNII and sNII are book-building parts of NII.
     ...categories.filter((r) => !(fixedPrice && SUB_ROWS.has(r.label))),
-    ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null }] : []),
-    { label: 'Total', times: snapshot.totalSubscription, offered: snapshot.sharesOffered, bid: snapshot.totalSharesBid },
+    ...(reserved ? [{ label: 'Market maker (reserved)', times: null, offered: reserved, bid: null, awaited: false }] : []),
+    { label: 'Total', times: snapshot.totalSubscription, offered: snapshot.sharesOffered, bid: snapshot.totalSharesBid, awaited: false },
   ];
+  // Where the NII note below already gives the reason, it is not repeated.
+  const awaited = rows.filter((r) => r.awaited && !(niiWithheld && (r.label === 'NII' || r.label === 'bNII'))).map((r) => labelOf(r.label));
 
   return (
     <div className="mt-3">
@@ -111,7 +130,7 @@ export function SubscriptionCategoryTable({
             {rows.map((r) => (
               <tr key={r.label} className={cn('border-b last:border-0', r.label === 'Total' && 'font-bold')}>
                 <td className={cn('py-1.5 pr-2', SUB_ROWS.has(r.label) && 'pl-3 text-muted-foreground')}>{labelOf(r.label)}</td>
-                <td className="py-1.5 pr-2 text-right">{times(r.times)}</td>
+                <td className="py-1.5 pr-2 text-right">{r.awaited ? 'Awaited' : times(r.times)}</td>
                 <td className="py-1.5 pr-2 text-right">{shares(r.offered)}</td>
                 <td className="py-1.5 text-right">{shares(r.bid)}</td>
               </tr>
@@ -121,6 +140,11 @@ export function SubscriptionCategoryTable({
       </div>
       {noOffered && (
         <p className="mt-1.5 text-xs text-muted-foreground">NSE does not publish shares offered by category for this issue.</p>
+      )}
+      {awaited.length > 0 && (
+        <p className="mt-1.5 text-xs text-muted-foreground">
+          {`${listed(awaited)} ${awaited.length === 1 ? 'is' : 'are'} awaited: the latest reading gives no figure for ${awaited.length === 1 ? 'it' : 'them'}.`}
+        </p>
       )}
       {niiWithheld && (
         <p className="mt-1.5 text-xs text-muted-foreground">NII bids are blank: NSE&apos;s figure can include the market maker&apos;s own bid, which we cannot tell apart.</p>

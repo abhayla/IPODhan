@@ -117,3 +117,32 @@ describe('SubscriptionCategoryTable, category bids without offered shares', () =
     expect(screen.queryByText(/does not publish/)).not.toBeInTheDocument();
   });
 });
+
+// E-final-sub-kept-when-category-missing, tester F2: final 5.89 with QIB, NII, Retail, then 5.92 read without NII.
+describe.each([
+  ['mainboard', false, 'CONSOLIDATED'],
+  ['NSE SME', true, 'NSE_ONLY'],
+  ['BSE SME', true, 'BSE_ONLY'],
+])('a category the page showed before is missing in the newer reading (%s)', (_name, isSme, scope) => {
+  const before = { id: 'a', timestamp: '2026-12-22T13:30:00.000Z', scope, qibSubscription: '6.00', niiSubscription: '7.00', retailSubscription: '5.50', totalSubscription: '5.89' };
+  const after = { id: 'b', timestamp: '2026-12-23T13:30:00.000Z', scope, qibSubscription: '6.00', retailSubscription: '5.60', totalSubscription: '5.92' };
+
+  it('keeps its row as awaited, with the reason', () => {
+    render(<SubscriptionCategoryTable snapshots={[after, before]} bothExchanges={false} isSme={isSme} />);
+    expect(cells('NII')).toEqual(['NII', 'Awaited', '–', '–']);
+    expect(screen.getByText('NII is awaited: the latest reading gives no figure for it.')).toBeInTheDocument();
+    expect(cells('Total')[1]).toBe('5.92x');
+    // Never read for this issue: no row.
+    expect(screen.queryByRole('row', { name: /^Employee\b/ })).not.toBeInTheDocument();
+  });
+
+  it('keeps the table order', () => {
+    render(<SubscriptionCategoryTable snapshots={[after, before]} bothExchanges={false} isSme={isSme} />);
+    expect(screen.getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell')[0].textContent)).toEqual(['QIB (ex anchor)', 'NII', 'Retail', 'Total']);
+  });
+
+  it('adds nothing when the newer reading has every category', () => {
+    render(<SubscriptionCategoryTable snapshots={[{ ...after, niiSubscription: '7.10' }, before]} bothExchanges={false} isSme={isSme} />);
+    expect(screen.queryByText(/awaited/i)).not.toBeInTheDocument();
+  });
+});
