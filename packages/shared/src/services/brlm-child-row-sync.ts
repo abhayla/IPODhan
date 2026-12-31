@@ -210,17 +210,22 @@ export async function applyAdminLeadManagerChange(
  * Requirement 8.5: a rename on the lead managers list edits the firm's row in place, so its SEBI number and
  * contact lines stay (the same as an edit on the intermediaries list). Removing and adding replaces the row.
  */
-export async function renameBrlmChildRow(tx: NodePgDatabase<typeof schema>, ipoId: string, from: string, to: string): Promise<void> {
+export async function renameBrlmChildRow(
+  tx: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  from: string,
+  to: string
+): Promise<{ before: string[]; after: string[] } | null> {
   const fromKey = rowKeyForName(from);
   const toKey = rowKeyForName(to);
-  if (fromKey === null || toKey === null || fromKey === toKey) return;
+  if (fromKey === null || toKey === null || fromKey === toKey) return null;
   const rows = await tx
     .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
     .from(ipoIntermediaries)
     .where(and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'BRLM')));
   const keyOf = (r: { key: string; name: string }) => (r.key !== '' ? r.key : rowKeyForName(r.name));
   const row = rows.find((r) => keyOf(r) === fromKey);
-  if (!row || rows.some((r) => keyOf(r) === toKey)) return;
+  if (!row || rows.some((r) => keyOf(r) === toKey)) return null;
   await tx.update(ipoIntermediaries).set({ name: to.trim(), normalizedName: toKey }).where(eq(ipoIntermediaries.id, row.id));
   if (row.key !== '') {
     await retireChildRowSources(tx, {
@@ -230,4 +235,5 @@ export async function renameBrlmChildRow(tx: NodePgDatabase<typeof schema>, ipoI
       reason: 'W8-03: the admin renamed this lead manager',
     });
   }
+  return { before: rows.map((r) => r.name), after: rows.map((r) => (r.id === row.id ? to.trim() : r.name)) };
 }

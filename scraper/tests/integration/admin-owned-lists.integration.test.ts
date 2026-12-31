@@ -595,11 +595,31 @@ describe.skipIf(!DATABASE_URL)('item 8 (OD-107): an admin-changed list is admin-
       expect((await readAdminList(db as never, IPO, 'lead_managers')).owned).toBe(false);
     });
 
-    it.each([false, true])('a rename on the lead managers list keeps the row and its contacts (intermediaries owned: %s)', async (owned) => {
+    const SEGMENTS = [
+      ['mainboard', { segment: 'MAINBOARD', category: 'MAINBOARD', listingExchanges: ['NSE', 'BSE'] }],
+      ['NSE SME', { segment: 'SME', category: 'SME', listingExchanges: ['NSE'] }],
+      ['BSE SME', { segment: 'SME', category: 'SME', listingExchanges: ['BSE'] }],
+    ] as unknown as Array<[string, Partial<typeof schema.ipos.$inferInsert>]>;
+
+    it.each(SEGMENTS)('%s: a first BRLM row added where none was stored keeps the names the page already shows', async (_seg, set) => {
+      await db.update(schema.ipos).set(set).where(eq(schema.ipos.id, IPO));
+      await db.delete(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+      await admin({ list: 'ipo_intermediaries', op: { kind: 'add', row: { role: 'BRLM', name: 'Kappa Bankers Limited' } } });
+      expect(await column()).toEqual([A, B, C, 'Kappa Bankers Limited']);
+      expect((await rows()).map((r) => r.name).sort()).toEqual([A, B, C, 'Kappa Bankers Limited'].sort());
+    });
+
+    it.each(SEGMENTS.flatMap(([seg, set]) => [false, true].map((owned) => [seg, owned, set] as const)))(
+      '%s: a rename on the lead managers list keeps the row and its contacts (intermediaries owned: %s)',
+      async (_seg, owned, set) => {
+      await db.update(schema.ipos).set(set).where(eq(schema.ipos.id, IPO));
       if (owned) await admin({ list: 'ipo_intermediaries', op: { kind: 'add', row: { role: 'ESCROW_BANK', name: 'Axis Bank Limited' } } });
       const to = 'Zeta Merchant Bankers Limited';
       expect((await admin({ list: 'lead_managers', op: { kind: 'edit', rowKey: listRowKey('lead_managers', { name: B }), row: { name: to } } })).kind).toBe('OK');
       expect((await rows()).map((r) => `${r.name}|${r.phone}`).sort()).toEqual([`${A}|022 1111`, `${C}|022 1111`, `${to}|022 1111`]);
-    });
+      const renameAudits = (await audits('ipo_intermediaries')).filter((a) => (a.details as { via?: string }).via === 'lead_managers');
+      expect(renameAudits).toHaveLength(owned ? 1 : 0);
+      }
+    );
   });
 });

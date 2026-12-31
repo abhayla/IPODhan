@@ -240,8 +240,17 @@ async function followBrlmRowsInLeadManagers(tx: Db, input: AdminListChangeInput,
   if (names.length === 0 && brlmNames(before).length === 0) return;
   const { ipoId, actor } = input;
   const column = await readList(tx, ipoId, 'lead_managers');
-  // Names keep the column's order (the page's summary names the first); new ones go last.
   const key = (name: string) => ADMIN_LIST_SPECS.lead_managers.key({ name });
+  // With no BRLM row stored the page shows the column's names, so a first BRLM row joins them: they get rows too.
+  if (brlmNames(before).length === 0) {
+    const have = new Set(names.map(key));
+    const shown = column.map((r) => String(r.name)).filter((name) => !have.has(key(name)));
+    if (shown.length > 0) {
+      await tx.insert(ipoIntermediaries).values(shown.map((name) => ({ ipoId, role: 'BRLM' as const, name, normalizedName: key(name) })));
+      names.push(...shown);
+    }
+  }
+  // Names keep the column's order (the page's summary names the first); new ones go last.
   const position = new Map(column.map((r, i) => [key(String(r.name)), i]));
   const next = [...names].sort((a, b) => (position.get(key(a)) ?? column.length) - (position.get(key(b)) ?? column.length));
   await IPORepository.applyAdminCorrigendumValue(tx, ipoId, 'leadManagers', next);
@@ -306,9 +315,10 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
         }
       }
       const now = await readDatabaseNow(tx);
+      let renamed: { before: string[]; after: string[] } | null = null;
       if (list === 'lead_managers' && op.kind === 'edit') {
         const i = before.findIndex((r) => spec.key(r) === op.rowKey);
-        await renameBrlmChildRow(tx as never, ipoId, String(before[i].name), String(next.rows[i].name));
+        renamed = await renameBrlmChildRow(tx as never, ipoId, String(before[i].name), String(next.rows[i].name));
       }
       await writeList(tx, ipoId, list, before, next.rows, now);
 
@@ -330,7 +340,7 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
       // reaches its BRLM rows here (an unowned one was synced by the column write above).
       if (list === 'lead_managers' && (await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries')).owned) {
         const brlm = await applyAdminLeadManagerChange(tx as never, ipoId, before.map((r) => String(r.name)), next.rows.map((r) => String(r.name)));
-        if (brlm.changed) {
+        if (brlm.changed || renamed) {
           await recomputeOpenListSuggestions(tx as never, { ipoId, list: 'ipo_intermediaries', adminRows: await readList(tx, ipoId, 'ipo_intermediaries'), by: actor.name });
           await tx.insert(auditLogs).values({
             timestamp: now,
@@ -339,7 +349,7 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
             ipoId,
             tableName: 'ipo_intermediaries',
             fieldName: ADMIN_LIST_SPECS.ipo_intermediaries.holdField,
-            oldValue: JSON.stringify(brlm.before.map((n) => `${n} (BRLM)`)),
+            oldValue: JSON.stringify((renamed?.before ?? brlm.before).map((n) => `${n} (BRLM)`)),
             newValue: JSON.stringify(brlm.after.map((n) => `${n} (BRLM)`)),
             details: { list: 'ipo_intermediaries', op: op.kind, via: 'lead_managers', reason: op.kind === 'remove' ? op.reason.trim() : null, entryPoint: input.entryPoint, adminId: actor.adminId },
             ipAddress: input.ipAddress ?? null,
