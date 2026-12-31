@@ -905,8 +905,9 @@ export async function valuesCheck({ before, candidate, liveSha, outDir, run = ru
   const { code, out } = await run('scripts/audit-release-values.mjs', ['--prod', PROD, '--staging', STAGING, '--test-before', before, '--candidate', candidate, '--out', dir, '--gate']);
   const all = out.trim().split('\n');
   // Each kind has its own cap, so a long list of one never hides another.
-  const named = ['NOT A PASS:', 'DEPLOY FAIL ', 'TO JUDGE ', 'LIVE DIFFERENCE '].flatMap((p) => capped(all.filter((l) => l.startsWith(p)), 40));
-  const lines = [...named, ...all.slice(-8).filter((l) => !named.includes(l))];
+  const kinds = ['NOT A PASS:', 'DEPLOY FAIL ', 'TO JUDGE ', 'LIVE DIFFERENCE '];
+  const named = kinds.flatMap((p) => capped(all.filter((l) => l.startsWith(p)), 40));
+  const lines = [...named, ...all.slice(-8).filter((l) => !kinds.some((p) => l.startsWith(p)))];
   const report = existsSync(`${dir}/release-values.md`) ? ['full list: release-values.md in the run artifact'] : [];
   if (code === 0) return check(VALUES_CHECK, 'PASS', [...lines, ...report]);
   return check(VALUES_CHECK, 'FAIL', [code === 1 ? 'the deploy or its data run turned a value blank or wrong' : `the run is not trusted (exit ${code})`, ...lines, ...report]);
