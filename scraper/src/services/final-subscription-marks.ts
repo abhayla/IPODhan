@@ -4,9 +4,9 @@
  * shown, and the page prints the source's time, never the stored one (R-PR2171 W9).
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { SUBSCRIPTION_CONFIRMED_METHOD, ownReadingLineage, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 
-export { isTimedAfterExchangeClose } from '@ipodhan/shared/utils/subscription-finality';
+export { isTimedAfterExchangeClose, ownReadingLineage } from '@ipodhan/shared/utils/subscription-finality';
 
 /** An exchange reading as stored by the pass; not final until another read agrees. */
 export const SUBSCRIPTION_READ_METHOD = 'final-subscription-read';
@@ -30,19 +30,6 @@ export function isUntimedReading(marker: Marker, snapshotId: string): boolean {
 /** Nothing more to ask: recorded final, or a Chittorgarh reading the exchange has agreed with. */
 export const isSettled = (f: SubscriptionFinality): boolean =>
   f.state === 'confirmed' || (f.state === 'chittorgarh' && !!f.exchangeAgreed);
-
-/** What a mark says about one reading. */
-const READING_KEYS = ['method', 'readAt', 'asOn', 'basis', 'agreedWith', 'exchangeAgreed', 'computedFromBids', 'url', 'fetchedAt', 'untimed'];
-
-/**
- * The repository merges a new lineage into the stored one, so a mark for another reading must blank what it does
- * not say itself; otherwise the new reading inherits the old one's agreement with Chittorgarh and its time.
- */
-export function ownReadingLineage(prior: Marker, snapshotId: string, lineage: object): object {
-  const held = prior?.dataLineage as Record<string, unknown> | null | undefined;
-  if (!held || held.snapshotId === snapshotId) return lineage;
-  return { ...Object.fromEntries(READING_KEYS.filter((k) => held[k] != null).map((k) => [k, null])), ...lineage };
-}
 
 const write = (store: MarkStore, ipoId: string, source: string, confidence: number, dataLineage: object) =>
   store.trackFieldUpdate({

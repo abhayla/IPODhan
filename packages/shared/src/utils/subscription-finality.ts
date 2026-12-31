@@ -49,3 +49,16 @@ export function isShownAsFinal(finality: SubscriptionFinality, closeDate: string
   if (finality.state !== 'chittorgarh') return false;
   return !!finality.exchangeAgreed || (!!finality.asOn && !!closeDate && isTimedAfterExchangeClose(closeDate, finality.asOn));
 }
+
+/** What a mark says about one reading. */
+const READING_KEYS = ['method', 'readAt', 'asOn', 'basis', 'agreedWith', 'exchangeAgreed', 'computedFromBids', 'url', 'fetchedAt', 'untimed'];
+
+/**
+ * The repository merges a new lineage into the stored one, so a mark for another reading must blank what it does
+ * not say itself; otherwise the new reading inherits the old one's agreement with Chittorgarh and its time.
+ */
+export function ownReadingLineage(prior: { dataLineage?: unknown } | null | undefined, snapshotId: string, lineage: object): object {
+  const held = prior?.dataLineage as Record<string, unknown> | null | undefined;
+  if (!held || held.snapshotId === snapshotId) return lineage;
+  return { ...Object.fromEntries(READING_KEYS.filter((k) => held[k] != null).map((k) => [k, null])), ...lineage };
+}

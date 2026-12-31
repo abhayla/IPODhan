@@ -1,5 +1,4 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
-import { ownReadingLineage } from './final-subscription-marks.js';
 import { subscriptionContext, subscriptionRows } from './subscription-new-field.js';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
@@ -7,7 +6,7 @@ import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/service
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
-import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { ownReadingLineage, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
