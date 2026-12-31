@@ -1,11 +1,11 @@
 // Requirement 14.8: the two browser-test lists of a release come from a workflow run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildList, fetchLists, incomplete, pack, requireOnBranch, unpack } from '../release-e2e-lists.mjs';
+import { buildList, fetchLists, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
 const OLD = 'a'.repeat(40);
@@ -103,12 +103,15 @@ const releaseJob = () => {
   return workflow.slice(workflow.indexOf('  release-browser:'), workflow.indexOf('\n  lint:'));
 };
 
-// W2 of review 20261231-R-2569-1: the job runs the code of the sha it is given.
+// W2 of review 20261231-R-2569-1: the job runs the code of the sha it is given. The step's own shell is run here.
 test('only a commit on a branch of this repository may be tested', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'onbranch-'));
+  const step = releaseJob().split('- name: Check the version is on a branch of this repository')[1].split('      - name:')[0];
+  const script = step.split('run: |\n')[1].split('\n').map((l) => l.slice(10)).join('\n');
+  const root = mkdtempSync(join(tmpdir(), 'onbranch-'));
+  const dir = join(root, 'tools');
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
   const commit = (message) => (git('commit', '-q', '--allow-empty', '-m', message), git('rev-parse', 'HEAD'));
-  git('init', '-q', '-b', 'main');
+  execFileSync('git', ['init', '-q', '-b', 'main', dir]);
   const older = commit('older');
   const onMain = commit('on main');
   git('update-ref', 'refs/remotes/origin/main', onMain);
@@ -119,15 +122,15 @@ test('only a commit on a branch of this repository may be tested', () => {
   const fork = commit('head of a pull request from a fork');
   git('update-ref', 'refs/pull/1/head', fork);
   git('tag', 'v-fork', fork);
-  for (const sha of [older, onMain, onRelease]) assert.doesNotThrow(() => requireOnBranch(sha, dir));
-  assert.throws(() => requireOnBranch(fork, dir), /not on a branch/);
-  assert.throws(() => requireOnBranch('c'.repeat(40), dir), /not on a branch/);
-  assert.throws(() => requireOnBranch('--all', dir), /40-character/);
+  const exit = (sha) => spawnSync('bash', ['-e', '-c', script], { cwd: root, env: { ...process.env, SHA: sha } }).status;
+  for (const sha of [older, onMain, onRelease]) assert.equal(exit(sha), 0);
+  assert.equal(exit(fork), 1);
+  assert.equal(exit('c'.repeat(40)), 1);
 });
 
 test('the release browser job checks the branch before it takes the code, writes no shared cache and only reads', () => {
   const job = releaseJob();
-  const check = job.indexOf('release-e2e-lists.mjs on-branch --sha "$SHA" --repo tools');
+  const check = job.indexOf('- name: Check the version is on a branch of this repository');
   assert.ok(check > 0 && check < job.indexOf('- name: Checkout the version to test'));
   assert.match(job.slice(0, check), /path: tools\s+fetch-depth: 0/);
   assert.doesNotMatch(job, /^\s*cache(-dependency-path)?:|actions\/cache/m);

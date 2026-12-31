@@ -5,7 +5,6 @@
 //
 //   convert --listing <list.json> --run <report.json> --sha <sha> --out <file>
 //   pack <side> <file>                     prints the list into the job log (artifacts cannot be downloaded from cloud)
-//   on-branch --sha <sha> --repo <dir>     refuses a commit that is not on a branch of this repository (before its code runs)
 //   fetch --run <run id> --candidate <sha> --live <sha> --out <dir>
 //     writes <dir>/live.json, <dir>/candidate.json and <dir>/candidate-full-run.log (the full_run_log the repeat rule
 //     for unstable tests reads, release-repeat-runs.mjs). Reads each job's whole log: `gh run view --log` cuts it.
@@ -101,18 +100,6 @@ export function unpack(log, sides = SIDES) {
   return lists;
 }
 
-/** `dir` is a checkout with the full history of every branch. A fork's commit or a pull-request ref is on none of them. */
-export function requireOnBranch(sha, dir) {
-  if (!SHA.test(sha)) throw new Error(`a full 40-character sha is needed, got '${sha}'`);
-  let branches = '';
-  try {
-    branches = execFileSync('git', ['-C', dir, 'for-each-ref', `--contains=${sha}`, '--format=%(refname)', 'refs/remotes/origin'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-  } catch {
-    // git does not know the commit at all: no branch brought it.
-  }
-  if (!branches) throw new Error(`${sha} is not on a branch of this repository, so none of its code is run`);
-}
-
 // Only test.yml on main builds the sample data and the lists with reviewed tools; its run name carries the candidate.
 function refusal(run, candidate) {
   if (run.repository?.full_name !== REPO || run.head_repository?.full_name !== REPO) return 'it is from another repository';
@@ -170,12 +157,9 @@ function main([command, ...rest]) {
     if (why) throw new Error(`not a finished run: ${why}`);
   } else if (command === 'pack') {
     console.log(pack(rest[0], json(rest[1])));
-  } else if (command === 'on-branch') {
-    requireOnBranch(arg('sha'), arg('repo'));
-    console.log(`${arg('sha')} is on a branch of this repository`);
   } else if (command === 'fetch') {
     fetchLists({ runId: arg('run'), candidate: arg('candidate'), live: arg('live'), out: arg('out') });
-  } else throw new Error('usage: release-e2e-lists.mjs convert|pack|on-branch|fetch');
+  } else throw new Error('usage: release-e2e-lists.mjs convert|pack|fetch');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

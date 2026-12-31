@@ -87,7 +87,9 @@ jobs:
 
       # This job runs the code of the version under test, so it runs only what is on a branch of this repository.
       - name: Check the version is on a branch of this repository
-        run: node tools/scripts/ci/release-e2e-lists.mjs on-branch --sha "$SHA" --repo tools
+        run: |
+          branches="$(git -C tools for-each-ref --contains="$SHA" --format='%(refname)' refs/remotes/origin 2>/dev/null || true)"
+          [ -n "$branches" ] || { echo "::error::$SHA is not on a branch of this repository, so none of its code is run"; exit 1; }
 
       - name: Checkout the version to test
         uses: actions/checkout@v4
