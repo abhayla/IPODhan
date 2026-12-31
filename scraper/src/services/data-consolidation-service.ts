@@ -2822,7 +2822,6 @@ export class DataConsolidationService {
         incomingSource,
         heldDates: params.heldDates,
         incomingDates: params.incomingDates,
-        band: params.band,
         evidence: params.ladderEvidence ?? [],
       });
       if (refused) return refused;
@@ -2908,7 +2907,7 @@ export class DataConsolidationService {
    * provenance repository writes to. 'UNKNOWN' when that database is not reachable from here or the
    * read fails — the caller then keeps POSTPONED (fail closed).
    */
-  /** D27: the RHP's designated exchange of a live mainboard IPO, read only when a date is offered. */
+  /** D27: the RHP's designated exchange of a live mainboard IPO, read only when a date, band or lot is offered. */
   private async readDesignatedExchange(input: ConsolidateIPODataInput): Promise<string | null> {
     const exec = this.fieldSourcesRepository?.db;
     const hasDate = ['openDate', 'closeDate', ...LIVE_TERM_FIELDS].some((f) => f in input.incomingData);
@@ -3044,14 +3043,16 @@ export class DataConsolidationService {
     const held = params.band.held[otherEnd];
     const offered = toFiniteNumber(params.band.incoming[otherEnd]);
     const heldValue = toFiniteNumber(held?.value);
+    // A record that states one end only (the field-plan walk) says nothing about the pair: a stored other
+    // end would give a band no source states, so the stored band stays and the difference is listed.
+    if (offered === null && heldValue !== null) return 'KEEP';
     if (offered !== null && heldValue !== null && offered !== heldValue && held?.source) {
       const other = decide(otherEnd, held.source);
       if (other !== 'REPLACE') return other ?? 'KEEP';
     }
     const mine = toFiniteNumber(params.incomingValue);
-    const next = offered ?? heldValue;
-    if (mine === null || next === null) return verdict;
-    const [min, max] = params.fieldName === 'priceRangeMin' ? [mine, next] : [next, mine];
+    if (mine === null || offered === null) return verdict;
+    const [min, max] = params.fieldName === 'priceRangeMin' ? [mine, offered] : [offered, mine];
     return min > max ? 'KEEP' : 'REPLACE';
   }
 
@@ -3118,7 +3119,6 @@ export class DataConsolidationService {
     incomingSource: ScraperSource;
     heldDates?: HeldDateSet;
     incomingDates?: IncomingDateSet;
-    band?: BandContext;
     evidence: StatusEvidence[];
   }): Promise<FieldConsolidationResult | null> {
     const { ipoId, storedValue, existingSource, incomingValue, incomingSource } = params;

@@ -48,6 +48,20 @@ async function says(source: Source, ipo: H.Ipo, t: Partial<Terms>, docType: 'RHP
   }, docType);
 }
 
+/** The field-plan walk's write door: one field per call. An exchange's own record always states both ends. */
+async function walkWrites(source: 'NSE' | 'BSE', ipo: H.Ipo, end: { floor?: number; cap?: number }) {
+  const Ctor = (source === 'NSE' ? env.nseO.NSEScraperOrchestratorV2 : env.bseO.BSEScraperOrchestratorV2) as unknown as new () => any;
+  const [row] = (await env.db.select().from(env.schema.ipos)).filter((r) => r.id === ipo.id);
+  const field = end.floor === undefined ? 'priceRangeMax' : 'priceRangeMin';
+  const orchestrator = new Ctor();
+  orchestrator.initializeServices(); // what run() does before it writes
+  const r = await orchestrator.consolidationOrchestrator.consolidatedUpsertIPO(
+    { id: ipo.id, companyName: row.companyName, symbol: row.symbol, offeringType: row.offeringType, segment: row.segment, [field]: end.floor ?? end.cap },
+    source, 100, row, [field]
+  );
+  expect(r?.skipped, r?.skipReason).toBeFalsy();
+}
+
 const stored = async (ipo: H.Ipo) => {
   const s = await H.stored(env, ipo);
   return `${s.band[0]}-${s.band[1]}x${s.lot}`;
@@ -101,6 +115,20 @@ for (const type of ['MB', 'NSE', 'BSE'] as H.Type[]) {
       const ipo = await seed(type, 'OPEN', holder, oldTerms(type));
       await says(own, ipo, { floor: 120, cap: 110 });
       expect((await H.stored(env, ipo)).band).toEqual([100, 105]);
+    });
+
+    // The field-plan walk offers one end per write, so a lone end must never pair with the stored other end.
+    it.each([
+      { holder: 'CG', writer: own, ends: [{ floor: 90 }, { floor: 103 }, { cap: 115 }, { cap: 102 }] },
+      { holder: 'CG', writer: 'DOC', ends: [{ floor: 90 }, { floor: 103 }, { cap: 115 }, { cap: 102 }] },
+      { holder: 'DOC', writer: own, ends: [{ floor: 90 }, { cap: 115 }] },
+    ] as const)('one end alone from $writer never moves a $holder band', async ({ holder, writer, ends }) => {
+      for (const end of ends) {
+        await env.db.execute(sql`truncate table ipos cascade`);
+        const ipo = await seed(type, 'OPEN', holder, oldTerms(type));
+        for (let i = 0; i < 2; i++) await (writer === 'DOC' ? says(writer, ipo, end) : walkWrites(writer, ipo, end));
+        expect((await H.stored(env, ipo)).band, JSON.stringify(end)).toEqual([100, 105]);
+      }
     });
 
     it('an admin value stays', async () => {
