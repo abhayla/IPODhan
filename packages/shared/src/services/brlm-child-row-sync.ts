@@ -205,3 +205,29 @@ export async function applyAdminLeadManagerChange(
   });
   return { changed, before: stored.map((r) => r.name), after: [...result.values()] };
 }
+
+/**
+ * Requirement 8.5: a rename on the lead managers list edits the firm's row in place, so its SEBI number and
+ * contact lines stay (the same as an edit on the intermediaries list). Removing and adding replaces the row.
+ */
+export async function renameBrlmChildRow(tx: NodePgDatabase<typeof schema>, ipoId: string, from: string, to: string): Promise<void> {
+  const fromKey = rowKeyForName(from);
+  const toKey = rowKeyForName(to);
+  if (fromKey === null || toKey === null || fromKey === toKey) return;
+  const rows = await tx
+    .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
+    .from(ipoIntermediaries)
+    .where(and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'BRLM')));
+  const keyOf = (r: { key: string; name: string }) => (r.key !== '' ? r.key : rowKeyForName(r.name));
+  const row = rows.find((r) => keyOf(r) === fromKey);
+  if (!row || rows.some((r) => keyOf(r) === toKey)) return;
+  await tx.update(ipoIntermediaries).set({ name: to.trim(), normalizedName: toKey }).where(eq(ipoIntermediaries.id, row.id));
+  if (row.key !== '') {
+    await retireChildRowSources(tx, {
+      ipoId,
+      tableName: 'ipo_intermediaries',
+      rowKeys: [`BRLM:${row.key}`],
+      reason: 'W8-03: the admin renamed this lead manager',
+    });
+  }
+}

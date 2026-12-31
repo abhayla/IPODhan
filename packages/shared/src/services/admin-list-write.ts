@@ -40,7 +40,7 @@ import {
 import { rowKeyForName } from '../utils/company-name-normalizer';
 import { headingHashForRiskFactor } from '../utils/risk-factor-heading-key';
 import { ADMIN_LIST_SPECS, lockAndReadListOwnership, recomputeOpenListSuggestions, upsertListHold, type AdminListName } from './admin-list-hold';
-import { applyAdminLeadManagerChange } from './brlm-child-row-sync';
+import { applyAdminLeadManagerChange, renameBrlmChildRow } from './brlm-child-row-sync';
 import type { AdminActor } from './admin-field-write';
 import { IPORepository } from '../repositories/ipo-repository';
 
@@ -213,6 +213,61 @@ async function writeList(tx: Db, ipoId: string, list: AdminListName, before: rea
   }
 }
 
+const brlmNames = (rows: readonly Row[]) => rows.filter((r) => r.role === 'BRLM').map((r) => String(r.name));
+
+/** The `field_sources` ADMIN row of `ipos.leadManagers`, as any `ipos` field gets (§2.7). */
+async function stampAdminLeadManagers(tx: Db, input: AdminListChangeInput, previous: readonly Row[], now: Date): Promise<void> {
+  const { ipoId, actor } = input;
+  const lineage = { method: 'ADMIN_LIST', entryPoint: input.entryPoint, by: actor.name, adminId: actor.adminId };
+  const previousValue = JSON.stringify(previous.map((r) => String(r.name)));
+  await tx
+    .insert(fieldSources)
+    .values({ ipoId, tableName: 'ipos', rowKey: '', fieldName: 'leadManagers', source: 'ADMIN', dataLineage: lineage, previousValue, updatedBy: actor.name, updatedAt: now } as never)
+    .onConflictDoUpdate({
+      target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
+      set: { source: 'ADMIN', dataLineage: lineage, previousValue, updatedBy: actor.name, updatedAt: now } as never,
+    });
+}
+
+/**
+ * Requirement 8.5: the other direction. The page reads lead managers from the BRLM rows AND from
+ * `ipos.lead_managers`, so a save of the intermediaries list writes and holds the column too; a later
+ * different list is then a suggestion, and an emptied list stays empty. An IPO with no BRLM row before
+ * or after the save keeps its column (the page reads only the column there).
+ */
+async function followBrlmRowsInLeadManagers(tx: Db, input: AdminListChangeInput, before: readonly Row[], after: readonly Row[], now: Date): Promise<void> {
+  const names = brlmNames(after);
+  if (names.length === 0 && brlmNames(before).length === 0) return;
+  const { ipoId, actor } = input;
+  const column = await readList(tx, ipoId, 'lead_managers');
+  // Names keep the column's order (the page's summary names the first); new ones go last.
+  const key = (name: string) => ADMIN_LIST_SPECS.lead_managers.key({ name });
+  const position = new Map(column.map((r, i) => [key(String(r.name)), i]));
+  const next = [...names].sort((a, b) => (position.get(key(a)) ?? column.length) - (position.get(key(b)) ?? column.length));
+  await IPORepository.applyAdminCorrigendumValue(tx, ipoId, 'leadManagers', next);
+  await upsertListHold(tx as never, { ipoId, list: 'lead_managers', by: actor.name, editNote: 'Follows the intermediaries list save', at: now });
+  await recomputeOpenListSuggestions(tx as never, { ipoId, list: 'lead_managers', adminRows: next.map((name) => ({ name })), by: actor.name });
+  const oldValue = JSON.stringify(column.map((r) => String(r.name)));
+  const newValue = JSON.stringify(next);
+  if (oldValue === newValue) return;
+  await stampAdminLeadManagers(tx, input, column, now);
+  await tx.insert(auditLogs).values({
+    timestamp: now,
+    adminUser: actor.name,
+    actionType: ADMIN_LIST_AUDIT_ACTION,
+    ipoId,
+    tableName: ADMIN_LIST_SPECS.lead_managers.holdTable,
+    fieldName: ADMIN_LIST_SPECS.lead_managers.holdField,
+    oldValue,
+    newValue,
+    details: { list: 'lead_managers', op: input.op.kind, via: 'ipo_intermediaries', reason: input.op.kind === 'remove' ? input.op.reason.trim() : null, entryPoint: input.entryPoint, adminId: actor.adminId },
+    ipAddress: input.ipAddress ?? null,
+    userAgent: input.userAgent ?? null,
+    success: true,
+    createdAt: now,
+  });
+}
+
 export async function writeAdminListChange(db: Db, input: AdminListChangeInput): Promise<AdminListChangeResult> {
   const { ipoId, list, op, actor } = input;
   if (!(list in ADMIN_LIST_SPECS)) return { kind: 'INVALID', reason: `unknown list "${list}"` };
@@ -251,6 +306,10 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
         }
       }
       const now = await readDatabaseNow(tx);
+      if (list === 'lead_managers' && op.kind === 'edit') {
+        const i = before.findIndex((r) => spec.key(r) === op.rowKey);
+        await renameBrlmChildRow(tx as never, ipoId, String(before[i].name), String(next.rows[i].name));
+      }
       await writeList(tx, ipoId, list, before, next.rows, now);
 
       const labels = (rows: readonly Row[]) => rows.map((r) => spec.label(r));
@@ -264,17 +323,8 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
       // #1294 item 2: open document-list suggestions follow the admin's list as it is now.
       await recomputeOpenListSuggestions(tx as never, { ipoId, list, adminRows: await readList(tx, ipoId, list), by: actor.name });
 
-      if (list === 'lead_managers') {
-        const lineage = { method: 'ADMIN_LIST', entryPoint: input.entryPoint, by: actor.name, adminId: actor.adminId };
-        const previousValue = JSON.stringify(before.map((r) => String(r.name)));
-        await tx
-          .insert(fieldSources)
-          .values({ ipoId, tableName: 'ipos', rowKey: '', fieldName: 'leadManagers', source: 'ADMIN', dataLineage: lineage, previousValue, updatedBy: actor.name, updatedAt: now } as never)
-          .onConflictDoUpdate({
-            target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
-            set: { source: 'ADMIN', dataLineage: lineage, previousValue, updatedBy: actor.name, updatedAt: now } as never,
-          });
-      }
+      if (list === 'lead_managers') await stampAdminLeadManagers(tx, input, before, now);
+      if (list === 'ipo_intermediaries') await followBrlmRowsInLeadManagers(tx, input, before, next.rows, now);
 
       // 8.5: an admin-owned intermediaries list is not rebuilt from the column, so this save's own change
       // reaches its BRLM rows here (an unowned one was synced by the column write above).

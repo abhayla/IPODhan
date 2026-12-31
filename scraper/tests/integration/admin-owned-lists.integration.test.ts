@@ -539,4 +539,67 @@ describe.skipIf(!DATABASE_URL)('item 8 (OD-107): an admin-changed list is admin-
       expect(await audits('ipo_intermediaries')).toHaveLength(auditsBefore + 1);
     });
   });
+
+  /**
+   * W8-03 (8.5), tester FAIL of 31 Dec: an edit on the INTERMEDIARIES list changed the BRLM rows only, so
+   * the column the page also reads kept the old names and stayed open to every writer.
+   */
+  describe('W8-03: an intermediaries list save writes and holds ipos.lead_managers', () => {
+    const [A, B, C] = ['Alpha Capital Limited', 'Beta Securities Limited', 'Gamma Advisors Limited'];
+    const other = ['Delta Finserv Limited', 'Epsilon Corporate Advisors Limited'];
+    const key = (name: string) => listRowKey('ipo_intermediaries', { role: 'BRLM', name });
+    const column = async () => (await db.select({ l: schema.ipos.leadManagers }).from(schema.ipos).where(eq(schema.ipos.id, IPO)))[0].l;
+    const rows = async () => db.select().from(schema.ipoIntermediaries).where(and(eq(schema.ipoIntermediaries.ipoId, IPO), eq(schema.ipoIntermediaries.role, 'BRLM')));
+    const reread = async (names: string[]) => {
+      for (let i = 0; i < 2; i++) {
+        await new IPORepository(db as never, noRedis).update(IPO, { leadManagers: names }, { honourProtection: { source: 'BSE' } });
+        await recordDiscoveredLeadManagers({ invalidateIpoCache: async () => undefined } as never, IPO, names, 'BSE', db as never);
+      }
+    };
+    beforeEach(async () => {
+      await db.update(schema.ipos).set({ leadManagers: [A, B, C] }).where(eq(schema.ipos.id, IPO));
+      await db.transaction((tx) => syncBrlmChildRows(tx as never, IPO, [A, B, C]));
+      await db.update(schema.ipoIntermediaries).set({ phone: '022 1111' }).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+    });
+
+    const edits = {
+      remove: { op: () => ({ kind: 'remove' as const, rowKeys: [key(B)], reason: 'not a lead manager' }), want: [A, C] },
+      add: { op: () => ({ kind: 'add' as const, row: { role: 'BRLM', name: 'Kappa Bankers Limited' } }), want: [A, B, C, 'Kappa Bankers Limited'] },
+      respell: { op: () => ({ kind: 'edit' as const, rowKey: key(A), row: { name: 'Alpha Capital (India) Limited' } }), want: ['Alpha Capital (India) Limited', B, C] },
+      emptied: { op: () => ({ kind: 'remove' as const, rowKeys: [key(A), key(B), key(C)], reason: 'none named' }), want: [] as string[] },
+      roleChange: { op: () => ({ kind: 'edit' as const, rowKey: key(B), row: { role: 'SYNDICATE' } }), want: [A, C] },
+    };
+    it.each(Object.entries(edits))('%s: column equals the BRLM rows and survives a same, other, shorter and empty re-read', async (_name, e) => {
+      expect((await admin({ list: 'ipo_intermediaries', op: e.op() })).kind).toBe('OK');
+      expect(await column()).toEqual(e.want);
+      for (const incoming of [e.want, other, e.want.slice(0, 1), []]) {
+        await reread(incoming);
+        expect(await column()).toEqual(e.want);
+        expect((await rows()).map((r) => r.name).sort()).toEqual([...e.want].sort());
+      }
+    });
+
+    it('a different re-read list is one suggestion; the same list is none', async () => {
+      await admin({ list: 'ipo_intermediaries', op: edits.remove.op() });
+      await reread([A, C]);
+      expect(await suggestions('ipos')).toHaveLength(0);
+      await reread(other);
+      expect((await suggestions('ipos')).map((s) => s.source2)).toEqual(['BSE']);
+      expect((await audits('ipos'))[0].details).toMatchObject({ via: 'ipo_intermediaries', reason: 'not a lead manager' });
+    });
+
+    it('an edit of another role on an IPO with no BRLM rows leaves the column alone and unheld', async () => {
+      await db.delete(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+      await admin({ list: 'ipo_intermediaries', op: { kind: 'add', row: { role: 'ESCROW_BANK', name: 'Axis Bank Limited' } } });
+      expect(await column()).toEqual([A, B, C]);
+      expect((await readAdminList(db as never, IPO, 'lead_managers')).owned).toBe(false);
+    });
+
+    it.each([false, true])('a rename on the lead managers list keeps the row and its contacts (intermediaries owned: %s)', async (owned) => {
+      if (owned) await admin({ list: 'ipo_intermediaries', op: { kind: 'add', row: { role: 'ESCROW_BANK', name: 'Axis Bank Limited' } } });
+      const to = 'Zeta Merchant Bankers Limited';
+      expect((await admin({ list: 'lead_managers', op: { kind: 'edit', rowKey: listRowKey('lead_managers', { name: B }), row: { name: to } } })).kind).toBe('OK');
+      expect((await rows()).map((r) => `${r.name}|${r.phone}`).sort()).toEqual([`${A}|022 1111`, `${C}|022 1111`, `${to}|022 1111`]);
+    });
+  });
 });
