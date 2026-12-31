@@ -92,6 +92,10 @@ const isWritten = (v: string | undefined) => (v?.trim().split(/\s+/).filter(Bool
 const MIN_ISSUE_SIZE_RUPEES = 10_000_000;
 /** The money one lot costs, in rupees. Outside this a lot or price is in the wrong unit (paise, an amount, lots). */
 const LOT_VALUE_RUPEES = { min: 5_000, max: 1_000_000 };
+/** With no sound lot to check against, a price above this is taken as paise or an amount (IPO prices stay well below). */
+const MAX_UNCHECKED_PRICE = 5_000;
+/** An extension is filed by the close day, so a date correction cannot reopen an issue closed longer ago. */
+const REOPEN_DAYS = 7;
 /** Rs crore: at or above this a rupee figure was typed. */
 const MAX_CRORE = 10_000_000;
 
@@ -111,18 +115,27 @@ function lotValue(row: StoredIpo, priceField: 'issuePrice' | 'priceRangeMax'): n
 }
 const outsideLot = (v: number | null) => v !== null && (v < LOT_VALUE_RUPEES.min || v > LOT_VALUE_RUPEES.max);
 
-/** A stored pair that is already implausible does not block correcting one of its two sides. */
+/** A typed lot is always judged; a price is judged by the stored lot, or by an absolute limit when that lot cannot. */
 function unitProblem(stored: StoredIpo, next: StoredIpo, changed: ReadonlySet<keyof StoredIpo>): string | null {
   if (changed.has('issueSize') && next.issueSize !== null && next.issueSize < MIN_ISSUE_SIZE_RUPEES) {
     return `issue size is written in rupees; ${next.issueSize} looks like a crore or lakh figure`;
   }
-  if (!(['lotSize', 'priceRangeMin', 'priceRangeMax', 'issuePrice'] as const).some((f) => changed.has(f))) return null;
+  const prices = (['priceRangeMin', 'priceRangeMax', 'issuePrice'] as const).filter((f) => changed.has(f));
+  if (!changed.has('lotSize') && prices.length === 0) return null;
   const priceField = changed.has('issuePrice') ? 'issuePrice' : 'priceRangeMax';
   const value = lotValue(next, priceField);
-  if (outsideLot(value) && !outsideLot(lotValue(stored, priceField))) {
-    return `one lot would cost ${value} rupees (expected ${LOT_VALUE_RUPEES.min} to ${LOT_VALUE_RUPEES.max}): check the unit of the lot (shares) and the price (rupees)`;
+  const outside = () => `one lot would cost ${value} rupees (expected ${LOT_VALUE_RUPEES.min} to ${LOT_VALUE_RUPEES.max}): check the unit of the lot (shares) and the price (rupees)`;
+  if (changed.has('lotSize')) {
+    if (next.lotSize === null) return null;
+    if (value === null) return 'there is no stored price to check the lot against: correct the price first';
+    return outsideLot(value) ? outside() : null;
   }
-  return null;
+  const before = lotValue(stored, priceField);
+  if (value === null || outsideLot(before)) {
+    const high = prices.map((f) => next[f]).find((p) => p !== null && p !== undefined && p > MAX_UNCHECKED_PRICE);
+    return high ? `${high} is not a price in rupees that can be checked here (above ${MAX_UNCHECKED_PRICE}): check the unit` : null;
+  }
+  return outsideLot(value) ? outside() : null;
 }
 
 const no = (reason: string): CorrectionPlan => ({ ok: false, reason });
@@ -264,8 +277,12 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo, today:
   if (changes.length === 0) return no('nothing to change: the value is already stored');
   const next = { ...stored, ...Object.fromEntries(changes.map((c) => [c.fieldName, c.value])) } as StoredIpo;
   const changed = new Set(changes.map((c) => c.fieldName));
+  if (!excepted && (stored.status === 'LISTED' || stored.status === 'DELISTED' || (stored.listingDate !== null && stored.listingDate <= today))) {
+    return no("this IPO is listed, so it is not open: fix the cause, or give the coordinator's written exception");
+  }
   // A date correction counts by the stored dates or the corrected ones: an extended issue reads closed until corrected.
-  if (!excepted && !isOpenOrOpensSoon(stored, today) && !isOpenOrOpensSoon(next, today)) {
+  const reopens = (stored.closeDate === null || stored.closeDate >= addDays(today, -REOPEN_DAYS)) && isOpenOrOpensSoon(next, today);
+  if (!excepted && !isOpenOrOpensSoon(stored, today) && !reopens) {
     return no(`this IPO is not open and does not open within ${OPENS_WITHIN_DAYS} days (open ${show(stored.openDate)}, close ${show(stored.closeDate)}, today ${today}): fix the cause, or give the coordinator's written exception`);
   }
 

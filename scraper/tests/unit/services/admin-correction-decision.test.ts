@@ -187,7 +187,7 @@ describe('one IPO is corrected only when the rule allows it (requirement 13.1, D
   it('refuses one opening in 3 days, a closed one, a listed one and one with no dates, saying why', () => {
     expect(why(run({}, on('2027-01-03', '2027-01-07')))).toMatch(/not open and does not open within 2 days.*2027-01-03/);
     expect(why(run({}, on('2026-12-24', '2026-12-30', { status: 'CLOSED' })))).toMatch(/not open/);
-    expect(why(run({}, on('2022-02-03', '2022-02-08', { listingDate: '2022-02-16', status: 'LISTED' })))).toMatch(/not open/);
+    expect(why(run({}, on('2022-02-03', '2022-02-08', { listingDate: '2022-02-16', status: 'LISTED' })))).toMatch(/listed/);
     expect(why(run({}, on(null, null, { status: 'UPCOMING' })))).toMatch(/not open/);
     expect(why(run({}, on('2026-12-30', null)))).toMatch(/not open/);
   });
@@ -251,6 +251,28 @@ describe('one IPO is corrected only when the rule allows it (requirement 13.1, D
     expect(why(run({ field: 'lot_size', expected: '140', value: '2' }))).toMatch(/unit/);
     expect(why(run({ field: 'price_band', expected: '100-105', value: '10000-10500' }))).toMatch(/unit/);
     expect(why(run({ field: 'profit_fy2024', expected: 'blank', value: '40000000', exception }))).toMatch(/crore/);
+  });
+
+  it('judges a typed lot even when the stored lot is already wrong', () => {
+    const wrongLot = { ...base, lotSize: 14700 };
+    for (const value of ['2', '1470000']) expect(why(run({ expected: '14700', value }, wrongLot)), value).toMatch(/unit/);
+    expect(why(run({ expected: '14700', value: '140' }, wrongLot))).toBe('ALLOWED');
+  });
+
+  it('refuses a lot with no price to check it against, and a paise price with no lot or a wrong stored lot', () => {
+    expect(why(run({ value: '14700' }, { ...base, priceRangeMin: null, priceRangeMax: null }))).toMatch(/price first/);
+    const band = { field: 'price_band', expected: '100-105', value: '10000-10500' };
+    expect(why(run(band, { ...base, lotSize: null }))).toMatch(/unit/);
+    expect(why(run(band, { ...base, lotSize: 14700 }))).toMatch(/unit/);
+    expect(why(run({ field: 'price_band', expected: '100-105', value: '101-106' }, { ...base, lotSize: null }))).toBe('ALLOWED');
+  });
+
+  it('does not let a typed date open a listed or long-closed IPO', () => {
+    const listed = on('2022-02-03', '2022-02-08', { status: 'LISTED' });
+    const typed = { field: 'close_date', expected: '2022-02-08', value: '2027-01-01' };
+    expect(why(run(typed, listed))).toMatch(/listed/);
+    expect(why(run({}, { ...base, listingDate: '2026-12-31' }))).toMatch(/listed/);
+    expect(why(run(typed, { ...listed, status: 'CLOSED' }))).toMatch(/not open/);
   });
 
   it('still corrects a band when the stored lot is the wrong-unit figure', () => {
