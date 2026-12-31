@@ -52,7 +52,12 @@ test.describe('Issue Structure Section Display', () => {
 
   test('should display registrar portal link when available', async ({ page }) => {
     await page.goto(RICH);
-    await expect(page.getByText('Karvy Computershare Pvt Ltd').first()).toBeVisible();
+    await page.locator('#reference > summary').click();
+    const link = page.locator('#reference').getByRole('link', { name: 'Sample Registrar Services' });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute('href', 'https://registrar.example.com');
+    await expect(link).toHaveAttribute('target', '_blank');
+    await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   test('should handle missing data gracefully', async ({ page }) => {

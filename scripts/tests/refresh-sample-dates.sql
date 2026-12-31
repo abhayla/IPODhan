@@ -132,6 +132,11 @@ BEGIN
     VALUES (page_ipo, 'Sample Peer Finance Limited', 'sample peer finance', true, 24.50, 12.30, 15.25, 110.40, 3.10),
            (page_ipo, 'Sample Peer Capital Limited', 'sample peer capital', true, 31.75, 8.60, 11.50, 72.15, 2.45);
 
+    -- The snapshot has no registrar rows, so no registrar link could show.
+    INSERT INTO registrars (name, website) SELECT 'Sample Registrar Services', 'https://registrar.example.com'
+    WHERE NOT EXISTS (SELECT 1 FROM registrars WHERE name = 'Sample Registrar Services');
+    UPDATE ipos SET registrar_id = (SELECT id FROM registrars WHERE name = 'Sample Registrar Services') WHERE id = page_ipo;
+
     -- And one upcoming IPO with no ISIN or symbol yet, as a new issue has.
     UPDATE ipos SET isin = NULL, symbol = NULL WHERE slug = 'urban-manufacturing';
   END IF;

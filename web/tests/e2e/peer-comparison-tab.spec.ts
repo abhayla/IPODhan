@@ -98,6 +98,8 @@ test.describe('Peer Comparison Tab', () => {
 test.describe('Peer Comparison Tab - Mobile', () => {
   test('should display mobile card view instead of table', async ({ page }) => {
     await openPhone(page);
+    await expect(table(page)).toBeHidden();
+    await expect(peers(page).getByRole('heading', { name: 'Sample Peer Finance Limited' })).toBeVisible();
   });
 
   test('should display IPO card with special styling on mobile', async ({ page }) => {
@@ -119,15 +121,17 @@ test.describe('Peer Comparison Tab - Mobile', () => {
 
   test('should display metrics with comparison indicators in mobile cards', async ({ page }) => {
     await openPhone(page);
-    for (const figure of ['31.75', '11.50%', '₹110.4']) {
+    for (const figure of ['PE Ratio', 'EPS', 'RONW', '31.75', '11.50%', '₹110.4']) {
       await expect(peers(page).getByText(figure).filter({ visible: true }).first()).toBeVisible();
     }
   });
 
   test('should allow vertical scrolling through cards on mobile', async ({ page }) => {
     await openPhone(page);
+    const before = await page.evaluate(() => window.scrollY);
     await peers(page).scrollIntoViewIfNeeded();
     await expect(peers(page)).toBeInViewport();
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(before);
   });
 });
 
