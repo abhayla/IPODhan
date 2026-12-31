@@ -177,6 +177,32 @@ describe.skipIf(!DATABASE_URL)('A2e: every scraper writer honours the admin hold
     expect(await read()).toEqual({ f: null, o: null });
   });
 
+  it('W8-03: a value the admin DELETED stays empty after every writer brings it again (registrar, sector, website, revenue, listing price)', async () => {
+    await db.execute(sql`UPDATE ipos SET company_website = 'https://old.example.in' WHERE id = ${IPO}::uuid`);
+    await db.execute(sql`INSERT INTO financial_data (ipo_id, revenue_fy2024, eps) VALUES (${IPO}::uuid, 100.00, 1.00)`);
+    await db.execute(sql`INSERT INTO listing_performance (ipo_id, listing_price, issue_price) VALUES (${IPO}::uuid, 100, 90)`);
+    await adminSave('ipos', 'registrar', null, true);
+    await adminSave('ipos', 'sector', null, true);
+    await adminSave('ipos', 'companyWebsite', null, true);
+    await adminSave('financial_data', 'revenueFy2024', null, true);
+    await adminSave('listing_performance', 'listingPrice', null, true);
+
+    const repo = new IPORepository(db2 as never, noRedis);
+    for (let cycle = 0; cycle < 2; cycle++) {
+      await repo.update(IPO, { registrar: 'Read Registrar Ltd', sector: 'Read Sector' });
+      await repo.updateDocumentSourceHints(IPO, { companyWebsite: 'https://scraped.example.in', verifierUrl: 'https://v.example.in' });
+      await new FinancialDataRepository(db2 as never, noRedis).upsert({ ipoId: IPO, revenueFy2024: '999.99', eps: '2.50' } as never);
+      await new ListingPerformanceRepository(db2 as never, noRedis).upsert({ ipoId: IPO, listingPrice: 150, issuePrice: 95 } as never);
+    }
+
+    const i = await one(db.select({ r: schema.ipos.registrar, s: schema.ipos.sector, w: schema.ipos.companyWebsite }).from(schema.ipos).where(eq(schema.ipos.id, IPO)));
+    expect(i).toEqual({ r: null, s: null, w: null });
+    const f = await one(db.select({ r: schema.financialData.revenueFy2024, e: schema.financialData.eps }).from(schema.financialData).where(eq(schema.financialData.ipoId, IPO)));
+    expect(f).toEqual({ r: null, e: '2.50' });
+    const lp = await one(db.select({ l: schema.listingPerformance.listingPrice, i: schema.listingPerformance.issuePrice }).from(schema.listingPerformance).where(eq(schema.listingPerformance.ipoId, IPO)));
+    expect(lp).toEqual({ l: null, i: 95 });
+  });
+
   it('FinancialDataRepository.upsert keeps the admin-held field; others update', async () => {
     await db.execute(sql`INSERT INTO financial_data (ipo_id, revenue_fy2024, eps) VALUES (${IPO}::uuid, 100.00, 1.00)`);
     await adminSave('financial_data', 'revenueFy2024', '250.50');

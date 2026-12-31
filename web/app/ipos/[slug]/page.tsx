@@ -601,7 +601,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const hasKpis = Boolean(financialData);
   const hasPeers = (peerCompanies?.length ?? 0) > 0;
   // ipos.lead_managers is the home of this list; the ipo_details copy is no longer planned (OD-311).
-  const leadManagers = ipo.leadManagers?.length ? ipo.leadManagers : (ipoDetails?.leadManagers ?? null);
+  // An empty list is an answer (an admin emptied it, 8.5); only a column never written falls back.
+  const leadManagers = ipo.leadManagers ? (ipo.leadManagers.length > 0 ? ipo.leadManagers : null) : (ipoDetails?.leadManagers ?? null);
   const registrarName = ipo.registrar || ipo.registrarRelation?.name || null;
   const registrarContact = registrarContactToShow(registrarName, intermediaryRows, ipo.companyName);
 

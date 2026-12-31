@@ -155,3 +155,85 @@ export async function syncBrlmChildRows(
   await stampBrlmRowSources(tx, ipoId);
   return { skipped: null, inserted: add.length, deleted: drop.length, renamed: rename.length };
 }
+
+/**
+ * Requirement 8.5: the admin's lead manager save on an admin-owned intermediaries list. The page shows the
+ * BRLM rows, so ONLY what this save changed is applied to them: names it removed, added or re-spelled.
+ * Every other row is the admin's and stays; a name the column merely still holds is never brought back.
+ */
+export async function applyAdminLeadManagerChange(
+  tx: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  before: readonly string[],
+  after: readonly string[]
+): Promise<{ changed: boolean; before: string[]; after: string[] }> {
+  const keyed = (names: readonly string[]) =>
+    new Map(names.flatMap((n) => (rowKeyForName(n) === null ? [] : [[rowKeyForName(n) as string, n.trim()] as const])));
+  const was = keyed(before);
+  const now = keyed(after);
+  const stored = await tx
+    .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
+    .from(ipoIntermediaries)
+    .where(and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'BRLM')));
+  const names = new Map(stored.map((r) => [r.key !== '' ? r.key : (rowKeyForName(r.name) ?? r.name), r]));
+  const result = new Map([...names].map(([key, r]) => [key, r.name]));
+  let changed = false;
+  const droppedKeys: string[] = [];
+  for (const [key, row] of names) {
+    if (was.has(key) && !now.has(key)) {
+      await tx.delete(ipoIntermediaries).where(eq(ipoIntermediaries.id, row.id));
+      if (row.key !== '') droppedKeys.push(`BRLM:${row.key}`);
+      result.delete(key);
+      changed = true;
+    } else if (was.has(key) && now.has(key) && was.get(key) !== now.get(key)) {
+      await tx.update(ipoIntermediaries).set({ name: now.get(key) as string }).where(eq(ipoIntermediaries.id, row.id));
+      result.set(key, now.get(key) as string);
+      changed = true;
+    }
+  }
+  for (const [key, name] of now) {
+    if (was.has(key) || names.has(key)) continue;
+    await tx.insert(ipoIntermediaries).values({ ipoId, role: 'BRLM' as const, name, normalizedName: key });
+    result.set(key, name);
+    changed = true;
+  }
+  await retireChildRowSources(tx, {
+    ipoId,
+    tableName: 'ipo_intermediaries',
+    rowKeys: droppedKeys,
+    reason: 'W8-03: the admin removed this firm from the lead managers',
+  });
+  return { changed, before: stored.map((r) => r.name), after: [...result.values()] };
+}
+
+/**
+ * Requirement 8.5: a rename on the lead managers list edits the firm's row in place, so its SEBI number and
+ * contact lines stay (the same as an edit on the intermediaries list). Removing and adding replaces the row.
+ */
+export async function renameBrlmChildRow(
+  tx: NodePgDatabase<typeof schema>,
+  ipoId: string,
+  from: string,
+  to: string
+): Promise<{ before: string[]; after: string[] } | null> {
+  const fromKey = rowKeyForName(from);
+  const toKey = rowKeyForName(to);
+  if (fromKey === null || toKey === null || fromKey === toKey) return null;
+  const rows = await tx
+    .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
+    .from(ipoIntermediaries)
+    .where(and(eq(ipoIntermediaries.ipoId, ipoId), eq(ipoIntermediaries.role, 'BRLM')));
+  const keyOf = (r: { key: string; name: string }) => (r.key !== '' ? r.key : rowKeyForName(r.name));
+  const row = rows.find((r) => keyOf(r) === fromKey);
+  if (!row || rows.some((r) => keyOf(r) === toKey)) return null;
+  await tx.update(ipoIntermediaries).set({ name: to.trim(), normalizedName: toKey }).where(eq(ipoIntermediaries.id, row.id));
+  if (row.key !== '') {
+    await retireChildRowSources(tx, {
+      ipoId,
+      tableName: 'ipo_intermediaries',
+      rowKeys: [`BRLM:${row.key}`],
+      reason: 'W8-03: the admin renamed this lead manager',
+    });
+  }
+  return { before: rows.map((r) => r.name), after: rows.map((r) => (r.id === row.id ? to.trim() : r.name)) };
+}
