@@ -36,12 +36,12 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
     }
   });
 
-  it('2B.12 half-year ratio fix re-opens the prospectus family; advert and anchor letters keep their floors', () => {
+  it('2B.12 re-opens the prospectus family; 2B.11 names anchor letters only, in a later version; adverts keep 30a', () => {
     for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
       expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-31a');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-30a');
-    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-27a');
+    expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-31b');
   });
 });
 

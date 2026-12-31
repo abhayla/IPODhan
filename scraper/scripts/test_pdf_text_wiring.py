@@ -12,6 +12,11 @@ class Page:
     def __init__(self, mended=False):
         self.mended = mended
 
+    width, height, images, edges = 595.0, 842.0, [], []
+
+    def find_tables(self, _settings=None):
+        return []
+
     def filter(self, _keep):
         return Page(mended=True)
 

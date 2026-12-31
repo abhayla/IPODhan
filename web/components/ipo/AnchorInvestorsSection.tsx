@@ -288,7 +288,11 @@ export function AnchorInvestorsSection({
                       {investorList.map((investor, index) => (
                         <TableRow key={index}>
                           <TableCell className="font-medium">
-                            {investor.name}
+                            {investor.name || (
+                              <span className="block max-w-56 whitespace-normal font-normal text-muted-foreground">
+                                Name not shown: not read in full from the anchor report
+                              </span>
+                            )}
                           </TableCell>
                           {hasKnownType && (
                             <TableCell>

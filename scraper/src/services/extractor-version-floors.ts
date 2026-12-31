@@ -157,8 +157,11 @@
  * '@2026-12-31a' (2B.12): the issuer-ratio reader no longer files a half-year column as a full year.
  * Prospectus family only. Anchor letters are not listed, so a later change to their reader needs a
  * version after this one.
+ *
+ * '@2026-12-31b' (2B.11): anchor investor names are read from the row's own cell, and a name whose start is
+ * missing is left blank. Only anchor letters: the prospectus readers did not change.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-31a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-31b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -274,6 +277,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-30a': ['RHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
   // Half-year ratio columns are not a full year (2B.12).
   'extract_filing.py@2026-12-31a': ['RHP', 'DRHP', 'PROSPECTUS'],
+  // Anchor investor names read whole, or blank (2B.11).
+  'extract_filing.py@2026-12-31b': ['ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
