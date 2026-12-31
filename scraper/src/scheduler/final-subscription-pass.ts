@@ -52,9 +52,9 @@ export const FINAL_PASS_DAILY_ATTEMPTS_DAYS = 7;
 /**
  * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
  * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only;
- * 3: category share counts and NSE SME category bids).
+ * 3: category share counts and NSE SME category bids; 4: OD-397, NSE SME NII with the market maker note).
  */
-export const FINAL_SUBSCRIPTION_READER_VERSION = 3;
+export const FINAL_SUBSCRIPTION_READER_VERSION = 4;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';

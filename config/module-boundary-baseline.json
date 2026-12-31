@@ -32,11 +32,6 @@
       "why": "the scraper/discovery code pages the owner directly on a hard failure (nse-api-client, nse-scraper, document-discovery-runner) instead of routing through a separate verification-layer alerting step."
     },
     {
-      "from": "scraper/src/scrapers/nse-scraper.ts",
-      "to": "scraper/src/utils/detect-offering-type.ts",
-      "why": "the scraper calls this shared offering-type detector inline mid-extraction rather than as a separate post-extraction validation pass — same shape as the validators.ts edges above."
-    },
-    {
       "from": "scraper/src/services/anchor-persister.ts",
       "to": "scraper/src/services/step-ledger-recorders.ts",
       "why": "consolidation/download services record their own step-ledger entries inline as they persist, instead of a separate verification step recording them after the fact — same shape as the step-ledger.ts edges above."

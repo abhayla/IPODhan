@@ -17,6 +17,19 @@ export function hasMissingCategoryCounts(row: object): boolean {
   return SUBSCRIPTION_CATEGORY_KEYS.some(([times, , bid]) => !absent(r[times]) && absent(r[bid]));
 }
 
+/** How long after the close an IPO is asked again for an NII the reader left out (requirement 1.31). */
+const SME_NII_REASK_DAYS = 7;
+
+/**
+ * True for a recent NSE SME reading whose bid book was read (sNII is there) with NII left out: the
+ * current reader may now state it (OD-397), so the figures are not yet complete.
+ */
+export function owesSmeNii(row: object, closeDate: string, today: string): boolean {
+  const r = row as SubscriptionCounts & { scope?: string | null };
+  const days = (Date.parse(today) - Date.parse(closeDate)) / 86_400_000;
+  return r.scope === 'NSE_ONLY' && days <= SME_NII_REASK_DAYS && absent(r.niiSubscription) && absent(r.niiSharesBid) && !absent(r.sNiiSharesBid);
+}
+
 const COUNT_KEYS = ['sharesOffered', 'totalSharesBid', ...SUBSCRIPTION_CATEGORY_KEYS.flatMap(([, offered, bid]) => [offered, bid])];
 
 const positive = (v: unknown): boolean => Number(v ?? 0) > 0;

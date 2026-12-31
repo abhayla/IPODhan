@@ -234,7 +234,11 @@ export class NseFieldFetcherState {
 
     // Requirement 3.9: the board carries the rights list too, and a later event shares the company's
     // symbol, ISIN and name. Only rows of the same event may answer for this record.
-    const board = (await this.getBoard()).filter((r) => !offeringEventConflict(r.offeringType, ipo.offeringType));
+    // The board types a REIT or InvIT issue 'IPO' when its series does not say otherwise, so such a row stays.
+    const trust = ipo.offeringType === 'REITS' || ipo.offeringType === 'INVITS';
+    const board = (await this.getBoard()).filter(
+      (r) => (trust && r.offeringType === 'IPO') || !offeringEventConflict(r.offeringType, ipo.offeringType)
+    );
 
     if (ipo.symbol) {
       const bySymbol = board.filter((r) => r.symbol && r.symbol === ipo.symbol);

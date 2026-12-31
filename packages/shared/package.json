@@ -71,6 +71,7 @@
     "./utils/price-since-listing": "./src/utils/price-since-listing.ts",
     "./utils/share-action": "./src/utils/share-action.ts",
     "./utils/valuation": "./src/utils/valuation.ts",
+    "./utils/ratios": "./src/utils/ratios.ts",
     "./utils/bidding-cutoff": "./src/utils/bidding-cutoff.ts",
     "./utils/subscription-finality": "./src/utils/subscription-finality.ts",
     "./utils/registrar-display": "./src/utils/registrar-display.ts",

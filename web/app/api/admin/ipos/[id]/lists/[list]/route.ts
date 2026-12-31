@@ -78,7 +78,9 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, admin, con
       try {
         const redis = getRedisClient();
         await redis.del(getIPOByIdKey(result.ipoId));
-        for (const key of tableCacheKeys(t.list === 'lead_managers' ? 'ipos' : t.list, result.ipoId)) await redis.del(key);
+        // Lead managers live in two homes (8.5): either list's save changes both.
+        const tables = t.list === 'lead_managers' || t.list === 'ipo_intermediaries' ? ['ipos', 'ipo_intermediaries'] : [t.list];
+        for (const key of tables.flatMap((table) => tableCacheKeys(table, result.ipoId))) await redis.del(key);
         if (typeof redis.keys === 'function') await invalidateIPOCaches(redis as never, result.ipoId, result.slug);
         await revalidateForSlugs([result.slug], { redis, revalidatePath });
       } catch (error) {

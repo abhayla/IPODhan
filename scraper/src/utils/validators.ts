@@ -311,6 +311,8 @@ export const ScrapedSubscriptionSchema = z.object({
   coverage: z.enum(['CONSOLIDATED', 'EXCHANGE_ONLY']).optional(),
   // SME only: the reserved shares the exchange counts inside NII. Read by the writer, never stored here.
   marketMakerShares: z.number().int().positive().optional(),
+  // NSE SME only: NII and bNII bids are NSE's own and may hold the market maker's bid (OD-397). Stored with them.
+  niiMayIncludeMarketMaker: z.boolean().optional(),
   // Set only by a reader that passes on a time the exchange printed; absent means `timestamp` is not the exchange's.
   exchangeTimed: z.boolean().optional(),
   // The exchange printed the bids but no total; the total is ours (bids over the issue's shares).
