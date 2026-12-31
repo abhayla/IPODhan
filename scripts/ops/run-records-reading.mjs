@@ -268,6 +268,20 @@ const EARLY_SQL = `
   SELECT o.kind, o.claim_key, o.observed_on::text AS observed_on, o.payload, i.slug
     FROM identity_observations o LEFT JOIN ipos i ON i.id = o.ipo_id
    WHERE o.kind IN ('EARLY_ROW', 'EARLY_BIND') ORDER BY o.kind, o.created_at LIMIT 500`;
+// W3-02 (requirement 3.4): what the proof lookup recorded that it would do, one line per distinct answer of each IPO that
+// is upcoming, open or closed within 7 days (IST), beside what the row stores now; the totals cover every IPO.
+const KEY_PROOF_SQL = `
+  SELECT DISTINCT ON (i.slug, o.payload->'proof')
+         i.slug, i.company_name AS name, i.status::text AS status, i.segment::text AS segment, i.open_date::text AS open_date, i.close_date::text AS close_date,
+         i.isin, i.cin, i.bse_scrip_code AS scrip_code, i.bse_ipo_no, i.symbol, o.observed_on::text AS observed_on, o.payload
+    FROM identity_observations o JOIN ipos i ON i.id = o.ipo_id
+   WHERE o.kind = 'KEY_PROOF'
+     AND (i.status::text IN ('UPCOMING', 'OPEN') OR i.close_date >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 7)
+   ORDER BY i.slug, o.payload->'proof', o.observed_on DESC LIMIT 400`;
+const KEY_PROOF_TOTAL_SQL = `
+  SELECT payload->'proof'->>'verdict' AS verdict, coalesce(payload->'proof'->>'reason', payload->'proof'->>'odd', '-') AS detail,
+         count(*)::int AS records, count(DISTINCT claim_key)::int AS ipos, min(observed_on)::text AS first, max(observed_on)::text AS last
+    FROM identity_observations WHERE kind = 'KEY_PROOF' GROUP BY 1, 2 ORDER BY 1, 2`;
 const SAME_START_SQL = `
   SELECT slug, status::text AS status, open_date::text AS open_date FROM ipos
    WHERE offering_type::text = 'IPO' AND split_part(slug, '-', 1) = split_part($1, '-', 1) AND split_part(slug, '-', 2) = split_part($1, '-', 2)
@@ -312,6 +326,14 @@ async function readDb(env) {
     for (const r of binds) {
       print('EARLY_BIND', { seen: r.observed_on, page: r.claim_key, pageName: r.payload.pageName, slug: r.slug ?? r.payload.slug, verdict: r.payload.verdict, correct: r.payload.correct, twins: r.payload.twins });
       if (Number(r.payload.twins) > 0) print('EARLY_SAME_NAME', (await client.query(SAME_START_SQL, [r.slug ?? r.payload.slug])).rows);
+    }
+    console.log('== PROOF LOOKUP, what it would have done (identity_observations KEY_PROOF)');
+    for (const r of (await client.query(KEY_PROOF_TOTAL_SQL)).rows) print('KEY_PROOF_TOTAL', r);
+    const proofs = (await client.query(KEY_PROOF_SQL)).rows;
+    console.log(`KEY_PROOF_CURRENT lines=${proofs.length} ipos=${new Set(proofs.map((r) => r.slug)).size}`);
+    for (const r of proofs) {
+      const { payload, ...stored } = r;
+      print('KEY_PROOF', { ...stored, exchange: payload.exchange, cover: payload.cover, third: payload.third, proof: payload.proof, errors: payload.errors, filed: payload.filed });
     }
     await client.query('ROLLBACK');
     return 0;

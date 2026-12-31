@@ -367,6 +367,14 @@ export const FEATURE_FLAGS = {
   ENABLE_IDENTITY_TWIN_MERGE: slotAwareFlagDefault('ENABLE_IDENTITY_TWIN_MERGE'),
 
   /**
+   * Requirement 3.4 (W3-02): the proof lookup files a proven claim (exchange page and offer-document cover agree, or
+   * two of three readings) into the blank CIN, ISIN and BSE code of an upcoming, open or closed-within-7-days IPO, and
+   * holds one without a majority for the admin. Off, it only records what it would do. Off on BOTH slots: turning it
+   * on in production is the owner's decision (D282, D285).
+   */
+  ENABLE_PROOF_LOOKUP_FILING: process.env.ENABLE_PROOF_LOOKUP_FILING === 'true',
+
+  /**
    * E-typo-twin (OD-233): the daily duplicate sweep merges two rows that are one IPO under a misspelt name
    * (no shared CIN or ISIN) when the typo-twin plan says MERGE: the row with an exchange identity survives and
    * its dates stand. Goes through mergeDuplicateInto (logged, reversible) and posts to the Notifier.
