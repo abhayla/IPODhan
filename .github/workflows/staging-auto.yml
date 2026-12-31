@@ -5,6 +5,7 @@ name: Test site follows main
 # `deploy-linux.yml slot=staging mode=window` run is due. While it is not (data run, release check, busy queue) the
 # run starts itself again. A hold or a release candidate stops it. A merge not served after 30 minutes opens one
 # issue labelled staging-missed-update. GitHub `schedule` starts late or not at all here, so it is only a backstop.
+# The same triggers prepare the next release (requirement 14.2, scripts/ci/release-next.mjs): no test site, no deploy.
 
 on:
   push:
@@ -30,7 +31,9 @@ permissions:
 jobs:
   wait:
     name: Wait for main to be quiet
-    if: github.event_name != 'issues' || github.event.label.name == 'staging-hold' || contains(github.event.issue.labels.*.name, 'staging-hold')
+    if: >-
+      github.event_name != 'issues' || github.event.label.name == 'staging-hold' || contains(github.event.issue.labels.*.name, 'staging-hold')
+      || github.event.label.name == 'release-preparing' || contains(github.event.issue.labels.*.name, 'release-preparing')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -82,6 +85,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run staging-auto.yml --repo "$GITHUB_REPOSITORY" --ref main -f delay_minutes=4
+
+  release:
+    name: Prepare the next release if fixes wait
+    needs: wait
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, so two runs never prepare two releases.
+    concurrency:
+      group: release-next
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: write # starts release-brief.yml stage 1
+      issues: write # the one record of the release being prepared
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0 # the change list is read from history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+        run: node scripts/ci/release-next.mjs
 
   watch:
     name: Alert if the box's runner is not updating

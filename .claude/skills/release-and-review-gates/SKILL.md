@@ -110,3 +110,12 @@ coordinator (owner) <HH:MM> IST` on one line; and one line per value,
 `Live value waived @ <head>: <value as printed> :: <evidence> coordinator (owner) <HH:MM> IST`; and, for every slug the run line
 lists after `IPOs not judged:`, one line `Live IPO not judged @ <head>: <slug> :: <reason> coordinator (owner) <HH:MM> IST`.
 `--slugs` or `--base` give a try-out only, which cannot be waived.
+
+## A release prepares itself (requirement 14.2)
+
+`scripts/ci/release-next.mjs` runs from `staging-auto.yml` after a merge and every 30 minutes. When finished fixes
+wait and nothing is in hand (no staging hold, no release check running, no newer `release/prod-*` branch waiting to go
+live) it opens one issue labelled `release-preparing` with the version, its fixes and what waits behind it, and starts
+`release-brief.yml` stage 1. The version is the newest commit on main with at most 10 fixes, a reader change alone.
+When that commit is no longer main's head, cut the branch the issue names and the checks start on the next run.
+It never deploys. Close the issue to give the version up. Dry run: `node scripts/ci/release-next.mjs --dry-run`.

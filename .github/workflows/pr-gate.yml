@@ -163,7 +163,7 @@ jobs:
         run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/ci/tests/release-next.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
 
       - name: "Live values check (row E-live-values-before-review)"
         run: python3 -m unittest scripts/ci/tests/test_live_value_check.py
