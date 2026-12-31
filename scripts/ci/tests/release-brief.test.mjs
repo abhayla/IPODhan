@@ -799,3 +799,10 @@ test('value check: it passes the snapshot and version to the script, lists what 
   assert.equal(untrusted.status, 'FAIL');
   assert.match(untrusted.lines.join('\n'), /NOT A PASS: x: missing/);
 });
+
+test('value check: a long to-judge list does not push the differences from live out of the brief', async () => {
+  const out = [...Array.from({ length: 70 }, (_, i) => `TO JUDGE ipo-${i} k: 1 -> 2 (n)`), 'LIVE DIFFERENCE x ipo.lotSize: 1 -> 2 (n)', 'last'].join('\n');
+  const got = await valuesCheck({ before: 'b.json', candidate: C, liveSha: P, outDir: 'out', run: async () => ({ code: 0, out }) });
+  assert.ok(got.lines.includes('LIVE DIFFERENCE x ipo.lotSize: 1 -> 2 (n)'));
+  assert.equal(got.lines.filter((l) => l.startsWith('TO JUDGE')).length, 40);
+});

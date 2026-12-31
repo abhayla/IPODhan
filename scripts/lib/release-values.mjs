@@ -38,7 +38,12 @@ export function cells(detail, { sameSite = false } = {}) {
   // two sites they differ by collection, so the live comparison leaves them out.
   if (sameSite) {
     if (!isEmpty(detail.ipo?.companyName)) out.set('ipo.companyName', detail.ipo.companyName);
-    for (const d of detail.documents ?? []) if (d.isActive !== false && d.url) out.set(`document[${d.type} ${d.sequenceNumber ?? 1}].url`, d.url);
+    // One cell per type with every link: type and sequence number are not unique, and the page shows each row.
+    for (const d of detail.documents ?? []) {
+      if (d.isActive === false || !d.url) continue;
+      const key = `document[${d.type}].urls`;
+      out.set(key, [...(out.get(key) ?? []), d.url]);
+    }
     for (const v of detail.valuationFigures ?? []) add(`valuation[${v.fiscalYear} ${v.basis} ${v.periodEnd}]`, { pat: v.pat, nav: v.nav, epsDiluted: v.epsDiluted, epsBasic: v.epsBasic, unit: v.unit });
   }
   return out;

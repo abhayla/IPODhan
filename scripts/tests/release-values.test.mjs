@@ -481,7 +481,7 @@ test('B1: a document link, a valuation figure or the company name lost on the te
     valuationFigures: [{ fiscalYear: 2025, basis: 'RESTATED', periodEnd: '2025-03-31', pat: '297.72', nav: '5.74' }],
   };
   const emptied = { ...full, ipo: { ...full.ipo, companyName: 'Oswal' }, documents: [], valuationFigures: [] };
-  assert.deepEqual(failKeys(full, emptied).sort(), ['document[DRHP 1].url', 'valuation[2025 RESTATED 2025-03-31].nav', 'valuation[2025 RESTATED 2025-03-31].pat']);
+  assert.deepEqual(failKeys(full, emptied).sort(), ['document[DRHP].urls', 'valuation[2025 RESTATED 2025-03-31].nav', 'valuation[2025 RESTATED 2025-03-31].pat']);
   assert.ok(judged(full, emptied).some((r) => r.key === 'ipo.companyName'));
   assert.deepEqual(judged(full, { ...full, documents: [{ ...full.documents[0], extractedAt: '2027-01-01' }] }), []);
 });
@@ -533,4 +533,14 @@ test('B3: a withdrawn IPO that closed this week is saved by --snapshot, so it ca
   } finally {
     server.close();
   }
+});
+
+test('B1 again: two links of one document type are both watched, one lost or replaced is listed, the last lost fails', () => {
+  const ad = (url) => ({ type: 'PRICE_BAND_AD', sequenceNumber: 1, isActive: true, url });
+  const two = { ...detail(), documents: [ad('https://a/1.pdf'), ad('https://a/2.pdf')] };
+  const listedKeys = (after) => judged(two, after).map((r) => r.key);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/2.pdf')] }), ['document[PRICE_BAND_AD].urls']);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/wrong.pdf'), ad('https://a/2.pdf')] }), ['document[PRICE_BAND_AD].urls']);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/2.pdf'), ad('https://a/1.pdf')] }), []);
+  assert.deepEqual(failKeys(two, { ...two, documents: [] }), ['document[PRICE_BAND_AD].urls']);
 });
