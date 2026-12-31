@@ -6,6 +6,7 @@
  */
 import { transformIPOData, parseNSEDate } from './nse-api-client.js';
 import { istDateIso } from '../scheduler/due-step-cycle.js';
+import { parsePrintedNumber } from '../services/printed-number.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 
 export interface NSEPageTable {
@@ -17,6 +18,8 @@ export interface NSEPageReading {
   ipos: ScrapedIPO[];
   /** One sentence per row that could not be read. */
   brokenRows: string[];
+  /** One sentence per number cell that could not be read whole and was left blank. */
+  blankedCells: string[];
   /** Tables whose headings were recognised as an issue list. */
   issueTables: number;
 }
@@ -49,10 +52,26 @@ function findColumns(headers: string[]): Partial<Record<Column, number>> {
   return found;
 }
 
+/**
+ * The price cell with its grouping commas removed, or undefined when any number in it cannot be read whole:
+ * `parsePriceRange` would otherwise take "Rs.1,000 to Rs.1,050" as 0 to 1.
+ */
+function plainPrice(text: string): string | undefined {
+  let unreadable = false;
+  const plain = text.replace(/\d(?:[\d,]*\d)?(?:\.\d+)?/g, (printed) => {
+    const { value } = parsePrintedNumber(printed);
+    if (value === null) unreadable = true;
+    return value ?? printed;
+  });
+  // A comma still touching a digit means a number was split, e.g. "1, 000".
+  return unreadable || /\d\s*,|,\s*\d/.test(plain) ? undefined : plain;
+}
+
 export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()): NSEPageReading {
   const oldestClose = istDateIso(new Date(now.getTime() - CLOSED_DAYS_KEPT * 86_400_000));
   const ipos = new Map<string, ScrapedIPO>();
   const brokenRows = new Set<string>();
+  const blankedCells = new Set<string>();
   let issueTables = 0;
 
   for (const table of tables) {
@@ -80,12 +99,23 @@ export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()
         continue;
       }
 
+      const blanked: string[] = [];
+      const readNumber = (column: 'issuePrice' | 'noOfSharesOffered', label: string, read: (text: string) => string | undefined) => {
+        const text = record[column];
+        if (text === undefined) return;
+        record[column] = read(text);
+        if (record[column] === undefined) blanked.push(`NSE page number unreadable (${record.companyName}): ${label} "${text}"`);
+      };
+      readNumber('issuePrice', 'price', plainPrice);
+      readNumber('noOfSharesOffered', 'shares offered', (text) => parsePrintedNumber(text).value ?? undefined);
+
       const ipo = transformIPOData({ ...record, issueType: record.series });
       if (ipo.closeDate !== undefined && ipo.closeDate < oldestClose) continue;
+      for (const reason of blanked) blankedCells.add(reason);
       // The same row is in the page once per tab clicked.
       ipos.set(`${ipo.companyName}|${ipo.openDate ?? ''}`, ipo);
     }
   }
 
-  return { ipos: [...ipos.values()], brokenRows: [...brokenRows], issueTables };
+  return { ipos: [...ipos.values()], brokenRows: [...brokenRows], blankedCells: [...blankedCells], issueTables };
 }

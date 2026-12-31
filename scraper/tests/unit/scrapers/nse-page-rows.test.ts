@@ -29,8 +29,8 @@ describe('readNSEPageTables', () => {
   });
 
   it('ignores a table that is not an issue list, and the "no records" line', () => {
-    expect(read([['QIB', '1.2']], ['Category', 'Times'])).toEqual({ ipos: [], brokenRows: [], issueTables: 0 });
-    expect(read([['No Records']])).toEqual({ ipos: [], brokenRows: [], issueTables: 1 });
+    expect(read([['QIB', '1.2']], ['Category', 'Times'])).toEqual({ ipos: [], brokenRows: [], blankedCells: [], issueTables: 0 });
+    expect(read([['No Records']])).toEqual({ ipos: [], brokenRows: [], blankedCells: [], issueTables: 1 });
   });
 
   it('marks debt as NCD, keeps blank dates blank, drops issues closed over 7 days ago', () => {
@@ -56,5 +56,33 @@ describe('readNSEPageTables', () => {
     const { ipos, brokenRows } = readNSEPageTables([table, table], NOW);
     expect(ipos).toHaveLength(1);
     expect(brokenRows).toHaveLength(2);
+  });
+});
+
+describe('readNSEPageTables: numbers printed with commas (R-NSEPAGE-1-W1)', () => {
+  const headers = [...HEADERS, 'No. of Shares Offered'];
+  const one = (price: string, shares: string) =>
+    read([['Comma Limited', 'EQ', price, '30-Dec-2026', '02-Jan-2027', 'Active', shares]], headers);
+
+  it.each([
+    ['Rs.1,000 to Rs.1,050', '1,00,000', 1000, 1050, 100_000_000],
+    ['₹1,000 - ₹1,050', '100,000', 1000, 1050, 100_000_000],
+    ['Rs.100 to Rs.106', '1,76,83,000', 100, 106, 1_768_300_000],
+  ])('reads %s with %s shares whole', (price, shares, min, max, size) => {
+    const { ipos, blankedCells } = one(price, shares);
+    expect(ipos[0]).toMatchObject({ priceRangeMin: min, priceRangeMax: max, issueSize: size });
+    expect(blankedCells).toEqual([]);
+  });
+
+  it.each(['Rs.1,00 to Rs.1,050', 'Rs.1, 000 to Rs.1, 050'])('leaves the band %s blank with a reason', (price) => {
+    const { ipos, blankedCells } = one(price, '1,00,000');
+    expect(ipos[0]).toMatchObject({ priceRangeMin: undefined, priceRangeMax: undefined, issueSize: undefined });
+    expect(blankedCells).toEqual([`NSE page number unreadable (Comma Limited): price "${price}"`]);
+  });
+
+  it('leaves an unreadable share count blank with a reason and keeps the band', () => {
+    const { ipos, blankedCells } = one('Rs.1,000 to Rs.1,050', '1,0000');
+    expect(ipos[0]).toMatchObject({ priceRangeMin: 1000, priceRangeMax: 1050, issueSize: undefined });
+    expect(blankedCells).toEqual(['NSE page number unreadable (Comma Limited): shares offered "1,0000"']);
   });
 });

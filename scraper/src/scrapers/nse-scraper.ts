@@ -95,9 +95,10 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
       }
     }
 
-    const { ipos: allIPOs, brokenRows, issueTables } = readNSEPageTables(tables);
+    const { ipos: allIPOs, brokenRows, blankedCells, issueTables } = readNSEPageTables(tables);
 
     for (const brokenRow of brokenRows) logger.error(brokenRow);
+    for (const blankedCell of blankedCells) logger.warn(blankedCell);
     if (issueTables === 0) {
       logger.warn(
         { headings: tables.map((t) => t.headers.join(' | ')) },
