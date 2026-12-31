@@ -1,0 +1,10 @@
+{
+  "id": "f_final_sub_exchange_moved",
+  "findingClass": "a subscription shown as final while the exchange's newest after-close answer differs from it (requirement 1.28)",
+  "round7Findings": [],
+  "failThreshold": "any shown subscription reading with a final mark whose mark carries exchangeDiffers for that same reading",
+  "severity": "P1",
+  "unverifiableWhen": "never — always runs against the field_sources and subscriptions tables",
+  "note": "Row E-final-sub-kept-when-category-missing. It lists what the final-subscription pass saw; a figure the pass no longer asks about (marked done) is not re-read by this check.",
+  "section": "checks"
+}
