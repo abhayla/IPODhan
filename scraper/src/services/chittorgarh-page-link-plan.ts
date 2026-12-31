@@ -185,12 +185,13 @@ export function windowsContradict(
 }
 
 /**
- * With no close date on the page, `windowsContradict` cannot see an earlier offering; an open date far from the row's
- * (the score's `open_far`, over 3 days) is then the only sign, and it holds the link.
+ * With no close date on the page, `windowsContradict` cannot see an earlier offering. Its open date must then be
+ * printed and near the row's (within the score's `open_far`, 3 days), else the link is held.
  */
-function farOpenWithoutClose(row: Pick<StoredRow, 'openDate'>, page: { openDate?: string | null; closeDate?: string | null }): boolean {
+function noCloseAndOpenUnproven(row: Pick<StoredRow, 'openDate'>, page: { openDate?: string | null; closeDate?: string | null }): boolean {
+  if (page.closeDate) return false;
   const days = daysBetweenIso(row.openDate, page.openDate);
-  return !page.closeDate && days !== null && Math.abs(days) > 3;
+  return days === null || Math.abs(days) > 3;
 }
 
 /**
@@ -242,7 +243,7 @@ export function planPageLinks(
     // By score a row claims only the pages it cannot itself tell apart: its best and any under `min_margin` behind.
     const byScore = r.openDate
       ? scored
-          .filter((p) => !windowsContradict(r, p) && !farOpenWithoutClose(r, p))
+          .filter((p) => !windowsContradict(r, p) && !noCloseAndOpenUnproven(r, p))
           .map((p) => ({ pageId: p.source.pageId, ...scoreLink(subjectOf(r), p, rules) }))
           .filter((s) => s.name >= rules['link.name_min'] && s.score >= rules['link.min_score'])
       : [];
@@ -267,7 +268,7 @@ export function planPageLinks(
     const figures = `page ${page.pageId} "${page.name}" (${page.openDate ?? 'no date'}) scores ${pick.score}, next ${pick.runnerUp ?? 'none'}`;
     if (pick.verdict === 'HELD') { say('SCORE_HELD', `${pick.reason}: ${figures}`, found); continue; }
     if (windowsContradict(row, page)) { say('SCORE_HELD', `page dates contradict the row's: ${figures}`, found); continue; }
-    if (farOpenWithoutClose(row, page)) { say('SCORE_HELD', `page prints no close date and its open date is far from the row's: ${figures}`, found); continue; }
+    if (noCloseAndOpenUnproven(row, page)) { say('SCORE_HELD', `page prints no close date and no open date near the row's: ${figures}`, found); continue; }
     const owner = linkedPageOwner.get(page.pageId) ?? boundElsewhere.get(page.pageId);
     if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, found); continue; }
     const od211 = leansOnOd211(row, page);

@@ -65,6 +65,12 @@ describe('page link by score (requirement 3.8)', () => {
     expect(d.reason).toContain('no close date');
   });
 
+  it('a page that prints neither an open nor a close date is held, whatever its ISIN scores', () => {
+    const d = one(row({ isin: 'INE000A01010' }), [page('1', { openDate: null, closeDate: null, isin: 'INE000A01010' })]);
+    expect(d).toMatchObject({ verdict: 'SCORE_HELD', score: 16 });
+    expect(d.reason).toContain('no close date');
+  });
+
   it('a page with no close date that opens within 3 days of the row still links', () => {
     const d = one(row({ isin: 'INE000A01010' }), [page('1', { openDate: '2026-12-25', closeDate: null, isin: 'INE000A01010' })]);
     expect(d.verdict).toBe('LINK');
