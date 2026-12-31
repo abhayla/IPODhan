@@ -40,7 +40,8 @@ async function read(api: number | 'empty', rows: string[]) {
   });
   // A function of ours sent into the page must run there (the shared page set-up in utils/browser.ts).
   expect(stdout).not.toContain('__name is not defined');
-  return JSON.parse(stdout.split('\nRESULT=')[1]);
+  // The logger may write after the result line.
+  return JSON.parse(stdout.split('\nRESULT=')[1].split('\n')[0]);
 }
 
 describe('NSE page reading, started the live way', () => {
