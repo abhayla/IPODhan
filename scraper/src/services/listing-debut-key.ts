@@ -41,12 +41,19 @@ export type DebutIpo = { name: string; listingDate: string } & Partial<
 const HELD: Record<Exclude<CutNameProof, 'not-this-name' | 'banded'> | 'nse-only' | 'bse-only' | 'nse-name', string> = {
   'nse-only': 'shortened name, and the IPO does not list on BSE',
   'bse-only': 'shortened name, no whole BSE name reads as this company and it has no NSE listing',
-  'nse-name': 'shortened name, the NSE row of this security does not read as this company',
+  'nse-name': 'shortened name, the NSE row of this security does not show this company in a whole name',
   'nse-unread': 'shortened name, NSE file not read',
   'no-nse-row': 'shortened name, no row of this security in the NSE file',
   unbanded: 'shortened name, no price band stored to check it against',
   'band-contradicts': 'shortened name, NSE previous close outside our price band',
 };
+
+/**
+ * NSE's daily file prints at most 25 characters and the parser trims them, so from 24 on the name may be a cut one,
+ * which can read as a shorter company of ours: it proves nothing.
+ */
+const NSE_NAME_WIDTH = 25;
+const isNseCut = (name: string): boolean => name.length >= NSE_NAME_WIDTH - 1;
 
 /** Why a shortened name cannot give this IPO a code; null when it can. A wrong code is permanent, so doubt refuses. */
 function cutNameDoubt(row: DebutIpo, hit: DailyRow, name: string, files: Record<'NSE' | 'BSE', DailyFileRead>): string | null | 'other' {
@@ -62,7 +69,7 @@ function cutNameDoubt(row: DebutIpo, hit: DailyRow, name: string, files: Record<
   if (!listsOn(ipo, 'NSE')) return HELD['bse-only'];
   if (proof !== 'banded') return HELD[proof];
   const nseRows = files.NSE.state === 'ok' ? files.NSE.rows : [];
-  return nseRows.some((r) => r.isin === hit.isin && !!r.name && sameName(row.name, r.name)) ? null : HELD['nse-name'];
+  return nseRows.some((r) => r.isin === hit.isin && !!r.name && !isNseCut(r.name) && sameName(row.name, r.name)) ? null : HELD['nse-name'];
 }
 
 // BSE prints a rights entitlement, a preference share or a debenture under the company's own name on its first day.
