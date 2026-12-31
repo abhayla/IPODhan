@@ -218,6 +218,51 @@ describe('listing page fallback', () => {
     expect(result.pagesRead).toBe(5);
     expect(result.unread).toEqual([]);
   });
+
+  // Requirement 2A.2: only a refused, blocked or wrong-form answer counts towards the three-failure stop.
+  const DEAD = fixture('chittorgarh/chittorgarh-dead-ipo-link-head-2026-12-30.html');
+  const fallback = async (answers: Array<'good' | 'dead' | 'refused' | 'blocked' | 'home'>) => {
+    serve((url) => {
+      const kind = answers[Number(/\/(\d+)\/$/.exec(url)![1]) - 1];
+      if (kind === 'refused') return answer('', 403);
+      if (kind === 'blocked') return answer(BLOCK_PAGE);
+      if (kind === 'home') return answer(HOME_PAGE);
+      if (kind === 'dead') return answer(DEAD);
+      return answer(`<link rel="canonical" href="${url}"/><table></table>`);
+    });
+    const candidates = answers.map((_, i) => ({
+      id: `id-${i + 1}`,
+      slug: `a-${i + 1}`,
+      companyName: `A ${i + 1} Ltd`,
+      verifierUrl: `https://www.chittorgarh.com/ipo/a-ipo/${i + 1}/`,
+    }));
+    return runListingPageFallback(candidates as never, new Map(), {
+      fetchDetailHtml: fetchChittorgarhDetailHtml,
+      pageIsOwn: async () => true,
+      pageGapMs: 0,
+    });
+  };
+
+  it('reads every good page after three dead links, and names each dead one', async () => {
+    const result = await fallback(['dead', 'dead', 'dead', 'good', 'good']);
+    expect(result.pagesRead).toBe(5);
+    expect(result.unread).toEqual([]);
+    expect(result.skipped['page-fetch-failed']).toEqual(['A 1 Ltd', 'A 2 Ltd', 'A 3 Ltd']);
+    expect(result.skipped['page-no-trading-block']).toEqual(['A 4 Ltd', 'A 5 Ltd']);
+    expect(result.records).toEqual([]);
+  });
+
+  it.each(['refused', 'blocked', 'home'] as const)('stops after three %s answers in a row', async (kind) => {
+    const result = await fallback([kind, kind, kind, 'good']);
+    expect(result.pagesRead).toBe(3);
+    expect(result.unread).toEqual(['A 4 Ltd']);
+  });
+
+  it('counts the bad answers of a mix and not its dead links', async () => {
+    const result = await fallback(['refused', 'dead', 'blocked', 'dead', 'home', 'good']);
+    expect(result.pagesRead).toBe(5);
+    expect(result.unread).toEqual(['A 6 Ltd']);
+  });
 });
 
 describe('Chittorgarh page reader', () => {
