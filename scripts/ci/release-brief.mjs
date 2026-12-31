@@ -41,7 +41,7 @@ import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExem
 import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
 import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
-import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
+import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks, takenOutPulls } from './release-picks.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
@@ -187,7 +187,7 @@ export function judgeReleaseSize({ pulls, parts, changed, gone = new Set() }) {
   const problems = [];
   if (count > MAX_FIXES) problems.push(`${count} fixes, at most ${MAX_FIXES} per release: ${capped([...reader, ...other], 40).join(' ')}`);
   if (reader.length && other.length) problems.push(`document reader changes ${reader.join(' ')} ship with other fixes ${capped(other).join(' ')}: reader changes need their own release`);
-  return { ok: !problems.length, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`] };
+  return { ok: !problems.length, reader, other, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`] };
 }
 
 /** The size check of a release, read from git: every unit on the line counts, with or without a PR number. */
@@ -489,8 +489,7 @@ async function changes(candidate, prodSha, reviewFiles) {
   // A commit and its exact revert are both out of the release, whoever wrote them.
   const cancelled = cancelledByRevert(resolved.units);
   const units = resolved.units.filter((u) => !cancelled.has(u.sha));
-  const takenOut = new Set(resolved.units.filter((u) => cancelled.has(u.sha) && u.pr !== null).map((u) => u.pr));
-  for (const u of units) takenOut.delete(u.pr);
+  const takenOut = takenOutPulls(resolved.units, cancelled, pulls);
 
   const parts = attributeFiles(units.filter((c) => c.pr !== null), pulls);
   // A group PR's content is its members, so it is judged through them and never called reverted itself.
