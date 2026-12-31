@@ -48,7 +48,7 @@ const price = (exchange: 'NSE' | 'BSE', p: number, calls = 1, series?: string): 
 const none = (exchange: 'NSE' | 'BSE', calls: number): QuoteOutcome => ({ kind: 'no-symbol', exchange, detail: 'none', calls });
 const refused = (exchange: 'NSE' | 'BSE', detail = 'Access Denied page'): QuoteOutcome => ({ kind: 'refused', exchange, detail, calls: 1 });
 
-function harness(candidates: PriceCandidate[], nse: Record<string, QuoteOutcome>, bse: Record<string, QuoteOutcome>, scrips: Record<string, string> = {}) {
+function baseHarness(candidates: PriceCandidate[], nse: Record<string, QuoteOutcome>, bse: Record<string, QuoteOutcome>, scrips: Record<string, string> = {}) {
   const calls = { nse: [] as Array<[string, string | null]>, bse: [] as string[], bseList: 0 };
   const prices: Array<{ id: string; exchange: string; price: number }> = [];
   const states: Array<{ id: string } & PriceStatePatch> = [];
@@ -67,6 +67,8 @@ function harness(candidates: PriceCandidate[], nse: Record<string, QuoteOutcome>
   };
   return { deps, calls, prices, states, attempts };
 }
+
+const harness = baseHarness;
 
 describe('runPostListingPriceJob', () => {
   it('NSE answers: NSE wins, BSE and the BSE list are never called (1 NSE read, 0 BSE, 0 list); the working series is cached', async () => {
@@ -553,5 +555,65 @@ describe('OD-246: each exchange quote is handed to writeQuotes with its own as-o
     expect(s.updated).toEqual(['Hero']);
     expect(s.refused).toEqual([]);
     expect(h.attempts).toHaveLength(1);
+  });
+});
+
+describe('2A.4: BSE refusing every price request fails the run, even when NSE priced every row', () => {
+  const ROWS = [
+    cand({ companyName: 'A', symbol: 'AAA', isin: 'INE000000001' }),
+    cand({ companyName: 'B', symbol: 'BBB', isin: 'INE000000002' }),
+  ];
+  const SCRIPS = { INE000000001: '500001', INE000000002: '500002' };
+  const NSE = { AAA: price('NSE', 10), BBB: price('NSE', 20) };
+  const unanswered: QuoteOutcome = { kind: 'refused', exchange: 'BSE', detail: 'HTTP 403: Access Denied', noAnswer: true, calls: 1 };
+
+  // The wake always passes writeQuotes, which is why BSE is read even when NSE wins.
+  const harness = (...a: Parameters<typeof baseHarness>) => {
+    const h = baseHarness(...a);
+    h.deps.writeQuotes = async () => {};
+    return h;
+  };
+
+  const decide = (s: Awaited<ReturnType<typeof runPostListingPriceJob>>) =>
+    decidePriceJobExit({
+      refused: s.refused.length,
+      priced: s.updated.length + s.confirmed.length + s.unchanged.length + s.stale.length,
+      notReached: s.notReached.length,
+      bse: s.bseAccess,
+    });
+
+  it('every BSE request refused: exit 1 naming BSE and the count, NSE prices still written', async () => {
+    const h = harness(ROWS, NSE, { '500001': unanswered, '500002': unanswered }, SCRIPS);
+    const d = decide(await runPostListingPriceJob(h.deps));
+    expect(h.prices).toHaveLength(2);
+    expect(d).toEqual({ code: 1, reason: 'BSE refused every price request this run (2 of 2): HTTP 403: Access Denied' });
+  });
+
+  it('some refused: exit 0', async () => {
+    const h = harness(ROWS, NSE, { '500001': unanswered, '500002': price('BSE', 20) }, SCRIPS);
+    expect(decide(await runPostListingPriceJob(h.deps)).code).toBe(0);
+  });
+
+  it('none refused: exit 0', async () => {
+    const h = harness(ROWS, NSE, { '500001': price('BSE', 10), '500002': price('BSE', 20) }, SCRIPS);
+    expect(decide(await runPostListingPriceJob(h.deps)).code).toBe(0);
+  });
+
+  it('no BSE request in the run: exit 0', async () => {
+    const h = harness([cand({ companyName: 'A', symbol: 'AAA' })], NSE, {});
+    const s = await runPostListingPriceJob(h.deps);
+    expect(s.bseAccess).toMatchObject({ asked: 0, unanswered: 0 });
+    expect(decide(s).code).toBe(0);
+  });
+
+  it('BSE answered but had no usable price (suspended, no trade yet) is not a refusal', async () => {
+    const h = harness(ROWS, NSE, { '500001': refused('BSE', 'scrip suspended'), '500002': refused('BSE', 'no traded price yet') }, SCRIPS);
+    expect(decide(await runPostListingPriceJob(h.deps)).code).toBe(0);
+  });
+
+  it('BSE refuses the scrip list, so no price can be asked: exit 1', async () => {
+    const h = harness(ROWS, NSE, {}, SCRIPS);
+    const d = decide(await runPostListingPriceJob({ ...h.deps, loadBseScrips: async () => { throw new Error('HTTP 403'); } }));
+    expect(d).toEqual({ code: 1, reason: 'BSE refused the scrip list, so no BSE price could be asked: HTTP 403' });
   });
 });

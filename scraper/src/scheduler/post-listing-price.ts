@@ -177,6 +177,8 @@ export interface PriceJobSummary {
   refused: string[];
   notReached: string[];
   calls: { nse: number; bse: number; bseList: number; total: number };
+  /** 2A.4: BSE price requests made, those it did not answer, and a failed scrip-list fetch. */
+  bseAccess: BseAccess;
   /** #983: per-IPO delisting reading this run, by name. */
   delisting: { strikes: string[]; noSuchSymbol: string[]; voided: string[]; delisted: string[]; reset: string[] };
 }
@@ -228,6 +230,14 @@ export function guardPriceRead(
   return { ok: true, isinNote: null };
 }
 
+export interface BseAccess {
+  asked: number;
+  unanswered: number;
+  /** Why the scrip list could not be fetched; without it no price is asked at all. */
+  listError: string | null;
+  lastDetail: string | null;
+}
+
 export interface PriceJobExitDecision {
   code: 0 | 1;
   reason: string;
@@ -242,9 +252,18 @@ export interface PriceJobExitDecision {
  * runs via `priceLastAttemptAt` ordering. A non-zero exit always carries its own reason
  * (signal-ownership.md R6); a zero exit still carries a `reason` string so a caller can log it
  * unconditionally.
+ *
+ * 2A.4: a BSE that answered none of the run's requests also fails the run, even when NSE priced
+ * every row. Some unanswered, or no BSE request at all, does not.
  */
-export function decidePriceJobExit(params: { refused: number; priced: number; notReached: number }): PriceJobExitDecision {
-  const { refused, priced, notReached } = params;
+export function decidePriceJobExit(params: { refused: number; priced: number; notReached: number; bse?: BseAccess }): PriceJobExitDecision {
+  const { refused, priced, notReached, bse } = params;
+  if (bse && bse.asked > 0 && bse.unanswered === bse.asked) {
+    return { code: 1, reason: `BSE refused every price request this run (${bse.unanswered} of ${bse.asked}): ${bse.lastDetail}` };
+  }
+  if (bse && bse.asked === 0 && bse.listError) {
+    return { code: 1, reason: `BSE refused the scrip list, so no BSE price could be asked: ${bse.listError}` };
+  }
   if (refused > 0 && priced === 0 && notReached === 0) {
     return { code: 1, reason: `every reached candidate this run was refused (outage) and none priced` };
   }
@@ -260,6 +279,7 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
     updated: [], confirmed: [], unchanged: [], stale: [], noPrice: [],
     refused: [], notReached: [],
     calls: { nse: 0, bse: 0, bseList: 0, total: 0 },
+    bseAccess: { asked: 0, unanswered: 0, listError: null, lastDetail: null },
     delisting: { strikes: [], noSuchSymbol: [], voided: [], delisted: [], reset: [] },
   };
   const delistingRows: Array<{ c: PriceCandidate; group: string; verdict: DelistingVerdict; nseAsked: boolean; exchange: string; detail: string }> = [];
@@ -277,10 +297,22 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
         }
       } catch (error) {
         bseListFailed = error instanceof Error ? error.message : String(error);
+        summary.bseAccess.listError = bseListFailed;
       }
     }
     if (bseListFailed) return { code: null, failed: bseListFailed };
     return { code: bseScrips!.get(isin) ?? null, failed: null };
+  };
+
+  const askBse = async (code: string): Promise<QuoteOutcome> => {
+    const q = await deps.readBse(code);
+    summary.calls.bse += q.calls;
+    summary.bseAccess.asked++;
+    if (q.kind === 'refused' && q.noAnswer) {
+      summary.bseAccess.unanswered++;
+      summary.bseAccess.lastDetail = q.detail;
+    }
+    return q;
   };
 
   for (const c of deps.candidates) {
@@ -362,8 +394,7 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
           bseAnswer = 'no-symbol';
           bseDetail = `ISIN ${isin} is not in BSE's active list (not listed on BSE)`;
         } else {
-          const bse = await deps.readBse(scrip.code);
-          summary.calls.bse += bse.calls;
+          const bse = await askBse(scrip.code);
           bseVerdict = bse.kind === 'delisted' ? 'no-symbol' : bse.kind;
           bseAnswer = bse.kind;
           if (bse.kind === 'delisted' && !reportExchange) { reportExchange = 'BSE'; reportDetail = `scrip ${scrip.code}: ${bse.detail}`; }
@@ -394,8 +425,7 @@ export async function runPostListingPriceJob(deps: PriceJobDeps): Promise<PriceJ
         try {
           const scrip = await scripFor(isin);
           if (scrip.code) {
-            const bse = await deps.readBse(scrip.code);
-            summary.calls.bse += bse.calls;
+            const bse = await askBse(scrip.code);
             if (bse.kind === 'price' && guardPriceRead(c, bse, deps.now).ok === true) quotes.bse = bse;
           }
         } catch (error) {

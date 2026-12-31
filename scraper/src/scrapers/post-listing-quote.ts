@@ -30,7 +30,9 @@ export type QuoteOutcome =
   // #983 / OD-132: the exchange itself reports the scrip delisted (NSE secStatus "Permanent
   // Suspended", BSE Category "Delisted"). `isin` is the exchange's own ISIN when it sent one.
   | { kind: 'delisted'; exchange: 'NSE' | 'BSE'; detail: string; isin?: string | null; calls: number }
-  | { kind: 'refused'; exchange: 'NSE' | 'BSE'; detail: string; calls: number };
+  // noAnswer (2A.4): the request got no real answer at all (blocked, error, unreadable body), as
+  // opposed to an answer with no usable price. Set on BSE reads only.
+  | { kind: 'refused'; exchange: 'NSE' | 'BSE'; detail: string; noAnswer?: true; calls: number };
 
 /** IST is UTC+05:30 with no daylight saving; both exchanges publish IST wall-clock times. */
 const IST_OFFSET = '+05:30';
@@ -257,20 +259,20 @@ export function parseBseScripHeader(body: string):
   | { kind: 'price'; price: number; asOf: Date; asOfText: string }
   | { kind: 'no-symbol'; detail: string }
   | { kind: 'delisted'; detail: string }
-  | { kind: 'refused'; detail: string } {
-  if (/Access Denied/i.test(body)) return { kind: 'refused', detail: `Access Denied page (${body.length} bytes)` };
+  | { kind: 'refused'; detail: string; noAnswer?: true } {
+  if (/Access Denied/i.test(body)) return { kind: 'refused', detail: `Access Denied page (${body.length} bytes)`, noAnswer: true };
   let parsed: any;
   try {
     parsed = JSON.parse(body);
   } catch {
-    return { kind: 'refused', detail: `non-JSON body (${body.length} bytes)` };
+    return { kind: 'refused', detail: `non-JSON body (${body.length} bytes)`, noAnswer: true };
   }
   const header = parsed?.Header;
   const cmp = parsed?.Cmpname;
   // Round 2: "no such scrip" only when BSE's answer has its usual shape and says so
   // (Cmpname present, FullN null: scrip 999999). An empty `{}` or any other shape is unknown.
   if (!header || typeof header !== 'object' || !cmp || typeof cmp !== 'object') {
-    return { kind: 'refused', detail: `JSON without Header/Cmpname (${body.slice(0, 80)})` };
+    return { kind: 'refused', detail: `JSON without Header/Cmpname (${body.slice(0, 80)})`, noAnswer: true };
   }
   const category = String(header?.Category ?? cmp?.Category ?? '').trim();
   if (!cmp.FullN) return { kind: 'no-symbol', detail: 'no scrip in the answer' };
@@ -326,9 +328,9 @@ export async function readBsePrice(scripCode: string, opts: { fetchRaw?: BseRawF
   try {
     res = await fetchRaw(bseScripHeaderUrl(scripCode));
   } catch (error) {
-    return { kind: 'refused', exchange: 'BSE', detail: `network: ${error instanceof Error ? error.message : String(error)}`, calls: 1 };
+    return { kind: 'refused', exchange: 'BSE', detail: `network: ${error instanceof Error ? error.message : String(error)}`, noAnswer: true, calls: 1 };
   }
-  if (res.status !== 200) return { kind: 'refused', exchange: 'BSE', detail: `HTTP ${res.status}: ${res.body.slice(0, 120)}`, calls: 1 };
+  if (res.status !== 200) return { kind: 'refused', exchange: 'BSE', detail: `HTTP ${res.status}: ${res.body.slice(0, 120)}`, noAnswer: true, calls: 1 };
   const parsed = parseBseScripHeader(res.body);
   if ((parsed.kind === 'price' || parsed.kind === 'delisted') && !bseAnswerIsFor(res.body, scripCode, parsed.kind)) {
     const named = JSON.parse(res.body).Cmpname.EquityScrips;
@@ -337,6 +339,7 @@ export async function readBsePrice(scripCode: string, opts: { fetchRaw?: BseRawF
   if (parsed.kind === 'price') {
     return { kind: 'price', exchange: 'BSE', price: parsed.price, asOf: parsed.asOf, asOfText: parsed.asOfText, calls: 1 };
   }
+  if (parsed.kind === 'refused') return { ...parsed, exchange: 'BSE', calls: 1 };
   return { kind: parsed.kind, exchange: 'BSE', detail: parsed.detail, calls: 1 };
 }
 

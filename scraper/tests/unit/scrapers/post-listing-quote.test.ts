@@ -419,3 +419,24 @@ describe('BSE categories and suspension (round 3)', () => {
     expect(q.kind).toBe('price');
   });
 });
+
+describe('2A.4: readBsePrice marks a request BSE did not answer apart from an answer with no price', () => {
+  const read = (fetchRaw: () => Promise<{ status: number; body: string }>) => readBsePrice('500001', { fetchRaw });
+
+  it.each([
+    ['HTTP 403', async () => ({ status: 403, body: 'Forbidden' })],
+    ['an Access Denied page', async () => ({ status: 200, body: '<H1>Access Denied</H1>' })],
+    ['a non-JSON body', async () => ({ status: 200, body: '<html></html>' })],
+    ['an empty object', async () => ({ status: 200, body: '{}' })],
+    ['a network error', async () => { throw new Error('timeout'); }],
+  ])('%s is noAnswer', async (_label, fetchRaw) => {
+    expect(await read(fetchRaw)).toMatchObject({ kind: 'refused', noAnswer: true });
+  });
+
+  it('a suspended scrip is refused but answered', async () => {
+    const body = JSON.stringify({ Header: { LTP: '1', Ason: '22 Jun 23 | 12:00' }, Cmpname: { FullN: 'X', Category: 'Suspended' } });
+    const q = await read(async () => ({ status: 200, body }));
+    expect(q.kind).toBe('refused');
+    expect((q as { noAnswer?: boolean }).noAnswer).toBeUndefined();
+  });
+});
