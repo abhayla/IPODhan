@@ -79,6 +79,9 @@ SCAN_IMAGE_SHARE = 0.5
 MIN_RULE_PT = 5.0
 # Ruled cells that share a border meet within this many points.
 SPILL_GAP_PT = 2.0
+# Two letters in a row: a word of a name, not a serial number or its punctuation.
+WORD_RE = re.compile(r"[A-Za-z]{2}")
+ROMAN_SERIAL_RE = re.compile(r"^\W*[ivxIVX]+\W*$")
 # Marks a row whose name was read from its own ruled cell, so it is whole.
 NAME_FROM_CELL = "="
 # Marks a row of a scan's verified ruled grid, where each name was read from its own cell twice.
@@ -389,6 +392,30 @@ def _spill(words, cells, edge, below):
     return ""
 
 
+def unmark_incomplete_names(pages, pages_words, pages_cells):
+    """Withdraw "whole" from a cell name whose printed text also lies outside the cell.
+
+    A first line ruled off into a row of its own, or starting in the serial column, leaves the cell holding
+    only the rest of the name. A loose line between two investors may belong to either, so both lose it.
+    """
+    for rows, words, cells in zip(pages, pages_words, pages_cells):
+        if not rows:
+            continue
+        for i, cell in enumerate(rows.get("name_cells", [])):
+            if not cell:
+                continue
+            above = i not in rows.get("joined_above", ()) and _spill(words, cells, (cell[1], None, cell[0]), below=False)
+            below = i not in rows.get("joined_below", ()) and _spill(words, cells, (None, cell[3], cell[0]), below=True)
+            left = any(
+                w["x0"] < cell[0] - SPILL_GAP_PT and cell[1] < (w["top"] + w["bottom"]) / 2.0 < cell[3]
+                and WORD_RE.search(w["text"]) and not ROMAN_SERIAL_RE.match(w["text"])
+                for w in words
+            )
+            if above or below or left:
+                rows["whole_names"][i] = False
+    return pages
+
+
 def join_split_names(pages, pages_words, pages_cells):
     """Give a name cut in two by a page break back its other part."""
     for i in range(len(pages) - 1):
@@ -403,9 +430,11 @@ def join_split_names(pages, pages_words, pages_cells):
         tail = _spill(pages_words[i + 1], pages_cells[i + 1], (start[1], None, start[0]), below=False)
         if tail:
             here["names"][last[-1]] += " " + tail
+            after["joined_above"] = (first[0],)
         head = _spill(pages_words[i], pages_cells[i], (None, end[3], end[0]), below=True)
         if head:
             after["names"][first[0]] = head + " " + after["names"][first[0]]
+            here["joined_below"] = (last[-1],)
     return pages
 
 
@@ -1539,6 +1568,7 @@ def extract(path, ocr=True):
         for i, rows in enumerate(pages)
     ]
     pages = join_split_names(pages, pages_words, pages_cells)
+    pages = unmark_incomplete_names(pages, pages_words, pages_cells)
 
     texts = [
         render_rows(rows) if rows else (ocr_plain_text.get(i) or (_plain(w) if w else ""))

@@ -187,3 +187,47 @@ def test_a_timed_out_read_prints_timed_out_and_no_pages(monkeypatch, capsys):
     reader.main()
     out = json.loads(capsys.readouterr().out.strip().split("\n")[-1])
     assert out == {"timed_out": True, "cause": "ruled tables: out of time"}
+
+
+# The start (or end) of a name printed outside its own cell: the cell no longer holds the whole name.
+
+
+def _word(x, top, text):
+    return {"x0": x, "x1": x + 20, "top": top, "bottom": top + 8, "text": text}
+
+
+# Columns: serial 10-40, name 40-200, shares 200-260. One investor in the cell 40..70; a loose line at 20..40 or 70..90.
+NAME_CELL = (40, 40, 200, 70)
+
+
+def unmarked(extra_words, extra_cells=(), **marks):
+    words = [_word(12, 50, "3."), _word(60, 50, "PTE"), _word(210, 50, "100")] + list(extra_words)
+    rows = dict({"whole_names": [True], "name_cells": [NAME_CELL]}, **marks)
+    cells = [[NAME_CELL] + list(extra_cells)]
+    return reader.unmark_incomplete_names([rows], [words], cells)[0]["whole_names"]
+
+
+def test_a_name_wholly_in_its_cell_stays_whole():
+    header = [_word(60, 25, "Name"), _word(210, 25, "Shares")]
+    assert unmarked(header, [(40, 20, 200, 40)]) == [True]
+
+
+@pytest.mark.parametrize("word, cell", [
+    (_word(60, 25, "STANLEY"), (40, 20, 200, 40)),
+    (_word(60, 75, "FUND"), (40, 70, 200, 90)),
+], ids=["first line ruled off above", "last line ruled off below"])
+def test_a_line_ruled_off_from_its_name_withdraws_whole(word, cell):
+    assert unmarked([word], [cell]) == [False]
+
+
+def test_a_first_line_in_the_serial_column_withdraws_whole():
+    assert unmarked([_word(14, 42, "MORGAN")]) == [False]
+
+
+def test_a_serial_number_beside_the_name_is_not_part_of_it():
+    assert unmarked([_word(14, 42, "(ii)"), _word(14, 60, "12.")]) == [True]
+
+
+def test_a_line_already_joined_across_a_page_break_does_not_withdraw_whole():
+    assert unmarked([_word(60, 25, "STANLEY")], [(40, 20, 200, 40)], joined_above=(0,)) == [True]
+    assert unmarked([_word(60, 75, "FUND")], [(40, 70, 200, 90)], joined_below=(0,)) == [True]

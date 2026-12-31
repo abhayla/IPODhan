@@ -290,9 +290,14 @@ type AnchorRow = NonNullable<AnchorInvestorData['investorList']>[number];
 /** A name that visibly starts or stops part-way, or was not read at all. */
 export function isCutName(name: string): boolean {
   const n = (name || '').trim();
-  if (!/^[\p{L}\p{N}("']/u.test(n)) return true;
+  // A name that starts with a bracket has lost the words before it.
+  if (!/^[\p{L}\p{N}"']/u.test(n)) return true;
   if (/(?:[-–&/,({[]|\bA\/C|\bAND|\bOF|\bTHE)$/i.test(n)) return true;
-  return n.split('(').length !== n.split(')').length;
+  const unopened = n.split(')').length - n.split('(').length;
+  // Letters print the offshore-derivative suffix with a bracket nothing opens ("… (SINGAPORE) PTE-ODI )"),
+  // after the name's own brackets; with no bracket before it, the start of the name may be missing.
+  if (unopened === 1 && n.includes('(') && /-\s?ODI\s?\)$/i.test(n)) return false;
+  return unopened !== 0;
 }
 
 /** Text that belongs to the page around a table (registration number, address, web or phone line), never to a name. */
@@ -568,7 +573,9 @@ export async function persistAnchorReport(
   // A name that cannot be proven whole (loose OCR, a text page with no ruled cell) is never shown, and no stored
   // name stands in for it: the stored one may be the same cut read. The row keeps its figures.
   // A grid row whose name read blank is unproven too: a stored name there may be two rows joined.
-  const notProven = (r: AnchorRow) => Boolean(r.nameUnproven || (r.nameFromGrid && !r.name.trim()));
+  // A leading bracket means the words before it are missing, however the name was read.
+  const notProven = (r: AnchorRow) =>
+    Boolean(r.nameUnproven || (r.nameFromGrid && !r.name.trim()) || /^\s*[([{)\]}]/.test(r.name || ''));
   const usable = readRows.map((r) => {
     if (notProven(r)) return { ...r, name: '', nameWhole: false, nameFromGrid: false, nameUnproven: true };
     return unusable(r.name, r) ? { ...r, name: '', nameWhole: false, nameFromGrid: false } : r;
