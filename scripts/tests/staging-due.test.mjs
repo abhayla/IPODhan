@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { activeHold, guard, stagingDue, PROOF_WORKFLOWS } from '../deploy/staging-due.mjs';
+import { activeHold, freeHold, guard, recordStage1, stage1Refusal, stagingDue, PROOF_WORKFLOWS, STAGE1_LABEL } from '../deploy/staging-due.mjs';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const HEAD = 'a'.repeat(40);
@@ -106,4 +106,57 @@ test('every workflow a release proof runs is on the watch list', () => {
   for (const w of ['release-brief.yml', 'reference-diff-guard.yml', 'audit-readings.yml', 'scraper-run-now.yml']) {
     assert.ok(PROOF_WORKFLOWS.includes(w), w);
   }
+});
+
+const CAND = 'c'.repeat(40);
+// The GitHub API as far as the records go: an issue list per label.
+function github(issues = []) {
+  const call = async (path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path === 'issues') {
+      issues.push({ number: issues.length + 1, state: 'open', ...body });
+      return issues.at(-1);
+    }
+    if (method === 'PATCH') return Object.assign(issues[Number(path.split('/')[1]) - 1], body);
+    if (method === 'POST') return {};
+    const label = /labels=([^&]+)/.exec(path)[1];
+    const state = /state=([^&]+)/.exec(path)[1];
+    return issues.filter((i) => i.labels.includes(label) && (state === 'all' || i.state === state));
+  };
+  return { call, issues };
+}
+
+test('the test site refuses a version with no stage 1 pass, another version\'s pass, or records it cannot read', async () => {
+  const gh = github();
+  assert.match(await stage1Refusal(gh.call, CAND), /no finished stage 1 pass/);
+  await recordStage1(gh.call, HEAD);
+  assert.match(await stage1Refusal(gh.call, CAND), /no finished stage 1 pass/);
+  assert.match(await stage1Refusal(async () => { throw new Error('GitHub 502'); }, CAND), /cannot be read .*502/);
+  assert.match(await stage1Refusal(async () => ({ message: 'no' }), CAND), /cannot be read/);
+  await recordStage1(gh.call, CAND);
+  assert.equal(await stage1Refusal(gh.call, CAND), null);
+});
+
+test('a stage 1 pass is one closed issue, written once, with no tracker text', async () => {
+  const gh = github();
+  await recordStage1(gh.call, CAND);
+  await recordStage1(gh.call, CAND);
+  assert.equal(gh.issues.length, 1);
+  assert.deepEqual([gh.issues[0].state, gh.issues[0].labels, gh.issues[0].body], ['closed', [STAGE1_LABEL], `sha: ${CAND}`]);
+});
+
+test('review GO closes the automatic hold of that version only', async () => {
+  const gh = github([
+    { number: 1, state: 'open', labels: ['staging-hold'], body: `auto-sha: ${CAND}` },
+    { number: 2, state: 'open', labels: ['staging-hold'], body: `auto-sha: ${HEAD}` },
+    { number: 3, state: 'open', labels: ['staging-hold'], body: 'until: x' },
+  ]);
+  await freeHold(gh.call, CAND);
+  assert.deepEqual(gh.issues.map((i) => i.state), ['closed', 'open', 'open']);
+});
+
+test('after GO or a release given up, main takes the test site; until then the candidate is kept', () => {
+  const candidate = { offMain: true, onProd: false };
+  assert.match(due(candidate).why, /release candidate/);
+  assert.equal(due({ ...candidate, released: true }).due, true);
+  assert.equal(due({ ...candidate, released: true, holds: [hold(9, '')] }).due, false, 'an open hold still wins');
 });
