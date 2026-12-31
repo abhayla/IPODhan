@@ -2231,7 +2231,7 @@ export async function persistFilingExtraction(
     sourceDoc: extraction.source_doc ?? null,
   };
 
-  const trackField = async (tableName: string, fieldName: string): Promise<void> => {
+  const trackField = async (tableName: string, fieldName: string, extraLineage: Record<string, unknown> = {}): Promise<void> => {
     if (!apply) return;
     let previousValue: string | null = null;
     let previousSource: ScraperSourceLiteral | null = null;
@@ -2258,6 +2258,7 @@ export async function persistFilingExtraction(
       // OD-97 (a): the per-value mark rides in provenance; unknown is omitted.
       dataLineage: {
         ...lineage,
+        ...extraLineage,
         ...(ocrMark ? { ocr: ocrMark } : {}),
         // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
         ...(tableName === 'financial_data' && fieldName.startsWith('promoterHolding') ? { basis: 'PROMOTER_AND_GROUP' } : {}),
@@ -4485,7 +4486,15 @@ export async function persistFilingExtraction(
         ...num_('faceValueMultipleFloor'),
         ...num_('faceValueMultipleCap'),
       } as never);
-      await trackField('ipo_valuation', pricingEvent);
+      // 2B.15: the page shows an advert's holding range only with this mark, so figures stored
+      // under the older, looser check stay hidden until the advert is read again.
+      const holdingProven =
+        pricingEvent === 'PRICE_BAND_AD' && 'holdingPostPctAtFloor' in w && 'holdingPostPctAtCap' in w &&
+        ['floor', 'cap'].every((end) => (extraction.fields?.[`promoter_group_holding_post_pct_at_${end}`] as
+          { check?: { name?: string } } | undefined)?.check?.name === 'advert_holding_is_count_over_post_issue_capital');
+      await trackField('ipo_valuation', pricingEvent, holdingProven
+        ? { advertHoldingPost: { floor: Number(w.holdingPostPctAtFloor), cap: Number(w.holdingPostPctAtCap) } }
+        : {});
       for (const col of Object.keys(w)) valuationWritten.add(`${ipoValuationRowKey(pricingEvent)}.${col}`);
       }
     }

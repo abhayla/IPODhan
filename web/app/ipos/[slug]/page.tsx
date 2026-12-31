@@ -127,7 +127,7 @@ import {
   IpoFieldPlanRepository,
   summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
-import { hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { advertHoldingRange, hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 import { PROVENANCE_FIELD_GROUPS } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
@@ -526,6 +526,19 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
       priceToBook: readTime.priceToBook,
     }
   );
+  // 2B.15: the advert's floor-to-cap holding stands in until the price is fixed and no single figure is proven.
+  const priceFixed = ipo.status === 'LISTED' || Boolean(listingPerformance?.issuePrice) ||
+    (documents ?? []).some((d) => d.type === 'PROSPECTUS');
+  const postIssueRange = financialData?.promoterHoldingPostIssue ? null : advertHoldingRange(
+    valuationRows,
+    await readHoldingProvenance(
+      () => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'ipo_valuation'),
+      { slug: ipo.slug },
+      logger
+    ),
+    priceFixed
+  );
+  if (postIssueRange && financialData?.promoterHoldingPreIssue) delete blankReasons.promoterHolding;
   const blank = blankLabels(blankReasons);
 
   // OD-39: one line per key-facts block. summariseFieldGroup returns null when
@@ -591,7 +604,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
         (allocationPct && Object.keys(allocationPct).length > 0))
   );
   const hasObjectives = (ipo.objectives?.length ?? 0) > 0;
-  const hasPromoterHolding = hasAnyHolding(financialData);
+  const hasPromoterHolding = hasAnyHolding(financialData) || postIssueRange !== null;
   const showPromoter = showPromoterSection({
     hasPromoterHolding,
     promoterRows: promoterRows.length,
@@ -1203,6 +1216,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     fixedPrice={fixedPrice}
                     promoterHoldingPreIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPreIssue ? Number(financialData.promoterHoldingPreIssue) : null}
                     promoterHoldingPostIssue={!isCompleteShareholding(shareholdingRows) && financialData?.promoterHoldingPostIssue ? Number(financialData.promoterHoldingPostIssue) : null}
+                    postIssueRange={isCompleteShareholding(shareholdingRows) ? null : postIssueRange}
                     {...provenHolding(holdingProvenance)}
                     postIssueExpected={ipo.status !== 'LISTED'}
                     promoters={promoterRows}

@@ -319,3 +319,31 @@ describe('PromoterHoldingSection', () => {
     });
   });
 });
+
+describe('PromoterHoldingSection post-issue range (requirement 2B.15)', () => {
+  const range = { floorPct: 74.45, capPct: 75.03 };
+
+  it('shows the floor to cap range, labelled as a range, and no dilution figure', () => {
+    render(<PromoterHoldingSection promoterHoldingPreIssue={93} promoterHoldingPostIssue={null} postIssueRange={range} postIssueExpected />);
+    expect(screen.getByTestId('post-issue-range')).toHaveTextContent('74.45% to 75.03%');
+    expect(screen.getByText('Range: the issue price is not fixed yet')).toBeInTheDocument();
+    expect(screen.queryByText('Equity Dilution')).not.toBeInTheDocument();
+  });
+
+  it('shows one figure when both ends are the same', () => {
+    render(<PromoterHoldingSection promoterHoldingPreIssue={93} promoterHoldingPostIssue={null} postIssueRange={{ floorPct: 75, capPct: 75 }} />);
+    expect(screen.getByTestId('post-issue-range')).toHaveTextContent(/^75\.00%$/);
+    expect(screen.queryByText('Range: the issue price is not fixed yet')).not.toBeInTheDocument();
+  });
+
+  it('prefers a single proven figure over the range', () => {
+    render(<PromoterHoldingSection promoterHoldingPreIssue={93} promoterHoldingPostIssue={74.9} postIssueRange={range} />);
+    expect(screen.getByText('74.90%')).toBeInTheDocument();
+    expect(screen.queryByTestId('post-issue-range')).not.toBeInTheDocument();
+  });
+
+  it('shows the range even when nothing else is known', () => {
+    render(<PromoterHoldingSection promoterHoldingPreIssue={null} promoterHoldingPostIssue={null} postIssueRange={range} />);
+    expect(screen.getByTestId('post-issue-range')).toBeInTheDocument();
+  });
+});

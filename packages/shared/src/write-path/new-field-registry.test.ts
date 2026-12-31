@@ -46,8 +46,8 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
 
 /** Columns added since then that no page block shows, each with why. */
 const NOT_SHOWN_COLUMNS: Readonly<Record<string, string>> = {
-  'ipo_valuation.holding_post_pct_at_floor': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
-  'ipo_valuation.holding_post_pct_at_cap': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
+  'ipo_valuation.holding_post_pct_at_floor': 'rendered by the promoter holding card as a floor to cap range until the price is fixed, not by a key-facts block',
+  'ipo_valuation.holding_post_pct_at_cap': 'rendered by the promoter holding card as a floor to cap range until the price is fixed, not by a key-facts block',
 };
 
 const unowned = (cols: readonly string[]): string[] =>
