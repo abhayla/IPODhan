@@ -161,7 +161,7 @@ jobs:
 
       - name: Run Lighthouse CI Performance Tests
         if: ${{ !cancelled() }}
-        # A page that does not load, or misses its limit in web/lighthouserc.js, fails this step and is named.
+        # A page that does not load, or misses its limit in the Lighthouse settings file, fails this step and is named.
         # Its own seeded database, and a rebuild against it, so that the pages measured hold data: the build
         # above has no database and the static pages come out of it empty.
         run: |
