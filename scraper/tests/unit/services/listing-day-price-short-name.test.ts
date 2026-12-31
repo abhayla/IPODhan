@@ -92,13 +92,14 @@ describe('a listing whose name both exchanges shorten', () => {
 /** Row E-cut-name-band-check-skipped: a cut name is checked against the band with NSE's row, so an unread NSE file holds it. */
 describe('a cut name while the NSE file is not read', () => {
   const unread: DailyFileRead = { state: 'failed', reason: 'HTTP 503' };
+  const held = { kind: 'none', reason: 'own-file-unread' };
   const cases: Array<[string, DailyFileRead]> = [['late (not published)', absent], ['failed', unread]];
   it.each(cases)('mainboard, NSE file %s: blank', (_label, nse) => {
-    expect(decideListingDay(sagar, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
-    expect(decideListingDay({ ...sagar, symbol: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
+    expect(decideListingDay(sagar, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(held);
+    expect(decideListingDay({ ...sagar, symbol: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(held);
   });
   it.each(cases)('exchanges not stored, NSE file %s: blank', (_label, nse) => {
-    expect(decideListingDay({ ...sagar, listingExchanges: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
+    expect(decideListingDay({ ...sagar, listingExchanges: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(held);
   });
   it.each(cases)('BSE SME, NSE file %s: still priced, it has no NSE row', (_label, nse) => {
     expect(decideListingDay(bseOnly, { BSE: ok('BSE', BSE), NSE: nse })).toMatchObject({ kind: 'price', open: 104.9, close: 97.11 });
@@ -118,5 +119,27 @@ describe('a cut name while the NSE file is not read', () => {
     expect(first.summary.moved).toEqual([]);
     const second = await step({}, both);
     expect(second.written).toMatchObject([{ exchange: 'BSE', open: 104.9, close: 97.11, issuePrice: 98 }]);
+  });
+  it('a held cut name never sends the listing date on to a later day', async () => {
+    const row = NSE.split('\n').find((l) => l.includes(',SDE,'))!.split(',');
+    const names = NSE.split('\n')[0].split(',');
+    row[names.indexOf('TradDt')] = '2026-12-31';
+    row[names.indexOf('PrvsClsgPric')] = '98.00';
+    const next = ok('NSE', `${NSE.split('\n')[0]}\n${row.join(',')}`);
+    const written: ListingDayPrice[] = [];
+    const summary = await runListingDayPrices([{
+      ...sagar, issuePrice: 98, id: '1', slug: 'sagar', companyName: 'Sagar Defence Engineering', offeringType: 'IPO',
+      storedSource: null, storedListingPrice: null, storedOpen: null, closeDate: '2026-12-24',
+    }], {
+      today: '2026-12-31',
+      fetchFile: async (exchange, day) => {
+        if (day === '2026-12-30') return exchange === 'BSE' ? ok('BSE', BSE) : absent;
+        if (day === '2026-12-31') return exchange === 'NSE' ? next : ok('BSE', BSE.split('\n')[0]);
+        return day === '2026-12-29' ? ok(exchange, BSE.split('\n')[0]) : absent;
+      },
+      write: async (_c, price) => void written.push(price),
+    });
+    expect(written).toEqual([]);
+    expect(summary.moved).toEqual([]);
   });
 });

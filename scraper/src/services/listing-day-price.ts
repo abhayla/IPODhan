@@ -163,15 +163,25 @@ const cutName = (name: string): string => `${flatName(name).replace(/ (limited|l
  * A cut name counts only when nothing stored contradicts it: our symbol, or NSE's previous close (the issue price)
  * against our band. Equal, never a prefix: a shorter whole name is another company.
  */
-function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+function readsAsCutName(ipo: ListingDayIpo, row: DailyRow): boolean {
   if (row.exchange !== 'BSE' || !row.name || ipo.cutNameShared) return false;
   if (cutName(ipo.companyName ?? '').trim() !== flatName(row.name)) return false;
-  if (upper(ipo.symbol) && upper(ipo.symbol) !== upper(row.symbol)) return false;
+  return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
+}
+
+function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  if (!readsAsCutName(ipo, row)) return false;
   // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
   if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
   const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
   const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
   return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
+}
+
+/** A first-day BSE row reads as this IPO's cut name, and NSE cannot yet say whether it is. */
+function cutNameAwaitsNse(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): boolean {
+  if (files.NSE.state === 'ok' || files.BSE.state !== 'ok' || !listsOn(ipo, 'NSE')) return false;
+  return files.BSE.rows.some((r) => r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsCutName(ipo, r));
 }
 
 /** Ids of the companies whose names read the same at BSE's width. */
@@ -245,6 +255,8 @@ export function holdsSecurity(rows: DailyRow[], keys: SecurityKeys): boolean {
 export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayDecision {
   const none = (reason: ListingDayNone): ListingDayDecision => ({ kind: 'none', reason });
   const isin = resolveIsin(ipo, files);
+  // Not "no-row": that would send the step looking for a later first day and could move a correct listing date.
+  if (!isin && cutNameAwaitsNse(ipo, files)) return none('own-file-unread');
   const issue = statedIssuePrice(ipo, isin, files) ?? (ipo.issuePrice && ipo.issuePrice > 0 ? ipo.issuePrice : null);
   const [own, other] = exchangeOrder(ipo);
   // A failed or missing read of an exchange the IPO lists on is unknown, never "not traded there" (OD-145).
