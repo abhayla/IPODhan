@@ -72,6 +72,7 @@ import { decideSettledOverride } from '../utils/settled-field-override-reopen';
 import { clearSourceNoLongerFirstOnRankOneAnswer, openSourceNoLongerFirstNewRank1 } from '../services/source-no-longer-first';
 import { ADMIN_QUEUE_CACHE_KEYS } from '../utils/admin-queue-cache-keys';
 import { EXCHANGE_OVERRIDE_FIELDS } from '../services/exchange-override-rule';
+import { istDayIso } from '../utils/ist-day';
 
 /**
  * Bind a JS `Date` to a NAIVE `timestamp` column as the instant it actually is.
@@ -175,11 +176,15 @@ function heldReadCurrentSql() {
                ELSE false END)`;
 }
 
+/** Requirement 8.3: how long after it closes an IPO not yet listed still gets the held listing date read. */
+const HELD_LISTING_DATE_CLOSED_DAYS = 7;
+
 /**
- * E-held-date-late-exchange (requirement 8.3): the plan rows whose admin hold an exchange may take back,
- * as (plan table, plan column, protection field). An UPCOMING IPO's held date is asked once per data job.
+ * E-held-date-late-exchange (requirement 8.3): a plan row whose admin-held date an exchange may take back,
+ * and which no other leg would ask again. UPCOMING: every such date. OPEN, and CLOSED not yet listed for
+ * 7 days after closing: the listing date (open and close are the 30-minute job's). `todayIso` = IST day.
  */
-function heldExchangeDateSql() {
+function heldExchangeDateSql(todayIso: string) {
   const columns = [...EXCHANGE_OVERRIDE_FIELDS].map((f) => ({ camel: f, column: f.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`) }));
   return sql`EXISTS (
     SELECT 1 FROM field_protection_metadata f
@@ -187,7 +192,11 @@ function heldExchangeDateSql() {
       JOIN (VALUES ${sql.join(columns.map((c) => sql`(${c.column}, ${c.camel})`), sql`, `)}) AS v(column_name, field_name)
         ON v.field_name = f.field_name
      WHERE f.ipo_id = ipo_field_plan.ipo_id AND f.is_protected AND f.table_name = ipo_field_plan.table_name
-       AND v.column_name = ipo_field_plan.field_name AND i.status = 'UPCOMING')`;
+       AND v.column_name = ipo_field_plan.field_name
+       AND (i.status = 'UPCOMING'
+            OR (v.column_name = 'listing_date'
+                AND (i.status = 'OPEN'
+                     OR (i.status = 'CLOSED' AND i.close_date >= ${todayIso}::date - ${HELD_LISTING_DATE_CLOSED_DAYS}::int)))))`;
 }
 
 /**
@@ -1115,14 +1124,14 @@ export class IpoFieldPlanRepository extends BaseRepository {
                ORDER BY last_attempt_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) cf_due`,
         // E-held-date-late-exchange: the one leg that reads a held row in ANY state and past its held-read
-        // stamp: the exchange may publish a later date for an UPCOMING IPO with no stage or document change.
+        // stamp: the exchange may publish a later date with no stage or document change.
         // recordHeldFieldRead stamps last_attempt_at, so the next ask is the next data job's.
         sql`SELECT id, 1 AS pri, last_attempt_at AS ord FROM (
               SELECT id, last_attempt_at FROM ipo_field_plan
                WHERE (last_attempt_at IS NULL OR last_attempt_at < ${utc(slotBoundary)}::timestamp)
-                 AND row_key = '' AND ${heldExchangeDateSql()}${baseLegFilter()}
+                 AND row_key = '' AND ${heldExchangeDateSql(istDayIso(now))}${baseLegFilter()}
                ORDER BY last_attempt_at ASC NULLS FIRST LIMIT 1 FOR UPDATE SKIP LOCKED
-            ) held_upcoming_date`,
+            ) held_exchange_date`,
         // #884 review round 1 (MAJOR-1): a gap row (cause stamped
         // `[gap-key:<k>]` by recordOutcome) asked nothing that could fail, so
         // re-asking it under the SAME key gives the same answer every slot —

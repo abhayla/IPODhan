@@ -118,6 +118,7 @@ export interface RankAnswer {
   at: string;
   docType?: string;
   cause?: string;
+  recordBlank?: true;
   /** Item 38: a credited answer (value already stored by its own writer) -- `value` is null, never a count. */
   credited?: CreditedMarker;
   /** Item 38: how many stored rows carry the asked column, for a credited child-table answer. Never a value. */
@@ -133,7 +134,7 @@ function rankAnswer(
   rank: number,
   source: string,
   outcome: WitnessOutcome,
-  extra: Partial<Pick<RankAnswer, 'value' | 'docType' | 'cause'>> = {}
+  extra: Partial<Pick<RankAnswer, 'value' | 'docType' | 'cause' | 'recordBlank'>> = {}
 ): RankAnswer {
   return { rank, source, outcome, value: null, at: new Date().toISOString(), ...extra };
 }
@@ -171,6 +172,7 @@ function storedAnswerShape(a: RankAnswer): Witness {
     at: a.at,
     ...(a.docType !== undefined ? { docType: a.docType } : {}),
     ...(a.cause !== undefined ? { cause: a.cause } : {}),
+    ...(a.recordBlank ? { recordBlank: true as const } : {}),
     ...(a.credited !== undefined ? { credited: a.credited } : {}),
     ...(a.rowCount !== undefined ? { rowCount: a.rowCount } : {}),
   };
@@ -312,7 +314,14 @@ export type FieldFetcherAnswer =
       cause?: string;
     }
   | { outcome: 'NOT_PRINTED' }
-  | { outcome: 'NOT_AVAILABLE_YET' }
+  | {
+      outcome: 'NOT_AVAILABLE_YET';
+      /**
+       * The source's OWN record for this IPO was found and this field on it was blank (requirement 8.3).
+       * Never set for a record that was not found, not matched or not read: those stay unknown (OD-145).
+       */
+      recordBlank?: true;
+    }
   | {
       outcome: 'CHECK_FAILED';
       reason: string;
@@ -1075,8 +1084,10 @@ export async function askEveryListedRank(
       answers.push(suppliedRankAnswer(rank, source, answer));
     } else if (answer.outcome === 'CHECK_FAILED') {
       answers.push(rankAnswer(rank, source, 'CHECK_FAILED', { cause: `rank${rank}:${source}:CHECK_FAILED:${answer.reason}` }));
-    } else if (answer.outcome === 'NOT_PRINTED' || answer.outcome === 'NOT_AVAILABLE_YET') {
-      answers.push(rankAnswer(rank, source, answer.outcome));
+    } else if (answer.outcome === 'NOT_PRINTED') {
+      answers.push(rankAnswer(rank, source, 'NOT_PRINTED'));
+    } else if (answer.outcome === 'NOT_AVAILABLE_YET') {
+      answers.push(rankAnswer(rank, source, 'NOT_AVAILABLE_YET', { recordBlank: answer.recordBlank }));
     } else {
       // B4(c) fail closed: an answer this code cannot classify is FAILED with its cause, never SUPPLIED.
       const unknown = (answer as { outcome?: unknown })?.outcome;
@@ -1221,6 +1232,7 @@ export function mergeHeldWitnesses(
         !!old &&
         (old.outcome ?? 'SUPPLIED') === (w.outcome ?? 'SUPPLIED') &&
         JSON.stringify(old.value ?? null) === JSON.stringify(w.value ?? null) &&
+        !!old.recordBlank === !!w.recordBlank &&
         ((old as { cause?: unknown }).cause ?? null) === ((w as { cause?: unknown }).cause ?? null);
       if (!sameAnswer) {
         bySource.set(w.source, w);
@@ -1551,7 +1563,7 @@ async function attemptOneField(
       // provisional ask. Before S3a's collect-all the loop had already returned at the winner, so
       // this rank was never reached; without this branch the walk dropped the winner's value and
       // recorded NOT_AVAILABLE_YET against a field a higher rank had just supplied.
-      answers.push(rankAnswer(rank, source, 'NOT_AVAILABLE_YET'));
+      answers.push(rankAnswer(rank, source, 'NOT_AVAILABLE_YET', { recordBlank: answer.recordBlank }));
       continue;
     }
 
@@ -1575,7 +1587,7 @@ async function attemptOneField(
       // here would close the ask against a value we already know is
       // second-best.
       result.fieldsNotAvailableYet += 1;
-      answers.push(rankAnswer(rank, source, 'NOT_AVAILABLE_YET'));
+      answers.push(rankAnswer(rank, source, 'NOT_AVAILABLE_YET', { recordBlank: answer.recordBlank }));
       // #1379: a refused lower-rank value is remembered on the cause (token) so the next slot's
       // reclaim does not write the same bytes again; the next lower rank is tried in this pass.
       const provisionalRefusals: string[] = [];

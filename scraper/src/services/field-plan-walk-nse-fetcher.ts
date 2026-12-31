@@ -329,7 +329,7 @@ export function buildNseFetcher(deps: NseFetcherDeps, state: NseFieldFetcherStat
       if (value === undefined || value === null || value === '') {
         // The board carries this field but this IPO has no value for it yet --
         // re-askable, not a settled "not here".
-        return { outcome: 'NOT_AVAILABLE_YET' };
+        return notYet(DATE_KEYS.has(boardKey));
       }
       return { outcome: 'SUPPLIED', value: value as never };
     }
@@ -337,6 +337,13 @@ export function buildNseFetcher(deps: NseFetcherDeps, state: NseFieldFetcherStat
     // Off the boards, or the boards could not be read (#1486): ask ipo-detail by the stored key.
     return answerFromDetail(await state.detailFor(deps, ipoId), DETAIL_FIELD_FOR_BOARD_KEY.get(boardKey), boardKey, boardError);
   };
+}
+
+/** The fields requirement 8.3 lets an exchange take back from an admin. */
+const DATE_KEYS: ReadonlySet<string> = new Set(['openDate', 'closeDate', 'listingDate']);
+
+function notYet(recordBlank: boolean): FieldFetcherAnswer {
+  return recordBlank ? { outcome: 'NOT_AVAILABLE_YET', recordBlank: true } : { outcome: 'NOT_AVAILABLE_YET' };
 }
 
 /**
@@ -382,7 +389,8 @@ function answerFromDetail(
         return { outcome: 'SUPPLIED', value: answer.value as never };
       }
       if ('error' in answer) return { outcome: 'CHECK_FAILED', reason: `ipo-detail ${read.key}: ${answer.error}` };
-      return { outcome: 'NOT_AVAILABLE_YET' };
+      // NSE served this symbol's own record: a date it left blank is "stated nothing" (8.3).
+      return notYet(DATE_KEYS.has(detailField) && !('refused' in answer));
     }
   }
 }

@@ -93,6 +93,6 @@ describe('NSE listing date from ipo-detail metaInfo', () => {
     expect(await askNse({ ...mv, closeDate: '2028-03-01' })).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
   });
   it('abstains when NSE states none (an open issue)', async () => {
-    expect(await askNse(mv, { ...moneyview, metaInfo: {} })).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+    expect(await askNse(mv, { ...moneyview, metaInfo: {} })).toEqual({ outcome: 'NOT_AVAILABLE_YET', recordBlank: true });
   });
 });

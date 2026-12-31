@@ -8,9 +8,9 @@ import { getTestDb, cleanupTestDb } from '../test-utils/db';
 import type { FieldPlanWalkOrchestrator } from '../../src/services/field-plan-walk.js';
 
 /**
- * E-held-date-late-exchange (requirement 8.3, case C9): an UPCOMING IPO's admin-held date is asked once at
- * every data job, whatever state its plan row is in, so a date the exchange publishes later replaces the
- * admin's. Real admin save, real walk, real override; only the exchange answer is faked.
+ * E-held-date-late-exchange (requirement 8.3, cases C9, C10, D5): an admin-held date is asked once at every
+ * data job (UPCOMING any date; OPEN and recently closed: the listing date), whatever state its plan row is
+ * in, so a date the exchange publishes later replaces the admin's. Real admin save, real walk, real override; only the exchange answer is faked.
  */
 process.env.ENABLE_VERDICT_WRITER = 'true';
 
@@ -19,7 +19,7 @@ const STORED = '2027-01-05';
 const ADMIN = '2027-01-07';
 const LATER = '2027-01-11';
 
-describe.skipIf(!process.env.DATABASE_URL)('held date of an UPCOMING IPO is asked at every data job (ipodhan_test)', () => {
+describe.skipIf(!process.env.DATABASE_URL)('an admin-held date is asked at every data job (ipodhan_test)', () => {
   let db: Awaited<ReturnType<typeof getTestDb>>;
   let redis: Redis;
   let planRepo: IpoFieldPlanRepository;
@@ -52,38 +52,42 @@ describe.skipIf(!process.env.DATABASE_URL)('held date of an UPCOMING IPO is aske
     await cleanup();
   });
 
-  async function heldIpo(status: string, field: 'closeDate' | 'issueSize' = 'closeDate') {
+  const COLUMN = { closeDate: 'close_date', listingDate: 'listing_date', issueSize: 'issue_size' } as const;
+  type Said = { outcome: 'NOT_AVAILABLE_YET'; recordBlank?: true };
+
+  async function heldIpo(status: string, field: keyof typeof COLUMN = 'closeDate', said?: Said) {
     await db.execute(sql`
       INSERT INTO ipos (id, company_name, slug, category, segment, offering_type, status, registrar, sector, open_date, close_date, listing_exchanges)
       VALUES (${IPO_ID}::uuid, 'Held Upcoming Date Limited', 'held-upcoming-date-ipo', 'MAINBOARD', 'MAINBOARD', 'IPO', ${status},
               'Proof Registrar Ltd', 'Proof', '2026-12-29', ${STORED}, '["NSE"]'::jsonb)`);
     const at = new Date('2026-12-20T05:00:00Z');
     await db.insert(schema.fieldSources).values({
-      ipoId: IPO_ID, tableName: 'ipos', rowKey: '', fieldName: field, source: 'NSE', confidence: 100,
-      witnesses: [{ source: 'NSE', value: STORED, at: at.toISOString(), outcome: 'SUPPLIED' }], updatedAt: at, createdAt: at,
+      ipoId: IPO_ID, tableName: 'ipos', rowKey: '', fieldName: field, source: said ? 'CHITTORGARH' : 'NSE', confidence: 100,
+      witnesses: [said ? { source: 'NSE', value: null, at: at.toISOString(), ...said } : { source: 'NSE', value: STORED, at: at.toISOString(), outcome: 'SUPPLIED' }],
+      updatedAt: at, createdAt: at,
     } as never);
     const version = await readAdminFieldVersion(db as never, IPO_ID, 'ipos', field);
     const saved = await writeAdminFieldValue(db as never, {
-      ipoId: IPO_ID, tableName: 'ipos', fieldName: field, value: field === 'closeDate' ? ADMIN : '1230000000',
+      ipoId: IPO_ID, tableName: 'ipos', fieldName: field, value: field === 'issueSize' ? '1230000000' : ADMIN,
       mode: { kind: 'typed', sourceNote: 'circular p1' }, expectedVersion: version!.version,
       actor: { name: 'held-upcoming-admin', adminId: 'held-upcoming' }, entryPoint: 'test', overrideReason: 'proof',
     } as never);
     expect(saved.kind, JSON.stringify(saved)).toBe('OK');
     // The exchange supplied this date before the admin corrected it, so its plan row is SUPPLIED.
     await db.insert(schema.ipoFieldPlan).values({
-      ipoId: IPO_ID, tableName: 'ipos', rowKey: '', fieldName: field === 'closeDate' ? 'close_date' : 'issue_size',
+      ipoId: IPO_ID, tableName: 'ipos', rowKey: '', fieldName: COLUMN[field],
       rank1Source: 'NSE', state: 'SUPPLIED', chosenSource: 'NSE', manifestVersion: 2, nextDueAt: null,
     } as never);
   }
 
-  async function walk(answer: string) {
+  async function walk(answer: string | Said) {
     const refuse = async () => {
       throw new Error('a held field must never reach the writer');
     };
     await walkModule.walkFieldPlanForIPO(IPO_ID, {
       fieldPlanRepository: planRepo as never,
       orchestrator: { consolidatedUpsertIPO: refuse, consolidatedUpsertChildRows: refuse } as unknown as FieldPlanWalkOrchestrator,
-      sourceFetchers: { NSE: async () => { asked += 1; return { outcome: 'SUPPLIED', value: answer }; } } as never,
+      sourceFetchers: { NSE: async () => { asked += 1; return typeof answer === 'string' ? { outcome: 'SUPPLIED', value: answer } : answer; } } as never,
       ipoRepository: { findById: async (id: string) => (await db.select().from(schema.ipos).where(eq(schema.ipos.id, id)))[0] ?? null } as never,
       resolvePolicy: (async () => ({ ranks: ['NSE'], documentType: null, origin: { kind: 'registry' as const, version: 2 }, na: false })) as never,
       ...depsModule.buildFieldPlanWalkHoldDeps(redis as never),
@@ -118,6 +122,43 @@ describe.skipIf(!process.env.DATABASE_URL)('held date of an UPCOMING IPO is aske
     await heldIpo('UPCOMING', 'issueSize');
     await walk(LATER);
     expect(asked).toBe(0);
+  }, 60000);
+
+  it.each([
+    ['OPEN', 0, 1],
+    ['CLOSED', 7, 1],
+    ['CLOSED', 8, 0],
+  ])('held listing date on a %s IPO closed %i days ago: %i read', async (status, daysAgo, reads) => {
+    await heldIpo(status, 'listingDate');
+    await db.execute(sql`UPDATE ipos SET close_date = (now() AT TIME ZONE 'Asia/Kolkata')::date - ${daysAgo}::int WHERE id = ${IPO_ID}::uuid`);
+    await walk(LATER);
+    expect(asked).toBe(reads);
+    expect(await overrides()).toBe(reads);
+  }, 60000);
+
+  it('a held close date on an OPEN IPO is left to the 30-minute job', async () => {
+    await heldIpo('OPEN');
+    await walk(LATER);
+    expect(asked).toBe(0);
+  }, 60000);
+
+  it('own record read with a blank date before the save: a later date replaces; a blank again keeps', async () => {
+    await heldIpo('UPCOMING', 'closeDate', { outcome: 'NOT_AVAILABLE_YET', recordBlank: true });
+    await walk({ outcome: 'NOT_AVAILABLE_YET', recordBlank: true });
+    expect(await stored()).toBe(ADMIN);
+    await nextDataJob();
+    await walk(LATER);
+    expect(await stored()).toBe(LATER);
+    expect(await overrides()).toBe(1);
+  }, 60000);
+
+  it('not found before the save (unknown): the first date is only recorded, a later different one replaces (OD-145)', async () => {
+    await heldIpo('UPCOMING', 'closeDate', { outcome: 'NOT_AVAILABLE_YET' });
+    await walk(LATER);
+    expect(await stored()).toBe(ADMIN);
+    await nextDataJob();
+    await walk('2027-01-12');
+    expect(await stored()).toBe('2027-01-12');
   }, 60000);
 
   it('a LISTED IPO gets no extra read', async () => {
