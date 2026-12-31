@@ -436,12 +436,15 @@ async function applyMergedRecordValidation(
   }
 
   const droppedFields: string[] = [];
-  const offersBand = incomingData.priceRangeMin != null || incomingData.priceRangeMax != null;
+  // A new band: both ends stated and at least one differs. A repeat or a single end drags no lot.
+  const bandEnds = ['priceRangeMin', 'priceRangeMax'];
+  const offersNewBand = bandEnds.every((f) => incomingData[f] != null) &&
+    bandEnds.some((f) => Number(incomingData[f]) !== Number((existingIPO as any)[f]));
   for (const error of mergedValidation.errors) {
     const ruleFields = MERGED_RULE_FIELDS[error.rule];
     if (!ruleFields) continue;
     // The lot of a refused band does not move alone: it is the same record's other half.
-    const fieldsToDrop = error.rule.startsWith('PRICE_BAND_') && offersBand && incomingData.lotSize != null
+    const fieldsToDrop = error.rule.startsWith('PRICE_BAND_') && offersNewBand && incomingData.lotSize != null
       ? [...ruleFields, 'lotSize']
       : ruleFields;
 

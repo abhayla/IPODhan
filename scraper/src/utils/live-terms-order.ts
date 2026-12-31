@@ -48,8 +48,8 @@ const num = (v: unknown): number | null => {
 };
 
 /**
- * The band and lot a record may not write, whoever sends it and by whatever door: the band it would leave
- * stored fails the field rules (`PRICE_BAND_*`), or the record is not an IPO record and a value is held.
+ * The band and lot a record may not write, whoever sends it and by whatever door: the band it states, both
+ * ends, fails the field rules (`PRICE_BAND_*`), or the record is not an IPO record and a value is held.
  * The three move together, so a refused record changes none of them.
  */
 export function refusedLiveTerms(
@@ -67,15 +67,17 @@ export function refusedLiveTerms(
   ) {
     return { fields: changed, rule: 'NOT_AN_IPO_RECORD' };
   }
-  if (!changed.some((f) => f !== 'lotSize')) return none;
-  // Numbers, never the stored strings: "95" > "114" as text.
-  const after = (f: string) => num(incoming[f]) ?? num(stored?.[f]) ?? undefined;
+  // Numbers, never strings: "95" > "114" as text.
+  const floor = num(incoming.priceRangeMin);
+  const cap = num(incoming.priceRangeMax);
+  // Half a pair is never judged: the field-plan walk brings a new band one end per write.
+  if (floor === null || cap === null || !changed.some((f) => f !== 'lotSize')) return none;
   const broken = validateIPOData(
     {
       companyName: String(stored?.companyName ?? incoming.companyName ?? ''),
       segment: (stored?.segment ?? incoming.segment ?? null) as never,
-      priceRangeMin: after('priceRangeMin'),
-      priceRangeMax: after('priceRangeMax'),
+      priceRangeMin: floor,
+      priceRangeMax: cap,
     },
     source
   ).errors.find((e) => e.rule.startsWith('PRICE_BAND_'));

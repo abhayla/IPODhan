@@ -48,9 +48,9 @@ async function says(source: Source, ipo: H.Ipo, t: Partial<Terms>, docType: 'RHP
   }, docType);
 }
 
-/** The field-plan walk's write door: one field per call. An exchange's own record always states both ends. */
-async function walkWrites(source: 'NSE' | 'BSE', ipo: H.Ipo, end: { floor?: number; cap?: number }) {
-  const Ctor = (source === 'NSE' ? env.nseO.NSEScraperOrchestratorV2 : env.bseO.BSEScraperOrchestratorV2) as unknown as new () => any;
+/** The field-plan walk's write door: one field per call. 'DRHP' is what the walk passes for any offer document. */
+async function walkWrites(source: 'NSE' | 'BSE' | 'DRHP', ipo: H.Ipo, end: { floor?: number; cap?: number }) {
+  const Ctor = (source === 'BSE' ? env.bseO.BSEScraperOrchestratorV2 : env.nseO.NSEScraperOrchestratorV2) as unknown as new () => any;
   const [row] = (await env.db.select().from(env.schema.ipos)).filter((r) => r.id === ipo.id);
   const field = end.floor === undefined ? 'priceRangeMax' : 'priceRangeMin';
   const orchestrator = new Ctor();
@@ -242,4 +242,37 @@ describe('only an IPO record replaces a held band or lot', () => {
       expect(await stored(ipo)).toBe(text(oldTerms(type)));
     });
   }
+});
+
+// The walk brings a new band one end at a time, so the first end meets the other end still stored. That half
+// pair is never judged: only a record stating both ends is (reviews/20261231-R-PR2547-3).
+describe('a one-end write is not judged against the other stored end', () => {
+  it.each([
+    { phase: 'CLOSED', holder: 'CG', floor: 100, cap: 105 },
+    { phase: 'CLOSED', holder: 'NSE', floor: 100, cap: 105 },
+    { phase: 'CLOSED', holder: null, floor: 100, cap: 105 },
+    { phase: 'OPEN', holder: null, floor: 100, cap: 105 },
+    { phase: 'CLOSED', holder: 'CG', floor: 105, cap: 105 },
+    { phase: 'OPEN', holder: null, floor: 105, cap: 105 },
+  ] as const)('$phase mainboard, $holder holds $floor-$cap, a document writes 211 then 222', async ({ phase, holder, floor, cap }) => {
+    const ipo = await seed('MB', phase, holder, oldTerms('MB'), { priceRangeMin: String(floor), priceRangeMax: String(cap) });
+    await walkWrites('DRHP', ipo, { floor: 211 });
+    await walkWrites('DRHP', ipo, { cap: 222 });
+    expect((await H.stored(env, ipo)).band).toEqual([211, 222]);
+  });
+
+  // The persister's own door (`upsertIPO`) drags the lot out with a NEW refused band, not with a repeat or one end.
+  it.each([
+    { what: 'repeating a stored too-wide band', record: { priceRangeMin: 100, priceRangeMax: 150 }, lot: 98 },
+    { what: 'stating one too-wide end', record: { priceRangeMax: 150 }, lot: 98 },
+    { what: 'stating a new too-wide band', record: { priceRangeMin: 100, priceRangeMax: 160 }, lot: 140 },
+  ])('a record $what leaves lot $lot', async ({ record, lot }) => {
+    const { upsertIPO } = await import('../../src/services/data-persister');
+    const { IPORepository } = await import('@ipodhan/shared/repositories/ipo-repository');
+    const ipo = await seed('MB', 'OPEN', 'BSE', { floor: 100, cap: 150, lot: 140 });
+    await upsertIPO(new IPORepository(env.db as never, env.redis as never), {
+      companyName: ipo.name, symbol: ipo.symbol, offeringType: 'IPO', status: 'OPEN', listingExchange: 'BOTH', lotSize: 98, ...record,
+    } as never, 'BSE');
+    expect((await H.stored(env, ipo)).lot).toBe(lot);
+  });
 });
