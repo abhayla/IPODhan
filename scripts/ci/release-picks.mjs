@@ -3,7 +3,7 @@
 // pick is compared with what that pull request changed. Builtins and the sibling release modules only.
 import { execFileSync } from 'node:child_process';
 
-import { isAncestor } from './release-overlap.mjs';
+import { attributeFiles, isAncestor } from './release-overlap.mjs';
 import { groupMembers, latest, numbersIn } from './release-reviews.mjs';
 
 const run = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -113,6 +113,17 @@ export function cancelledByRevert(units, cwd = process.cwd()) {
     }
   }
   return gone;
+}
+
+/**
+ * The pull request numbers whose every commit was cancelled. A group merge is one commit on main's line, so its members
+ * are found through it: a revert of the group takes them out too.
+ */
+export function takenOutPulls(units, cancelled, pulls, cwd = process.cwd()) {
+  const numbers = (list) => [...list, ...attributeFiles(list, pulls, cwd)].map((e) => e.pr).filter((n) => n !== null);
+  const out = new Set(numbers(units.filter((u) => cancelled.has(u.sha))));
+  for (const n of numbers(units.filter((u) => !cancelled.has(u.sha)))) out.delete(n);
+  return out;
 }
 
 /** The record that says someone read a pick that is not the reviewed change: on this candidate, naming the PR. */

@@ -12,7 +12,7 @@ import { pathToFileURL } from 'node:url';
 import { activeHold, api as github, contains, HOLD_LABEL, runs, version as servedVersion } from '../deploy/staging-due.mjs';
 import { sizeOfRelease } from './release-brief.mjs';
 import { closedPullsSince, isAncestor, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
-import { cancelledByRevert, pickedFrom } from './release-picks.mjs';
+import { cancelledByRevert, pickedFrom, takenOutPulls } from './release-picks.mjs';
 import { groupMembers } from './release-reviews.mjs';
 
 export const RECORD_LABEL = 'release-preparing';
@@ -104,9 +104,8 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
     const units = readCommits(prodSha, candidate, cwd);
     const cancelled = cancelledByRevert(units, cwd);
     const kept = units.filter((u) => !cancelled.has(u.sha));
-    const gone = new Set(units.filter((u) => cancelled.has(u.sha) && u.pr !== null).map((u) => u.pr));
-    for (const u of kept) gone.delete(u.pr);
     const inRange = pullsInRelease(pulls, releaseShas(prodSha, candidate, cwd));
+    const gone = takenOutPulls(units, cancelled, inRange, cwd);
     const got = sizeOfRelease({ prodSha, candidate, pulls: inRange, gone, units: kept, cwd });
     return { ...got, fixes: [...got.reader, ...got.other] };
   };
