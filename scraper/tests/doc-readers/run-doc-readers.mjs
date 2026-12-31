@@ -58,7 +58,7 @@ if (opt('shard') && flag('update-baseline')) throw new Error('--update-baseline 
 
 if (flag('fetch-only')) {
   // Every manifest document, answered or not: adding answers later must not need a new cache.
-  const docs = manifest.documents;
+  const docs = [...manifest.documents, ...JSON.parse(readFileSync(path.join(here, 'anchor-letters.json'), 'utf8')).documents];
   const failed = [];
   let i = 0;
   await Promise.all(Array.from({ length: 4 }, async () => {

@@ -392,3 +392,32 @@ describe('round-4 MINOR: the queue dedupe key includes the admin value', () => {
     expect(k(null)).not.toBe(k('2026-10-03'));
   });
 });
+
+describe('requirement 8.3: the exchange own record with a blank date is "stated nothing"; not found stays unknown', () => {
+  const blank = { source: 'NSE', value: null, outcome: 'NOT_AVAILABLE_YET', recordBlank: true };
+  const notFound = { source: 'NSE', value: null, outcome: 'NOT_AVAILABLE_YET' };
+  const moved = { source: 'NSE', value: '2026-07-09', outcome: 'SUPPLIED' };
+  const decide = (exchangeAtSave: Record<string, unknown> | undefined, answers: Array<typeof blank | typeof moved | typeof notFound>) =>
+    decideExchangeOverride({ adminValue: '2026-07-07', exchangeAtSave, answers });
+
+  it('is evidence of nothing stated; not found is no evidence', () => {
+    expect(baselineEvidenceFromWitnesses([blank], 'NSE')).toMatchObject({ known: true, value: null });
+    expect(baselineEvidenceFromWitnesses([notFound], 'NSE')).toEqual({ known: false });
+  });
+
+  it('a later date replaces after a blank at the save, not after "not found"', () => {
+    expect(decide({ NSE: null }, [moved])).toMatchObject({ kind: 'REPLACE', source: 'NSE' });
+    expect(decide(undefined, [moved])).toMatchObject({ kind: 'KEEP', reason: 'BASELINE_RECORDED' });
+  });
+
+  it('a blank at a held read records the baseline and never hands the decision to BSE', () => {
+    const bseMoved = { source: 'BSE', value: '2026-07-11', outcome: 'SUPPLIED' };
+    expect(decide({ BSE: '2026-07-01' }, [blank, bseMoved])).toMatchObject({ kind: 'KEEP', reason: 'TOP_EXCHANGE_UNKNOWN', baseline: { NSE: null } });
+  });
+
+  it('a blank on a re-save never erases a date the exchange had stated', () => {
+    const prior = { baseline: { NSE: '2026-07-01' }, origin: {}, since: '2026-06-01T00:00:00Z' };
+    const ev = baselineEvidenceFromWitnesses([{ ...blank, at: '2026-06-02T00:00:00Z' }], 'NSE');
+    expect(baselineForAdminSave({ prior, evidence: { NSE: ev } }).baseline.NSE).toBe('2026-07-01');
+  });
+});

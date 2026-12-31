@@ -174,18 +174,67 @@ export function readerReleaseErrors({ lines, filenames }) {
 
 // Row W13-02 (requirement 13.10): a change of data or of what a reader sees merges only with 'Tester: PASS @ <head>',
 // from a tester who did not build it. Test files and documentation are never asked; of the root scripts/ only those
-// that repair stored data are. 'Tester ran @ <sha>: <file>' is the live values tester-gate's own line, not this one.
+// that repair stored data are, and the scraper's wake script. 'Tester ran @ <sha>: <file>' is the live values
+// tester-gate's own line, not this one.
 const TESTER_PATHS = [
   /^scraper\/(src|scripts|config)\//,
   /^packages\/shared\/src\//,
-  /^web\/(app|components|contexts|drizzle|hooks|lib|providers|public)\//,
+  /^web\/(app|components|contexts|drizzle|hooks|lib|providers|public|scripts)\//,
   /^web\/(middleware|next\.config|postcss\.config|instrumentation|sentry)[\w.-]*$/,
   /^(web|scraper|packages\/shared)\/package\.json$/,
   /^scripts\/(?!ci\/|tests\/)(?:.*\/)?(fix-|repair|backfill|reconcile)[^/]*$/,
+  /^scripts\/scraper-wake\.sh$/,
+  /^\.github\/workflows\//,
 ];
 const TEST_OR_DOC = /\.(test|spec)\.[cm]?[jt]sx?$|(^|\/)(tests|__tests__|fixtures)\/|(^|\/)test_[^/]*\.py$|\.md$/;
 
-export const needsTester = (f) => TESTER_PATHS.some((re) => re.test(f)) && !TEST_OR_DOC.test(f);
+// Row E-tester-line-missed-paths: of web/scripts and the workflows only these read without writing the site's data
+// (database, cache, or what is deployed). Any other file there, a new one too, is asked until it is judged and listed.
+const READ_ONLY_WORKFLOWS = `
+admin-token-readings audit-readings brlm-children-readings bse-reference-read ci daily-gap-check
+db-connection-readings doc-reader-accuracy docs-gate document-copies-read document-gaps-reading
+draft-vs-final-readings field-trace-readings floor-reading hand-repair-count lean-context-gate
+legacy-rows-staging-dryrun listing-existence-readings main-gate mutation-guard-sweep page-completeness
+phone-360-check plan-readings pr-gate prod-verify provenance-clear-readings provenance-readings
+reference-diff-guard release-brief release-preflight replay-advert-blocks replay-cover-name-check review-gate
+review-rerun review-sweep run-records-readings runner-tools-probe scheduled-staleness schema-readings
+scraper-log-readings secret-scan subscription-exchange-readings test web-log-readings
+`;
+const READ_ONLY_SCRIPTS = `
+analyze-missing-fields-filtered.ts analyze-scraper-history.js audit-coolcaps-data.ts audit-sme-ipos.ts
+check-affiliate-clicks.js check-data-state.ts check-database-status.ts check-db-data.js check-empty-tables.ts
+check-historical-data.ts check-ipo-distribution.js check-ipos-columns.js check-ipos-schema.js
+check-mainboard-count.ts check-migrations.ts check-scraper-health.js check-sme-count.ts check-tables-exist.js
+count-ipos.ts count-large-ipos.ts data-quality-report.ts db-health-check.ts direct-db-check.js
+extract-sql-queries.js filter-priority-ipos.ts identify-missing-historical-data.ts lint-ci-gate.mjs
+list-tables.ts monitor-db-performance.sql monitor-redis.ts phase1-data-quality-checks.js phase1-gate-checks.ts
+phase1-iteration4-data-integrity.ts phase1-schema-verification.js phase1-scraper-health.js
+phase1-test10-historical-data.js phase1-test11-ipo-scores.js phase1-test12-peer-comparison.js
+phase1-test4-fuzzy-matching.js phase1-test6-duplicates.js phase1-test8-field-coverage.js
+phase1-test9-gmp-subscription.js query-lot-sizes.ts query-utility-data.ts quick-research-lot-size.ts
+redis-fault-tolerance-test.ts run-prod-verify.mjs select-sample-ipos.ts test-api-performance.ts
+test-connection-pool.ts test-db-connection.ts test-email-alert.ts test-slack-alert.ts test-sme-pages-manual.ts
+validate-api-responses.ts validate-cross-contamination.ts validate-field-mapping-docs.ts
+validate-sentry-setup.ts verify-anchor-table.ts verify-data-population.js verify-database-schema.js
+verify-historical-data.ts verify-migration-simple.ts verify-migration.ts verify-monitoring-setup.ts
+verify-phase4-tables.ts verify-seed.ts
+`;
+const words = (s) => s.trim().split(/\s+/);
+export const READ_ONLY_FILES = new Set([
+  ...words(READ_ONLY_WORKFLOWS).map((n) => `.github/workflows/${n}.yml`),
+  ...words(READ_ONLY_SCRIPTS).map((n) => `web/scripts/${n}`),
+]);
+
+// A listed file that gains a write is asked again. Only added lines that are not comments count; no readable diff
+// cannot be judged.
+const WRITE_ADDED = /\.(insert|update|upsert|delete)\(|\b(INSERT\s+INTO|DELETE\s+FROM|TRUNCATE|ALTER\s+TABLE|DROP\s+TABLE)\b|\bUPDATE\s+["\w.]+\s+SET\b|redis(-cli)?(\s+|\.)(set|setex|del|flushdb|flushall)\b|--apply\b|--execute\b|db:(migrate|push)|scraper-wake|gh workflow run/i;
+export const writeAdded = (patch) => typeof patch !== 'string'
+  || patch.split('\n').some((l) => l.startsWith('+') && !/^\+\s*(#|\/\/|\*|-- )/.test(l) && WRITE_ADDED.test(l));
+
+export function needsTester(f, patch = '') {
+  if (!TESTER_PATHS.some((re) => re.test(f)) || TEST_OR_DOC.test(f)) return false;
+  return !READ_ONLY_FILES.has(f) || writeAdded(patch);
+}
 
 export function testerLines(body) {
   const text = cleanBody(body).text ?? '';
@@ -196,15 +245,17 @@ export function testerLines(body) {
 // A tested commit still stands when every file a tester is asked about has the same content in it as on the head: a
 // merge of main, or a later test or document commit, costs no new test. Each list is GitHub's file list of the diff.
 export function sameTestedFiles(headFiles, testedFiles) {
-  const key = (files) => files.filter((x) => needsTester(x.filename) || needsTester(x.previous_filename ?? ''))
+  const key = (files) => files.filter((x) => needsTester(x.filename, x.patch ?? null) || needsTester(x.previous_filename ?? '', x.patch ?? null))
     .map((x) => `${x.status} ${x.previous_filename ?? ''} ${x.filename} ${x.sha}`).sort().join('\n');
   const head = key(headFiles);
   return head !== '' && head === key(testedFiles);
 }
 
 // held: shas from the body that are older than the head and passed sameTestedFiles.
-export function testerErrors({ body, filenames, headSha, held = [] }) {
-  const asked = filenames.filter(needsTester);
+// files: GitHub's file list with patches, when the caller has it; without one, only the names are judged.
+export function testerErrors({ body, filenames, headSha, held = [], files }) {
+  const patchOf = new Map((files ?? []).map((x) => [x.filename, x.patch]));
+  const asked = filenames.filter((f) => (patchOf.has(f) ? needsTester(f, patchOf.get(f) ?? null) : needsTester(f)));
   if (!asked.length) return [];
   const holds = (l) => headSha.toLowerCase().startsWith(l.sha) || held.includes(l.sha);
   const lines = testerLines(body);
@@ -253,7 +304,7 @@ export function checkBody(pr, computed) {
   const readPaths = [...(pr.filenames ?? []), ...(pr.previousFilenames ?? [])];
   const liveErrors = liveValueErrors({ lines, filenames: readPaths, headSha: pr.headSha, body: pr.body });
   const readerErrors = readerReleaseErrors({ lines, filenames: readPaths });
-  const untested = testerErrors({ body: pr.body, filenames: readPaths, headSha: pr.headSha, held: pr.testerHeld });
+  const untested = testerErrors({ body: pr.body, filenames: readPaths, headSha: pr.headSha, held: pr.testerHeld, files: pr.files });
   if (pr.createdAt && Date.parse(pr.createdAt) < Date.parse(RULE_CUTOFF)) {
     // The age exemption covers the review lines only: an old PR still writes to today's live values and release.
     const conflicts = perr.filter((e) => e === "conflicting 'live values' lines" || e === "conflicting 'reader release' lines");
@@ -351,7 +402,7 @@ async function main() {
     if (compared && sameTestedFiles(files, JSON.parse(compared).files ?? [])) testerHeld.push(sha);
   }
   for (const sha of testerHeld) console.log(`note: tester result ${sha} holds: the files it covers are unchanged since`);
-  const res = checkBody({ testerHeld, body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
+  const res = checkBody({ files, testerHeld, body: pr.body, headSha: pr.head.sha, createdAt: pr.created_at, title: pr.title, filenames: files.map((f) => f.filename), previousFilenames: files.map((f) => f.previous_filename).filter(Boolean) }, computed);
   console.log(`Computed review tier: ${computed.tier} (${files.length} files)`);
   const raising = computed.reasons.filter((r) => r.rank === computed.rank && r.rank > 0).slice(0, 20);
   for (const r of raising) console.log(`  ${safePath(r.path)}: ${r.why}`);

@@ -4,8 +4,9 @@ run-name: Release brief ${{ inputs.candidate }}
 # Runs every check a release needs for one candidate and writes one brief that says GO-READY or names the failing
 # check; the release review (REL) reads that brief. It starts release-preflight.yml, reference-diff-guard.yml and
 # audit-readings.yml and reads their results. It never deploys: deploy-linux.yml stays the only door, with its own gates.
-# A runner cannot read the tracker, so here the review, test-list and known-red checks read INPUT MISSING: the brief
-# that can say GO-READY is run by the release thread with --reviews (docs/ops/prod-ops-recipes.md).
+# A runner cannot read the tracker and this repository is public, so no tracker file is ever sent here: the checks
+# that need one read INPUT MISSING, and this run alone never says GO-READY. It runs with no thread alive; the release
+# thread later finishes it off GitHub with `release-brief.mjs --complete <this run's artifact>`.
 # Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
 # It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
 on:
@@ -19,6 +20,11 @@ on:
         description: 'Branch whose head is the candidate (main or release/prod-<date>)'
         type: string
         default: main
+      stage:
+        description: 'Empty = one run without the CI and live-values checks; 1 = before the test site; 2 = on the test site (stage 1 is proven when finishing)'
+        type: choice
+        options: ['', '1', '2']
+        default: ''
       shadow:
         description: 'Shadow a release: start no other run; read the runs it made; verdict says "would be"'
         type: boolean
@@ -31,7 +37,7 @@ concurrency:
 permissions:
   contents: read
   pull-requests: read
-  actions: write # starts the pre-flight, comparison and audit runs
+  actions: write # starts the CI, pre-flight, comparison and audit runs
 
 jobs:
   brief:
@@ -53,10 +59,13 @@ jobs:
           CANDIDATE: ${{ inputs.candidate }}
           REF: ${{ inputs.ref }}
           SHADOW: ${{ inputs.shadow }}
+          STAGE: ${{ inputs.stage }}
         run: |
           set -uo pipefail
           args=(--candidate "$CANDIDATE" --ref "$REF" --out release-brief)
           [ "$SHADOW" = "true" ] && args+=(--shadow)
+          [ -n "$STAGE" ] && args+=(--stage "$STAGE")
+          [ "$STAGE" = "2" ] && args+=(--stage1-off-github)
           code=0
           node scripts/ci/release-brief.mjs "${args[@]}" || code=$?
           [ -f release-brief/brief.md ] && head -c 900000 release-brief/brief.md >> "$GITHUB_STEP_SUMMARY"

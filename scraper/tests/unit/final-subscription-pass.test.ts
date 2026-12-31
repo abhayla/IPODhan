@@ -18,7 +18,7 @@ import type { ScrapedSubscription } from '../../src/utils/validators.js';
 // OD-176. Real case: Encube Ethicals closed Mon 2026-12-07, stored 81.75x, exchange final 85.96x.
 const ENCUBE: FinalPassCandidate = { id: 'ipo-encube', companyName: 'Encube Ethicals Ltd', symbol: 'ENCUBE', closeDate: '2026-12-07' };
 const sub = (total: number): ScrapedSubscription =>
-  ({ ipoCompanyName: 'Encube Ethicals Ltd', qibSubscription: 1, niiSubscription: 1, retailSubscription: 1, totalSubscription: total, coverage: 'CONSOLIDATED', totalSharesBid: 100, timestamp: '2026-12-07T13:00:00.000Z' }) as ScrapedSubscription;
+  ({ ipoCompanyName: 'Encube Ethicals Ltd', qibSubscription: 1, niiSubscription: 1, retailSubscription: 1, totalSubscription: total, coverage: 'CONSOLIDATED', totalSharesBid: 100, timestamp: '2026-12-07T13:00:00.000Z', exchangeTimed: true }) as ScrapedSubscription;
 
 // IST instants as UTC: 18:35 IST = 13:05Z, 18:30 IST = 13:00Z.
 const closeDayAt1835 = new Date('2026-12-07T13:05:00Z');
@@ -236,7 +236,7 @@ describe('final pass for SME and BSE-only IPOs', () => {
     ['a zero total', sub(0), null],
     ['a zero total over a stored figure', sub(0), 1.5],
     ['a total below the stored one', sub(1.2), 1.5],
-    ['a reading with no exchange time', { ...sub(2), fetchTimed: true } as ScrapedSubscription, 1.5],
+    ['a reading with no exchange time', { ...sub(2), exchangeTimed: undefined } as ScrapedSubscription, 1.5],
   ])('does not freeze %s as final', async (_name, fetched, previous) => {
     const { deps, done } = makeDeps({
       loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]),

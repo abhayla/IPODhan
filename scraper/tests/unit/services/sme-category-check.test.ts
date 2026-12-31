@@ -364,3 +364,16 @@ describe('SME findings in the 09:00 digest (none is lost)', () => {
     for (const id of saved) expect(listed.some((l) => l.includes(`/${ipos[Number(id.slice(1))]!.slug}`))).toBe(true);
   });
 });
+
+describe('a figure shown with the market maker note (requirement 1.31)', () => {
+  const nse = { ...right(), scope: 'NSE_ONLY', niiSharesOffered: null, niiSubscription: null, bNiiSharesBid: 900, sNiiSharesBid: 300 };
+  it('is not flagged; the same blank NII without the note still is', async () => {
+    const marked = harness([ipo()], { ...nse, niiMayIncludeMarketMaker: true });
+    await run(marked);
+    expect(marked.events).not.toContain('sme-category-blank:niiSubscription');
+    expect(marked.events).not.toContain('sme-category-blank:bNIISubscription');
+    const bare = harness([ipo()], { ...nse, niiSharesBid: null, bNiiSharesBid: null });
+    await run(bare);
+    expect(bare.events).toContain('sme-category-blank:niiSubscription');
+  });
+});

@@ -1,10 +1,8 @@
 /**
- * W-58 — protection writes must invalidate the Redis protection cache.
+ * W-58 / W8-04 — a protection write is seen by the next check.
  *
- * `FieldProtectionService.isFieldProtected` caches per-field status for
- * `PROTECTION_CACHE_TTL` (1h). Any write that toggles protection MUST
- * invalidate that cache — otherwise a scraper run within the TTL keeps
- * reading a stale `isProtected:false` and overwrites the admin's correction.
+ * `FieldProtectionService.isFieldProtected` once cached the status for an hour and relied on every
+ * writer dropping the key; most did not. Field holds are now read from the database each time.
  *
  * These tests exercise the shared `FieldProtectionService` directly (the
  * canonical read+write path) rather than the Next.js route handlers, so they
@@ -54,30 +52,15 @@ describe('W-58: protection write invalidates the field-protection Redis cache', 
     redis = makeMockRedis();
   });
 
-  it('a protection write followed immediately by isFieldProtected returns the fresh value with a warm cache', async () => {
-    // Warm the cache with a STALE "not protected" entry, as if a scraper
-    // checked this field a moment ago (before the admin protected it).
+  it('isFieldProtected answers from the database after a write that dropped no cache key (W8-04)', async () => {
     const db = makeMockDb({ isProtected: false });
     const service = new FieldProtectionService(db, redis as any);
+    expect((await service.isFieldProtected('ipo-1', 'financial_data', 'ronw')).isProtected).toBe(false);
 
-    const stale = await service.isFieldProtected('ipo-1', 'financial_data', 'ronw');
-    expect(stale.isProtected).toBe(false);
-    expect(redis.setex).toHaveBeenCalledWith(
-      'protection:field:ipo-1:financial_data:ronw',
-      3600,
-      expect.any(String)
-    );
-
-    // Admin now protects the field — flip the DB row AND invalidate the cache.
     db.limit.mockResolvedValue([{ isProtected: true, autoProtected: false }]);
-    await service.invalidateProtectionCache('ipo-1', 'financial_data', 'ronw');
 
-    // A read immediately after, still within the 1h TTL, MUST see the fresh
-    // value — not the stale cached entry (this is the bug: without the
-    // invalidation call the cache HIT would still return isProtected:false).
-    const fresh = await service.isFieldProtected('ipo-1', 'financial_data', 'ronw');
-    expect(fresh.isProtected).toBe(true);
-    expect(redis.get).toHaveBeenLastCalledWith('protection:field:ipo-1:financial_data:ronw');
+    expect((await service.isFieldProtected('ipo-1', 'financial_data', 'ronw')).isProtected).toBe(true);
+    expect(redis.__store.has('protection:field:ipo-1:financial_data:ronw')).toBe(false);
   });
 
   it('invalidateProtectionCacheForIpo clears every field key for that IPO (bulk write)', async () => {

@@ -45,7 +45,8 @@ export type NseDetailField =
 
 export type NseDetailFieldValue = string | number | string[] | { codes: string[]; original: string };
 
-export type NseDetailFieldAnswer = { value: NseDetailFieldValue } | { absent: true } | { error: string };
+/** `refused` on an absent answer: NSE DID print something and this code would not take it, so it is not blank. */
+export type NseDetailFieldAnswer = { value: NseDetailFieldValue } | { absent: true; refused?: true } | { error: string };
 
 export type NseDetailParse =
   | { kind: 'empty' }
@@ -220,7 +221,9 @@ export function parseNseDetailFields(
 function withListingDate(rows: DataRow[], payload: unknown, issue?: NseDetailSmeIdentity): Record<NseDetailField, NseDetailFieldAnswer> {
   const stated = (payload as { metaInfo?: { listingDate?: unknown } } | null)?.metaInfo?.listingDate;
   const value = listingDateForIssue(typeof stated === 'string' ? stated : null, storedDay(issue?.storedCloseDate));
-  return { ...readNseDetailRowFields(rows), listingDate: value ? { value } : ABSENT };
+  const printedDate = typeof stated === 'string' ? stated.trim() !== '' : stated !== undefined && stated !== null;
+  const listingDate: NseDetailFieldAnswer = value ? { value } : printedDate ? { absent: true, refused: true } : ABSENT;
+  return { ...readNseDetailRowFields(rows), listingDate };
 }
 
 /**

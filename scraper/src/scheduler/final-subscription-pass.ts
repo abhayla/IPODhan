@@ -31,7 +31,7 @@
  * candidates are `unproven`: they never fail the live job.
  */
 
-import { and, eq, gte, inArray, isNotNull, lte } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import * as schema from '@ipodhan/shared/db/schema';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
@@ -52,9 +52,9 @@ export const FINAL_PASS_DAILY_ATTEMPTS_DAYS = 7;
 /**
  * Bump when a subscription reader this pass calls changes what it can read. The attempt count is kept per
  * reader version, so an IPO an older reader failed on is asked again at once (2: OD-310, BSE bids only;
- * 3: category share counts and NSE SME category bids).
+ * 3: category share counts and NSE SME category bids; 4: OD-397, NSE SME NII with the market maker note).
  */
-export const FINAL_SUBSCRIPTION_READER_VERSION = 3;
+export const FINAL_SUBSCRIPTION_READER_VERSION = 4;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
@@ -142,6 +142,11 @@ export interface FinalPassDeps {
   persist(ipoId: string, subscription: ScrapedSubscription, options?: { lowerRepeatedAfterClose: true }): Promise<string | null>;
   /** The answer as the write door would store it (subscription-reading-rules); absent = unchanged. */
   asStored?(candidate: FinalPassCandidate, fetched: ScrapedSubscription): Promise<ScrapedSubscription>;
+  /**
+   * Keeps on the reading's mark that the exchange's newest after-close answer differs from it (null: it agrees
+   * again), so the nightly check can list a figure still called final after the exchange moved.
+   */
+  noteExchangeAnswer?(ipoId: string, snapshotId: string, answer: { total: number; at: string } | null): Promise<void>;
   /** True when an admin lock or subscription field protection covers the IPO. */
   isProtected(ipoId: string): Promise<boolean>;
 }
@@ -183,7 +188,7 @@ export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: str
   if (previous !== null && storedHundredths(fetched.totalSubscription) < storedHundredths(previous)) {
     return `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`;
   }
-  return fetched.fetchTimed ? 'the answer carries no exchange time' : null;
+  return fetched.exchangeTimed ? null : 'the answer carries no exchange time';
 }
 
 /**
@@ -225,6 +230,15 @@ function changesSubCategory(reading: object, stored: object): boolean {
 function parseHeld(value: string | null): { day: string; figures: string } | null {
   const at = value?.indexOf('|') ?? -1;
   return value && at > 0 ? { day: value.slice(0, at), figures: value.slice(at + 1) } : null;
+}
+
+/** The note is for the nightly check only, so a failed one never stops the reading itself. */
+async function noteAnswer(deps: FinalPassDeps, ipoId: string, snapshotId: string, answer: { total: number; at: string } | null): Promise<void> {
+  try {
+    await deps.noteExchangeAnswer?.(ipoId, snapshotId, answer);
+  } catch (err) {
+    logger.warn({ ipoId, snapshotId, err }, 'final-subscription: the exchange answer was not noted on the mark');
+  }
 }
 
 export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = new Date()): Promise<FinalPassSummary> {
@@ -307,15 +321,19 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const held = parseHeld(await deps.heldCorrection(c.id));
       const repeats = held?.figures === readFigures;
       // Every different reading starts a new run. One with no exchange time is never the first of the two.
-      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.fetchTimed ? 'untimed' : readFigures}`);
+      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.exchangeTimed ? readFigures : 'untimed'}`);
       // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
-      if (fetched.fetchTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
+      if (!fetched.exchangeTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
         continue;
       }
+      const differs = !!stored && !agrees && (!sameTotal || corrected || fillsBlank || otherSub);
+      if (differs) await noteAnswer(deps, c.id, stored!.id, { total: fetched.totalSubscription, at: now.toISOString() });
       // A lower or a confirmed figure is never written by a reading that would blank one of its categories.
+      // A higher total is: the book only grew, so it is written and the category it lacks stays blank (1.28).
+      const higher = !!stored && storedHundredths(fetched.totalSubscription) > storedHundredths(stored.total);
       const blanks = !!ruled && (takesCategoryOff(ruled, stored!.counts!) || takesCategoryOff(fetched, stored!.counts!, true));
-      if ((lower && !(fetched.totalSubscription > 0)) || (blanks && !agrees && (lower || stored!.confirmed))) {
+      if ((lower && !(fetched.totalSubscription > 0)) || (blanks && !agrees && (lower || (stored!.confirmed && !higher)))) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: `the total ${fetched.totalSubscription} is zero or lacks a category the stored figure shows` });
         continue;
       }
@@ -335,6 +353,8 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
           }
           await deps.confirm(c, stored!.id);
         }
+        // After the confirm, which rewrites the mark from what it read.
+        await noteAnswer(deps, c.id, stored!.id, null);
         await deps.markDone(c.id, stage);
         items.push({ ...base, outcome: 'ALREADY_FINAL', ...figures });
         continue;
@@ -492,6 +512,24 @@ export function buildFinalSubscriptionPassDeps(ports: FinalPassProductionPorts):
     heldCorrection: async (ipoId) => (await redis.get(finalPassHeldKey(ipoId))) || null,
     holdCorrection: async (ipoId, held) => {
       await redis.set(finalPassHeldKey(ipoId), held ?? '', 'EX', DONE_TTL_SECONDS);
+    },
+    noteExchangeAnswer: async (ipoId, snapshotId, answer) => {
+      const lineage = schema.fieldSources.dataLineage;
+      await db
+        .update(schema.fieldSources)
+        .set({
+          dataLineage: answer
+            ? sql`${lineage}::jsonb || ${JSON.stringify({ exchangeDiffers: { ...answer, snapshotId } })}::jsonb`
+            : sql`${lineage}::jsonb - 'exchangeDiffers'`,
+        })
+        .where(
+          and(
+            eq(schema.fieldSources.ipoId, ipoId),
+            eq(schema.fieldSources.tableName, 'subscriptions'),
+            eq(schema.fieldSources.fieldName, 'totalSubscription'),
+            sql`${lineage}->>'snapshotId' = ${snapshotId}`
+          )
+        );
     },
     fetchFinal: ports.fetchFinal,
     latest: ports.latest,

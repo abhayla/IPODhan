@@ -7,7 +7,7 @@
  */
 
 import React, { useState } from 'react';
-import Link from 'next/link';
+import { IpoPageLink } from '@/components/shared/IpoPageLink';
 import { format } from 'date-fns';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { formatInIst } from '@/lib/utils/date-formatter';
@@ -203,12 +203,14 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
             {data.map((ipo) => (
               <TableRow key={ipo.id}>
                 <TableCell className="font-medium">
-                  <Link
-                    href={`/ipos/${ipo.slug}`}
+                  <IpoPageLink
+                    slug={ipo.slug}
+                    offeringType={ipo.offeringType}
                     className="inline-flex min-h-11 items-center text-primary hover:underline md:min-h-0"
+                    plainClassName="inline-flex min-h-11 items-center md:min-h-0"
                   >
                     {ipo.companyName}
-                  </Link>
+                  </IpoPageLink>
                   <Badge variant="outline" className="ml-2 text-xs">
                     {ipo.segment}
                   </Badge>

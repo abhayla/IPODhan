@@ -235,10 +235,11 @@ describe('with the join switch on', () => {
       expect(held).toHaveLength(1);
     });
 
-    it('leaves a record of another offering type (rights) as it was', async () => {
+    // Rule 1.18 is not asked about a rights record; requirement 3.9 keeps it off both IPO pages.
+    it('gives a record of another offering type (rights) its own record, never an IPO page', async () => {
       const other = page('other', 'Zeta Widgets', { status: 'LISTED', symbol: 'KWAL' });
       const own = page('own', NAME);
-      expect(await arrive(repository([other, own], false).repo, NAME, { symbol: 'KWAL', offeringType: 'RIGHTS' })).toBe('other');
+      expect(await arrive(repository([other, own], false).repo, NAME, { symbol: 'KWAL', offeringType: 'RIGHTS' })).toBe('create');
     });
 
     it('still joins the page of the same company that carries the symbol', async () => {

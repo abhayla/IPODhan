@@ -591,7 +591,7 @@ export function mapBSESubscription(
     ipoCompanyName: companyName,
     totalSubscription: total,
     timestamp,
-    ...(exchangeTimed ? {} : { fetchTimed: true }),
+    ...(exchangeTimed ? { exchangeTimed: true } : {}),
   };
 }
 
@@ -727,6 +727,7 @@ export function bseSmeTotalFromBids(
     sharesOffered: issue,
     totalSharesBid: bid,
     computedFromBids: true,
+    exchangeTimed: true,
     timestamp: asOn, // app-clock-ok: parsed from the time BSE prints on the row, never the app clock
   };
 }

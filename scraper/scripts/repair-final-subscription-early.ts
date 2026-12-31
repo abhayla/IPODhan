@@ -25,7 +25,7 @@ import { SUBSCRIPTION_CONFIRMED_METHOD, SUBSCRIPTION_REPLACED_METHOD, subscripti
 import { buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected, istDayMinus, type FinalPassCandidate } from '../src/scheduler/final-subscription-pass.js';
 import { chittorgarhAgreement, decideEarlyReadingRepair, isReadBeforeClose, parseReport21Row, publicSharesOffered, readChittorgarhPageTotal, crossCheckChittorgarhTotal, storedReadingTime, parseOnlySlugs, type CgPageTotal, repairReason, type CgFinal, type ChittorgarhBasis, type CgSubscription, type RepairDecision, type RepairReason } from '../src/services/final-subscription-repair.js';
 import { createSubscriptionSnapshot } from '../src/services/data-persister.js';
-import { isLaterIstDay } from '../src/services/final-subscription-marks.js';
+import { earlyTableDiffers, isLaterIstDay, isTimedAfterExchangeClose, isUntimedReading, ownReadingLineage } from '../src/services/final-subscription-marks.js';
 import { invalidateIPOCaches } from '../src/services/cache-invalidator.js';
 import { fetchConsolidatedSubscription } from '../src/scrapers/nse-api-client.js';
 import { fetchBSESubscription } from '../src/scrapers/bse-api-scraper.js';
@@ -116,7 +116,7 @@ async function main(): Promise<number> {
     (await buildFinalSubscriptionPassDeps({ db: db as never, redis: {} as never } as never).loadCandidates(from, istDayIso(now))).map((c) => [c.id, c])
   );
 
-  const pending: Array<{ ipo: (typeof ipos)[number]; total: number; at: Date; stored: any }> = [];
+  const pending: Array<{ ipo: (typeof ipos)[number]; total: number; at: Date; untimed: boolean; stored: any }> = [];
   let alreadyFinal = 0;
   let noReading = 0;
   for (const ipo of inScope) {
@@ -130,7 +130,7 @@ async function main(): Promise<number> {
     const marker = await fieldSources.findByField(ipo.id, 'subscriptions', 'totalSubscription');
     const finality = subscriptionFinality(marker, latest.id);
     if (finality.state !== 'unconfirmed') alreadyFinal++;
-    else pending.push({ ipo, total, at: storedReadingTime(latest.timestamp, finality.readAt), stored: latest });
+    else pending.push({ ipo, total, at: storedReadingTime(latest.timestamp, finality.readAt), untimed: isUntimedReading(marker, latest.id), stored: latest });
   }
   console.log(`db=${dbName} closed IPOs in ${LOOKBACK_DAYS} days=${inScope.length}${only ? ' (--only)' : ''} no reading=${noReading} already final=${alreadyFinal} to check=${pending.length}`);
   if (pending.length === 0) return 0;
@@ -174,7 +174,7 @@ async function main(): Promise<number> {
     const stored = { total: e.total, sharesOffered: e.stored.sharesOffered, sharesBid: e.stored.totalSharesBid };
     let basis: ChittorgarhBasis | null = null;
     const beforeClose = isReadBeforeClose({ closeDate: ipo.closeDate, total: e.total, at: e.at });
-    if (figuresCg && !beforeClose) {
+    if (figuresCg && !beforeClose && !e.untimed && isTimedAfterExchangeClose(ipo.closeDate, e.at)) {
       basis = chittorgarhAgreement(stored, figuresCg, sme, null);
       if (!basis) {
         try {
@@ -186,6 +186,10 @@ async function main(): Promise<number> {
           console.log(`${ipo.slug}: Chittorgarh page not read: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
+    }
+    if (basis && earlyTableDiffers(ipo.closeDate, cg!.reading.timestamp, e.total, cg!.reading.totalSubscription)) {
+      unconfirmed.push(`${ipo.slug} [${ipo.segment}] closed ${ipo.closeDate}: ours ${e.total}, Chittorgarh ${cg!.reading.totalSubscription} from a table timed before 19:00`);
+      continue;
     }
     if (basis) {
       agreed.push({ ipo, snapshotId: e.stored.id, basis, cg: cg!, total: e.total, readAt: e.at });
@@ -257,7 +261,7 @@ async function main(): Promise<number> {
       const { readAt: heldReadAt } = subscriptionFinality(prior, a.snapshotId);
       await fieldSources.trackFieldUpdate({
         ipoId: a.ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'CHITTORGARH', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: a.snapshotId, agreedWith: 'CHITTORGARH', basis: a.basis, url: a.cg.url, asOn: a.cg.reading.timestamp, ...(heldReadAt ? { readAt: heldReadAt } : {}) },
+        dataLineage: ownReadingLineage(prior, a.snapshotId, { method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId: a.snapshotId, agreedWith: 'CHITTORGARH', basis: a.basis, url: a.cg.url, asOn: a.cg.reading.timestamp, ...(heldReadAt ? { readAt: heldReadAt } : {}) }),
         updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
       } as never);
       done.CONFIRMED = (done.CONFIRMED ?? 0) + 1;
@@ -295,9 +299,9 @@ async function main(): Promise<number> {
       const readAt = decision.reading.timestamp;
       await fieldSources.trackFieldUpdate({
         ipoId: ipo.id, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source, confidence: fromCg ? 60 : 100,
-        dataLineage: fromCg
+        dataLineage: ownReadingLineage(await fieldSources.findByField(ipo.id, 'subscriptions', 'totalSubscription'), snapshotId, fromCg
           ? { method: CHITTORGARH_REPLACEMENT_METHOD, snapshotId, url: decision.url, asOn: readAt, readAt }
-          : { method: decision.confirmed && isLaterIstDay(ipo.closeDate, new Date()) ? SUBSCRIPTION_CONFIRMED_METHOD : SUBSCRIPTION_REPLACED_METHOD, snapshotId, readAt },
+          : { method: decision.confirmed && isLaterIstDay(ipo.closeDate, new Date()) ? SUBSCRIPTION_CONFIRMED_METHOD : SUBSCRIPTION_REPLACED_METHOD, snapshotId, readAt }),
         updatedBy: 'FINAL_SUBSCRIPTION_REPAIR',
       } as never);
       done[decision.action] = (done[decision.action] ?? 0) + 1;

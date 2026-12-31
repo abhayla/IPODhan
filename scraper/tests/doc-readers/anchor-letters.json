@@ -1,0 +1,95 @@
+{
+ "description": "Real NSE anchor allocation letters. Each answer is the letter's own printed figure, as already asserted by scraper/tests/unit/scrapers/anchor-report-parser-347-409.test.ts and -437-slice4.test.ts. LCCPROJECT and GLOTTIS are image scans (the OCR path).",
+ "documents": [
+  {
+   "id": "anchor-tempsens",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_TEMPSENS.zip",
+   "zipMember": "",
+   "sha256": "900739ef8fe992d0f6f74292bb40f2e10464b6a34debbdf337340b42965b964d",
+   "answers": {
+    "investors": 29,
+    "total_shares": 6484999,
+    "bid_price": 300,
+    "total_amount": 1945499700
+   }
+  },
+  {
+   "id": "anchor-manika",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_MANIKA.zip",
+   "zipMember": "",
+   "sha256": "f03713fe516fbea4b56ab1ae2ed42172b7a4e14b3e488603197628fe0d11e421",
+   "answers": {
+    "investors": 5,
+    "total_shares": 8755813,
+    "bid_price": 43,
+    "total_amount": 376499959
+   }
+  },
+  {
+   "id": "anchor-varmora",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_VARMORA.zip",
+   "zipMember": "",
+   "sha256": "cf47df085a32e1787585b53c75042f1ecc9572f7aa19be2e8a25f8bc0f0b232b",
+   "answers": {
+    "investors": 17,
+    "total_shares": 14351775,
+    "bid_price": 148,
+    "total_amount": 2124062700
+   }
+  },
+  {
+   "id": "anchor-kanohar",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_KANOHAR.zip",
+   "zipMember": "",
+   "sha256": "c4d3ac125083e6d00e16b7000e14128edc067f8acc4070b2c10476dd4471d585",
+   "answers": {
+    "investors": 42,
+    "total_shares": 5011424,
+    "bid_price": 632,
+    "total_amount": 3167219968
+   }
+  },
+  {
+   "id": "anchor-prasolchem",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_PRASOLCHEM.zip",
+   "zipMember": "",
+   "sha256": "b48573f8c2e2a6955c6c551271d96782867fb324e3a77906e4ccf6fc028d5252",
+   "answers": {
+    "investors": 14,
+    "total_shares": 2218930,
+    "bid_price": 676,
+    "total_amount": 1499996680
+   }
+  },
+  {
+   "id": "anchor-rentomojo",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_RENTOMOJO.zip",
+   "zipMember": "",
+   "sha256": "10e185fa83fff9709652e4b4f1914348752258ec19f3b853db6d52f0f2658cd4",
+   "answers": {
+    "investors": 41,
+    "total_shares": 9308667,
+    "bid_price": 404,
+    "total_amount": 3760701468
+   }
+  },
+  {
+   "id": "anchor-lccproject",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_LCCPROJECT.zip",
+   "zipMember": "",
+   "sha256": "f025927261c21103aeeb4a3f1f1245e681850983bd2b1c78ac5621f1285548f0",
+   "answers": {
+    "preamble_total_shares": 8776869
+   }
+  },
+  {
+   "id": "anchor-glottis",
+   "sourceUrl": "https://nsearchives.nseindia.com/content/ipo/ANCHOR_GLOTTIS.zip",
+   "zipMember": "",
+   "sha256": "b346a1031d69634f5aaf34d9fbc2a20db017997f68fb24317d92e66938062879",
+   "answers": {
+    "preamble_total_shares": 4283755
+   }
+  }
+ ]
+}

@@ -219,6 +219,10 @@ export interface KeyRecheckResult {
   reason?: string;
 }
 
+/** BUYBACK and TENDER name one event (see `offeringEventConflict`); every other difference stands. */
+const sameEventByTwoNames = (a: string, b: string): boolean =>
+  ['BUYBACK', 'TENDER'].includes(a) && ['BUYBACK', 'TENDER'].includes(b);
+
 /**
  * The re-check on every key bind (§2.3.3.2 read rule, step 2). A value unknown on either side
  * neither proves nor refutes. A CIN or ISIN that differs is an identifier contradiction: the key
@@ -237,7 +241,7 @@ export function recheckKeyBind(identity: KeyRecheckIdentity, row: KeyRecheckRow)
   }
   const inType = identity.offeringType ?? null;
   const rowType = (row.offeringType as string | null | undefined) ?? null;
-  if (inType && rowType && inType !== rowType) {
+  if (inType && rowType && inType !== rowType && !sameEventByTwoNames(inType, rowType)) {
     return { ok: false, identifierContradiction: false, reason: `offering type differs (${inType} vs ${rowType})` };
   }
   const inSeg = identity.segment ?? null;

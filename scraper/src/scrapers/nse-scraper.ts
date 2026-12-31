@@ -7,8 +7,7 @@ import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeNSEAPI, testNSEAPIConnection } from './nse-api-client.js';
 import { notifyOwner } from '../services/owner-notify.js';
-import { detectOfferingType, detectSegmentFromExchange } from '../utils/detect-offering-type.js';
-import { istDateIso } from '../scheduler/due-step-cycle.js';
+import { readNSEPageTables, type NSEPageTable } from './nse-page-rows.js';
 
 const NSE_URL = config.scraper.nseUrl;
 
@@ -18,44 +17,6 @@ export interface NSEScrapeResult {
   source?: 'api' | 'browser' | 'fallback';
   /** Why this cycle's list read failed. Rows that did arrive are still written. */
   readFailures?: string[];
-}
-
-/**
- * Module-level mirror of the `parsePriceRange` closure inside
- * `scrapeNSEWithBrowser`'s `page.evaluate()` callback below.
- *
- * DUPLICATED ON PURPOSE: Puppeteer's `page.evaluate(() => {...})` serializes
- * the callback to run inside the browser's own JS context, which cannot
- * reference functions from this module's outer closure — so the parsing
- * logic must be re-declared inline inside `evaluate()` to run there at all.
- * This copy exists solely so the T-308 fix (a lone single-price string is
- * NOT a real book-built band) is unit-testable without a real browser. If
- * you change one, change the other.
- */
-export function parseNSEBrowserPriceRange(
-  priceStr: string
-): { min: number | undefined; max: number | undefined } {
-  try {
-    const cleaned = priceStr.trim().replace(/₹|Rs\.?|INR/gi, '').trim();
-
-    if (cleaned === '--' || cleaned === '' || cleaned === 'N/A') {
-      return { min: undefined, max: undefined };
-    }
-
-    if (cleaned.includes('-')) {
-      const parts = cleaned.split('-').map(p => parseFloat(p.trim()));
-      if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-        return { min: parts[0], max: parts[1] };
-      }
-    }
-
-    // T-308 (round-6 P1, 3rd occurrence of this class): a lone price is not
-    // a real range — leave undefined so consolidation treats it as "no
-    // update" instead of overwriting a real stored band with min===max.
-    return { min: undefined, max: undefined };
-  } catch {
-    return { min: undefined, max: undefined };
-  }
 }
 
 /**
@@ -96,7 +57,7 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
 
     // Task 8: Tab Navigation Implementation (AC5)
     // NSE All Upcoming Issues page has 3 tabs: CURRENT, PAST, UPCOMING
-    const allIPOs: any[] = [];
+    const tables: NSEPageTable[] = [];
 
     logger.info('Starting tab navigation for NSE IPO scraping (AC5, Task 8)');
 
@@ -113,235 +74,18 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
         // Wait for tab content to load (2 seconds as per story requirements)
         await new Promise(resolve => setTimeout(resolve, 2000));
 
-        logger.debug({ tabIndex }, `Extracting IPOs from tab ${tabIndex}`);
+        // Only cell text leaves the page; see nse-page-rows.ts.
+        const tabTables: NSEPageTable[] = await page.evaluate(() =>
+          Array.from(document.querySelectorAll('table')).map((table) => ({
+            headers: Array.from(table.querySelectorAll('th')).map((th) => th.textContent?.trim() ?? ''),
+            rows: Array.from(table.querySelectorAll('tbody tr')).map((row) =>
+              Array.from(row.querySelectorAll('td')).map((td) => td.textContent?.trim() ?? '')
+            ),
+          }))
+        );
 
-        // Extract IPO data from current tab
-        const today = istDateIso(new Date());
-        const tabIPOs = await page.evaluate((today: string) => {
-          const ipos: any[] = [];
-
-          // Find all tables in the active tab
-          const tables = document.querySelectorAll('table');
-
-          console.log(`Found ${tables.length} tables in current tab`);
-
-          // Process each table
-          for (const table of Array.from(tables)) {
-        const rows = table.querySelectorAll('tbody tr');
-
-        if (rows.length === 0) continue;
-
-        for (const row of Array.from(rows)) {
-          const cells = row.querySelectorAll('td');
-
-          // Skip empty rows
-          if (cells.length < 3) continue;
-
-          try {
-            // NSE table structure can vary, but typically:
-            // Company Name | Issue Type | Open Date | Close Date | Issue Size | Price Range | Listing Date | Status
-
-            const companyName = cells[0]?.textContent?.trim() || '';
-            const issueType = cells[1]?.textContent?.trim() || '';
-            const openDateStr = cells[2]?.textContent?.trim() || '';
-            const closeDateStr = cells[3]?.textContent?.trim() || '';
-            const issueSizeStr = cells[4]?.textContent?.trim() || '';
-            const priceRangeStr = cells[5]?.textContent?.trim() || '';
-            const listingDateStr = cells[6]?.textContent?.trim() || '';
-            const statusStr = cells[7]?.textContent?.trim() || '';
-
-            // Skip header rows or empty data
-            const companyNameLower = companyName?.toLowerCase() || '';
-            if (!companyName || companyNameLower.includes('company') || companyNameLower.includes('name') || companyName === '-') {
-              continue;
-            }
-
-            console.log(`Processing NSE IPO: ${companyName}`);
-
-          // Parse dates (NSE format: DD-Mon-YYYY or DD/MM/YYYY)
-          // T-327 (round-7 P1-1): this runs inside page.evaluate() (browser
-          // context) — the browser's local TZ, not Node's, previously drove
-          // `new Date(cleaned).toISOString()` a day off. Pure string
-          // arithmetic (month-name lookup) is TZ-invariant by construction;
-          // NEVER `new Date(dateOnlyString)` for a date-only source string.
-          const MONTH_ABBR_TO_NUM: Record<string, string> = {
-            jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-            jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12',
-          };
-          // #687 slice 2: `today` (IST calendar day) is computed once in
-          // Node via `istDateIso` and passed into this page.evaluate() closure
-          // as an argument — page.evaluate() cannot import across the
-          // browser-context serialization boundary, so the value crosses as
-          // a parameter instead of being recomputed inline.
-          // #963: a blank/unparseable date used to default to `today`
-          // (fabricating a real-looking open/close date the page never
-          // showed). Returns undefined instead — absent, not invented
-          // (absence-written-as-a-sentinel-value class).
-          const parseNSEDate = (dateStr: string): string | undefined => {
-            try {
-              const cleaned = dateStr.trim();
-              if (!cleaned) {
-                return undefined;
-              }
-
-              // Handle DD-MM-YYYY format
-              if (cleaned.match(/^\d{2}-\d{2}-\d{4}$/)) {
-                const [day, month, year] = cleaned.split('-');
-                return `${year}-${month}-${day}`;
-              }
-
-              // Handle DD-Mon-YYYY format (e.g., "06-Oct-2025") — string
-              // arithmetic, TZ-invariant (T-327).
-              const ddMmmMatch = cleaned.match(/^(\d{2})-([A-Za-z]{3})-(\d{4})$/);
-              if (ddMmmMatch) {
-                const [, day, mon, year] = ddMmmMatch;
-                const month = MONTH_ABBR_TO_NUM[mon.toLowerCase()];
-                if (month) {
-                  return `${year}-${month}-${day}`;
-                }
-              }
-
-              // No Date-constructor fallback (#1467): it parses at local midnight and
-              // toISOString() returns the previous day under Asia/Kolkata. Unknown = absent.
-              return undefined;
-            } catch (error) {
-              return undefined;
-            }
-          };
-
-          // Parse price range
-          const parsePriceRange = (priceStr: string): { min: number | undefined; max: number | undefined } => {
-            try {
-              const cleaned = priceStr.trim().replace(/₹|Rs\.?|INR/gi, '').trim();
-
-              if (cleaned === '--' || cleaned === '' || cleaned === 'N/A') {
-                return { min: undefined, max: undefined };
-              }
-
-              // Handle range format "100 - 120" or "100-120"
-              if (cleaned.includes('-')) {
-                const parts = cleaned.split('-').map(p => parseFloat(p.trim()));
-                if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) {
-                  return { min: parts[0], max: parts[1] };
-                }
-              }
-
-              // T-308 (round-6 P1, 3rd occurrence of this class): a lone
-              // single-price string (no "-" range) is NOT a real book-built
-              // band — writing it into both min and max silently collapses a
-              // previously-published band once NSE stops showing the range
-              // at close/listing. Leave the band undefined so consolidation
-              // treats this as "no update" instead of overwriting a real
-              // stored band with a degenerate min===max. Mirrored (and unit
-              // tested) at module scope as `parseNSEBrowserPriceRange` above
-              // — this inline copy is required by Puppeteer's evaluate()
-              // browser-context serialization boundary; keep both in sync.
-              const price = parseFloat(cleaned);
-              if (!isNaN(price)) {
-                return { min: undefined, max: undefined };
-              }
-
-              return { min: undefined, max: undefined };
-            } catch (error) {
-              return { min: undefined, max: undefined };
-            }
-          };
-
-          // Determine status from the status column or dates
-          const openDate = parseNSEDate(openDateStr);
-          const closeDate = parseNSEDate(closeDateStr);
-          const listingDate = listingDateStr ? parseNSEDate(listingDateStr) : undefined;
-
-          let status: 'UPCOMING' | 'OPEN' | 'CLOSED' | 'LISTED' = 'UPCOMING';
-
-          // First check if status is explicitly provided
-          if (statusStr) {
-            const statusUpper = statusStr.toUpperCase();
-            if (statusUpper.includes('OPEN') || statusUpper.includes('LIVE')) {
-              status = 'OPEN';
-            } else if (statusUpper.includes('CLOSED')) {
-              status = 'CLOSED';
-            } else if (statusUpper.includes('LISTED')) {
-              status = 'LISTED';
-            } else if (statusUpper.includes('UPCOMING') || statusUpper.includes('FORTHCOMING')) {
-              status = 'UPCOMING';
-            }
-          } else if (openDate !== undefined && closeDate !== undefined) {
-            // Fallback: determine from dates — #963: only when both dates are
-            // real (known) values; a missing date must never be compared as
-            // if it were a real one.
-            if (listingDate && today >= listingDate) {
-              status = 'LISTED';
-            } else if (today >= openDate && today <= closeDate) {
-              status = 'OPEN';
-            } else if (today > closeDate) {
-              status = 'CLOSED';
-            }
-          }
-          // else: no status text AND no known dates — leave the UPCOMING
-          // default rather than asserting a state we cannot see (#963).
-
-          // Parse price range (Phase 5 Fix: Ensure price band data is captured)
-          const priceRange = parsePriceRange(priceRangeStr);
-
-          // Parse issue size (in crores)
-          const issueSize = parseFloat(issueSizeStr.trim().replace(/[^0-9.]/g, '')) || 0;
-
-          // DEBUG: Log price range extraction (Phase 5 Fix)
-          if (priceRange.min > 0 && priceRange.max > 0) {
-            console.log(`[NSE Price Band] ${companyName}: ₹${priceRange.min}-₹${priceRange.max}`);
-          } else {
-            console.warn(`[NSE Price Band] ${companyName}: Missing price band (raw: "${priceRangeStr}")`);
-          }
-
-          // Story 11.8: Detect segment and offering type
-          const listingExchanges = ['NSE']; // NSE scraper always returns NSE listings
-          const segment = detectSegmentFromExchange(listingExchanges);
-          const offeringType = detectOfferingType({
-            symbol: companyName, // Use company name as fallback if symbol not available
-            bseType: undefined,
-            issueType: issueType
-          });
-
-          // DEBUG: Log offering type detection
-          console.log(`[NSE DEBUG] ${companyName}:`, {
-            rawIssueType: issueType,
-            detectedSegment: segment,
-            detectedOfferingType: offeringType,
-            priceRange: `${priceRange.min}-${priceRange.max}`,
-            status: status
-          });
-
-          // Create IPO object
-          const ipo = {
-            companyName: companyName,
-            issueSize: issueSize,
-            priceRangeMin: priceRange.min,
-            priceRangeMax: priceRange.max,
-            openDate: openDate,
-            closeDate: closeDate,
-            listingDate: listingDate,
-            listingExchange: 'NSE' as const,
-            segment: segment as 'MAINBOARD' | 'SME' | null | undefined,
-            offeringType: offeringType as 'IPO' | 'FPO' | 'RIGHTS' | 'OFS' | 'BUYBACK' | 'DELISTING' | 'TENDER' | 'NCD' | 'BONDS' | 'INVITS' | 'REITS' | 'IPP' | 'QIP' | 'PREFERENTIAL',
-            status: status,
-            lotSize: undefined, // NSE doesn't always show lot size in listing
-            faceValue: undefined // W-02: NSE list page doesn't carry face value; don't fabricate it
-          };
-
-          ipos.push(ipo);
-          } catch (error) {
-            console.error('Error parsing NSE IPO row:', error);
-          }
-        }
-      }
-
-          return ipos;
-        }, today);
-
-        // Add IPOs from this tab to the master list
-        allIPOs.push(...tabIPOs);
-        logger.info({ tabIndex, iposFound: tabIPOs.length }, `Tab ${tabIndex} scraped successfully (AC5)`);
+        tables.push(...tabTables);
+        logger.info({ tabIndex, tablesFound: tabTables.length }, `Tab ${tabIndex} scraped successfully (AC5)`);
 
       } catch (error) {
         logger.error({
@@ -349,6 +93,17 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
           error: error instanceof Error ? error.message : String(error)
         }, `Failed to scrape tab ${tabIndex}`);
       }
+    }
+
+    const { ipos: allIPOs, brokenRows, blankedCells, issueTables } = readNSEPageTables(tables);
+
+    for (const brokenRow of brokenRows) logger.error(brokenRow);
+    for (const blankedCell of blankedCells) logger.warn(blankedCell);
+    if (issueTables === 0) {
+      logger.warn(
+        { headings: tables.map((t) => t.headers.join(' | ')) },
+        'NSE page: no table with company, start date and end date headings'
+      );
     }
 
     logger.info({ totalIPOs: allIPOs.length }, 'All tabs scraped, combining results (AC5, Task 8)');
@@ -393,7 +148,12 @@ async function scrapeNSEWithBrowser(): Promise<NSEScrapeResult> {
       'NSE browser scrape completed successfully (AC5, Task 10)'
     );
 
-    return { ipos: allIPOs, subscriptions, source: 'browser' as const };
+    return {
+      ipos: allIPOs,
+      subscriptions,
+      source: 'browser' as const,
+      ...(brokenRows.length > 0 && { readFailures: brokenRows }),
+    };
 
   } catch (error) {
     logger.error(
@@ -554,9 +314,9 @@ export async function scrapeNSEIPOs(): Promise<NSEScrapeResult> {
 
     reportSubscriptionYield(browserResult, 'browser');
     // The browser rescuing the cycle with rows is a successful read.
-    return browserResult.ipos.length === 0 && apiFailures.length > 0
-      ? { ...browserResult, readFailures: apiFailures }
-      : browserResult;
+    const listFailures = browserResult.ipos.length === 0 ? apiFailures : [];
+    const readFailures = [...listFailures, ...(browserResult.readFailures ?? [])];
+    return readFailures.length > 0 ? { ...browserResult, readFailures } : browserResult;
 
   } catch (error) {
     // Increment failure counter on complete failure

@@ -195,9 +195,10 @@ export function transformActiveCategorySubscription(
   }
 
   const exchangeTime = parseNseIstTimestamp(String(payload?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
-  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
-  // No `updateTime`: the time on the reading is ours, and nothing may treat it as the exchange's.
-  else subscription.fetchTimed = true;
+  if (exchangeTime) {
+    subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
+    subscription.exchangeTimed = true;
+  }
 
   if (!sawUsableRow) {
     logger.warn(
@@ -260,8 +261,10 @@ function marketMakerPortion(detail: NSESmeDetailPayload): number | undefined {
 /**
  * NSE's NII rows hold the market maker's own bid, which is not a public bid (OD-277). It comes out of
  * NII and bNII only where its application is there to see: one application for exactly the reserved
- * shares. Otherwise both stay blank, also below that portion: a maker can bid less than it (Green
- * Asia bid 3,36,000 of 3,55,200). Only a NII of zero surely holds no maker bid.
+ * shares (a maker can bid less than it: Green Asia bid 3,36,000 of 3,55,200). Otherwise, where the
+ * portion is under 1% of NII, both are kept as NSE states them and marked so the page says so
+ * (requirement 1.31, OD-397); from 1% on, or with no stated portion, both stay blank. A NII of zero
+ * holds no maker bid.
  */
 function removeMarketMakerBid(reading: ScrapedSubscription, detail: NSESmeDetailPayload): void {
   const reserved = marketMakerPortion(detail);
@@ -270,13 +273,17 @@ function removeMarketMakerBid(reading: ScrapedSubscription, detail: NSESmeDetail
   const own = (detail.bidDetails ?? []).find(
     (row) => normalizeSrNo(row?.srNo).startsWith('2.1(') && parseShares(row?.noOfshareBid) === reserved && parseShares(row?.noofapplication) === 1
   );
-  if (!reserved || !own || reading.bNiiSharesBid === undefined) {
-    delete reading.niiSharesBid;
-    delete reading.bNiiSharesBid;
+  if (reserved && own && reading.bNiiSharesBid !== undefined) {
+    reading.niiSharesBid = bid - reserved;
+    reading.bNiiSharesBid -= reserved;
     return;
   }
-  reading.niiSharesBid = bid - reserved;
-  reading.bNiiSharesBid -= reserved;
+  if (reserved && reserved * 100 < bid) {
+    reading.niiMayIncludeMarketMaker = true;
+    return;
+  }
+  delete reading.niiSharesBid;
+  delete reading.bNiiSharesBid;
 }
 
 /**
@@ -313,8 +320,10 @@ export function transformSmeBidDetails(
   subscription.sharesOffered = offered;
   subscription.totalSubscription = times;
   const exchangeTime = parseNseIstTimestamp(String(detail?.activeCat?.updateTime ?? '').replace(/^\s*Updated as on\s+/i, ''));
-  if (exchangeTime) subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
-  else subscription.fetchTimed = true;
+  if (exchangeTime) {
+    subscription.timestamp = exchangeTime.toISOString(); // app-clock-ok: the exchange's own update time, not the app clock
+    subscription.exchangeTimed = true;
+  }
   return subscription;
 }
 

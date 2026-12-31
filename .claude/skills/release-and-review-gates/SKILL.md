@@ -19,8 +19,10 @@ up, deploy the head of main to staging (or close its `staging-hold` issue). `.cl
 
 The test site is held only for what needs it. `release-brief.mjs` runs from a checkout of main; `--reviews`, `--known-red`,
 `--tests-prod`, `--tests-candidate` and `--last-old-tests` are the same files in both stages.
+A test that failed only on the candidate in the single run may be proven to fail on both with `--repeat-runs <file>`
+(at least 100 saved runs per version; format and every refusal in `scripts/ci/release-repeat-runs.mjs`).
 
-1. Before taking the test site, also while another release holds it: run the browser lists and `live-value-check.py run
+1. Before taking the test site, also while another release holds it: make the browser lists (below) and run `live-value-check.py run
    --base <live sha> --head <C> --report <lv.json>`, then
    `node scripts/ci/release-brief.mjs --stage 1 --candidate <C> --ref <branch at C> --live-values <lv.json> ... --out <dir>`.
    It runs CI on the version and the pre-flight, reads reviews, size, secrets, rollback and migrations, and asks the test
@@ -32,6 +34,29 @@ The test site is held only for what needs it. `release-brief.mjs` runs from a ch
    Its brief carries stage 1's results; the release review reads it.
 
 A command without `--stage` runs everything in one go: only for a release already under way.
+
+## The two browser-test lists (requirement 14.8)
+
+`gh workflow run test.yml --ref main -f candidate=<C> -f live=<sha live serves>` runs the browser tests of both
+versions on GitHub runners (no test site, no thread, about an hour). Then, in any thread:
+`node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>` writes `<dir>/live.json` (`--tests-prod`) and
+`<dir>/candidate.json` (`--tests-candidate`). A side whose job failed did not finish and is not a pass.
+
+## Running the check on GitHub (requirement 14.5)
+
+The same stages run in `release-brief.yml`, which needs no thread once started. The repository is public, so no tracker
+file goes there, and the run alone never says GO-READY.
+
+1. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f stage=<empty|1|2>`.
+   Checks that need the review records, the old red list, the test lists or the live-values report read INPUT MISSING.
+2. Later, in any thread: `gh run download <run id> -D <run>` and
+   `node scripts/ci/release-brief.mjs --complete <run>/release-brief-<C> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
+   Only what the run could not judge is judged again; the rest stays as the run wrote it. It refuses when live or the
+   test site moved, the run is another version's or a shadow's, or it is over 24 h old. Stage 1 finished this way
+   writes `stage1.json`; finishing a stage 2 run needs it (`--stage1`).
+
+A candidate whose `ci.yml` run skipped Build or Lighthouse reads CI FAIL: run `ci.yml` on a version that has them run
+after a red browser step.
 
 ## Plain-document PRs (owner 2026-12-26, row E-docs-only-checks)
 

@@ -51,6 +51,10 @@ export async function createPage(browser: Browser): Promise<Page> {
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
   );
 
+  // tsx (esbuild keepNames) wraps every named function in `__name(...)`, including those inside callbacks
+  // Puppeteer sends into the page, where no such helper exists. A string is not rewritten by tsx.
+  await page.evaluateOnNewDocument('globalThis.__name = globalThis.__name || ((target) => target);');
+
   // Hide webdriver property
   await page.evaluateOnNewDocument(() => {
     Object.defineProperty(navigator, 'webdriver', {

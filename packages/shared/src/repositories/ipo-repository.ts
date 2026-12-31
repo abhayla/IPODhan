@@ -69,7 +69,7 @@ import {
   type SourceKeyBoundVia,
 } from './ipo-source-keys';
 import { noteSourceKeyBind } from './source-key-lineage';
-import { ofsIdentityConflict, segmentsConflict } from './ipo-identity-conflicts';
+import { offeringEventConflict, segmentsConflict, withoutLaterEventRows } from './ipo-identity-conflicts';
 import {
   beginChildRowCapture,
   captureMergeDeletions,
@@ -138,7 +138,7 @@ export function slugTakenReason(
     return { rule: 'OD-68', reason: `slug_taken: segment differs (${incoming.segment} vs ${holder.segment})` };
   }
   // Tier A review round 1 (MINOR): a MISSING incoming offering type is
-  // unknown, never a guessed 'IPO' — the resolver's own `ofsIdentityConflict`
+  // unknown, never a guessed 'IPO' — the resolver's own `offeringEventConflict`
   // treats an absent type on either side as "no information" and never a
   // conflict (ipo-identity.ts). Defaulting to 'IPO' here disagreed with that
   // and could mint an OD-70 slug for a record whose type was simply not
@@ -346,6 +346,7 @@ export function isWordBoundaryPrefixMatch(normalizedA: string, normalizedB: stri
 export interface NormalizedNameNarrowing {
   segment?: 'MAINBOARD' | 'SME' | null;
   offeringType?: string | null;
+  detectedOfferingType?: string | null;
   /** The row an ISIN / symbol / alias tier already bound; a stronger signal than the name. */
   keyBoundId?: string | null;
 }
@@ -807,11 +808,11 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           if (keyRow) return keyRow;
         } else {
           const narrowed = rawMatches.filter(
-            (m: IPO) => !segmentsConflict(narrowing.segment, m.segment) && !ofsIdentityConflict(narrowing.offeringType, m.offeringType)
+            (m: IPO) => !segmentsConflict(narrowing.segment, m.segment) && !offeringEventConflict(narrowing.offeringType, m.offeringType, narrowing.detectedOfferingType)
           );
           // Every row separated from the record: return the first so the resolver declines it with
           // its own segment / OFS log lines (identical outcome to a single conflicting row).
-          matches = narrowed.length === 0 ? rawMatches.slice(0, 1) : narrowed;
+          matches = narrowed.length === 0 ? rawMatches.slice(0, 1) : withoutLaterEventRows(narrowed, narrowing.offeringType);
         }
       }
 

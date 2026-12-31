@@ -47,5 +47,40 @@
     "prod": "off",
     "reason": "Requirement 11.3: staging clears by the slot default, prod only lists until the staging list is checked row by row.",
     "tracker": "W11-01"
+  },
+  {
+    "flag": "ENABLE_DOC_LM_COMBINED_RECORD",
+    "staging": "on",
+    "prod": "off",
+    "reason": "It is on for the test site, not yet proven for live; switching it on live is Abhay's decision. Accepted by the coordinator 31 Dec 2026; look again 14 Jan 2027.",
+    "tracker": "E-field-switches-off-on-live"
+  },
+  {
+    "flag": "ENABLE_DOC_MARKET_MAKER_SHARES",
+    "staging": "on",
+    "prod": "off",
+    "reason": "It is on for the test site, not yet proven for live; switching it on live is Abhay's decision. Accepted by the coordinator 31 Dec 2026; look again 14 Jan 2027.",
+    "tracker": "E-field-switches-off-on-live"
+  },
+  {
+    "flag": "ENABLE_DOC_PRE_IPO_PLACEMENT",
+    "staging": "on",
+    "prod": "off",
+    "reason": "It is on for the test site, not yet proven for live; switching it on live is Abhay's decision. Accepted by the coordinator 31 Dec 2026; look again 14 Jan 2027.",
+    "tracker": "E-field-switches-off-on-live"
+  },
+  {
+    "flag": "ENABLE_SHAREHOLDING_BLOCK",
+    "staging": "on",
+    "prod": "off",
+    "reason": "It is on for the test site, not yet proven for live; switching it on live is Abhay's decision. Accepted by the coordinator 31 Dec 2026; look again 14 Jan 2027.",
+    "tracker": "E-field-switches-off-on-live"
+  },
+  {
+    "flag": "ENABLE_RANK_TABLE_ORDER",
+    "staging": "set",
+    "prod": "unset",
+    "reason": "It is on for the test site, not yet proven for live; switching it on live is Abhay's decision. Accepted by the coordinator 31 Dec 2026; look again 14 Jan 2027.",
+    "tracker": "E-rank-order-build"
   }
 ]

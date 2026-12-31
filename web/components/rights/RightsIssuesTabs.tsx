@@ -15,7 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DataTable, type ColumnDef, getAvailableYears, getLatestYearWithData } from '@/components/shared/DataTable';
 import type { RightsIssueData } from '@/lib/services/rights-service';
 import { renderFunctions } from '@/components/shared/DataTable';
-import Link from 'next/link';
+import { IpoPageLink } from '@/components/shared/IpoPageLink';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
 import { useAdminSession } from '@/hooks/useAdminSession';
 
@@ -48,12 +48,14 @@ function buildRightsIssueColumns(isAdmin: boolean): ColumnDef<RightsIssueData>[]
     minWidth: '250px',
     render: (value, row) => (
       <>
-        <Link
-          href={`/ipos/${row.slug}`}
+        <IpoPageLink
+          slug={row.slug}
+          offeringType="RIGHTS"
           className="text-primary hover:underline font-semibold"
+          plainClassName="font-semibold"
         >
           {value}
-        </Link>
+        </IpoPageLink>
         <AdminRowEditLink slug={row.slug} isAdmin={isAdmin} offeringType="RIGHTS" className="ml-2 inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100" />
       </>
     ),

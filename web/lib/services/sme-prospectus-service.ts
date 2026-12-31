@@ -9,7 +9,8 @@
 
 import { db } from '@/lib/db';
 import { ipos, documents } from '@/lib/db';
-import { eq, and, ilike, sql } from 'drizzle-orm';
+import { eq, and, ilike, sql, inArray } from 'drizzle-orm';
+import { REAL_IPO_OFFERING_TYPES } from '@ipodhan/shared/utils/offering-type';
 import { publicDocuments, publicDocumentTitle } from '@/lib/db/public-documents';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
 
@@ -75,7 +76,12 @@ export async function getSMEProspectusDocuments(
     const exchange = filters?.exchange || 'All';
 
     // Build WHERE conditions - CRITICAL: Filter for SME segment only
-    const conditions = [eq(ipos.segment, 'SME'), publicIpoVisible()]; // §9.2 item 23
+    // A rights issue can carry segment='SME' too: it is not an IPO and has no page (same gate as mainboard).
+    const conditions = [
+      eq(ipos.segment, 'SME'),
+      inArray(ipos.offeringType, [...REAL_IPO_OFFERING_TYPES]),
+      publicIpoVisible(), // §9.2 item 23
+    ];
 
     // Add company name filter (case-insensitive partial match)
     if (companyName) {
@@ -85,10 +91,9 @@ export async function getSMEProspectusDocuments(
     // Add exchange filter
     if (exchange !== 'All') {
       if (exchange === 'Both') {
-        // Both exchanges: listingExchanges contains both NSE and BSE
-        conditions.push(
-          sql`${ipos.listingExchanges}::jsonb @> '["NSE","BSE"]'::jsonb OR ${ipos.listingExchanges}::jsonb @> '["BSE","NSE"]'::jsonb`
-        );
+        // Containment ignores order. One test only: an OR here would sit unbracketed inside and()
+        // and skip the offering type, segment and hidden-row gates above.
+        conditions.push(sql`${ipos.listingExchanges}::jsonb @> '["NSE","BSE"]'::jsonb`);
       } else {
         // Single exchange: listingExchanges contains specified exchange
         conditions.push(

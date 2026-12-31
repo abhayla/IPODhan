@@ -1262,12 +1262,13 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
 - About 20 to 40 minutes (my estimate until the first real run). It starts the pre-flight (only if no pass under 24 h
   exists), the reference comparison (production, then staging) and both audit readings, then runs audit:prod and the
   value check, and prints the brief ending in GO-READY or the failing checks. It never deploys.
-- The brief that can say GO-READY is run by the release thread, not by the workflow (a runner cannot read the
-  tracker): export every page of the tracker's `reviews` collection (`db_query`, `as_file`), then
+- The workflow gets no tracker file, so it never says GO-READY by itself; a thread finishes it with `--complete`
+  (skill `release-and-review-gates`, "Running the check on GitHub") or runs the whole check: export every page of the tracker's `reviews` collection (`db_query`, `as_file`), then
   `GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> --ref <branch> --reviews page1.txt --reviews page2.txt`.
   A change counts as reviewed only when a record there covers its final head; with no export, or one whose newest
   record is over 24 h old, the review check reads INPUT MISSING.
 - A check that lacks something only the caller has reads **INPUT MISSING** and names the flag (`--reviews`, `--tests-prod`, `--tests-candidate`, `--last-old-tests`, `--known-red`). It is still NOT-READY; it is not a fault of the release. A `release/prod-*` branch whose head is the candidate is found without `--ref`.
+- The browser lists: `gh workflow run test.yml --ref main -f candidate=<sha> -f live=<live sha>`, then `node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>` (`live.json`, `candidate.json`).
 - A release branch built on the live version with `git cherry-pick -x` is supported: each commit's last line, "(cherry picked from commit X)", names the pull request. A pick that git would not produce by itself from that change (a hand resolution, an edit, a source not on main) fails "Cherry-picked changes are the reviewed ones" until an R record (PASS) or REL record (GO) on this candidate names that PR. Keep the `-x` line last: do not edit a picked commit's message.
 - Red items that were there before (D175): export the tracker row `issues/E-release-script-known-worse` (`db_get` with `as_file`) and pass `--known-red <file>`. A red comparison or worse audit passes only when each red item is in its `known_red` list with `check`, `item`, `cause`, `row` and `owner`; anything the run does not name one item at a time stays a NO-GO. A differing or invariant item, and every audit item, also needs `site` set to the value shown now (printed as `[site: "..."]`, after `now` on a `CHANGED` line, or after the dash on an audit offender line). A run from a release older than this prints no value on NEW and WORSE items: the brief marks them `VALUE NOT CHECKED` and the release reviewer compares them by hand (OD-390).
 - "Release review GO after the last proof and audit" passes only when the newest REL record of this sha is a GO carrying

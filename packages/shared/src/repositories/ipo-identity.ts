@@ -69,7 +69,7 @@ import type { IPO, IPOWithRelations } from './types';
 
 export { IdentityHeldForReviewError } from '../errors/repository-errors';
 import { IdentityHeldForReviewError } from '../errors/repository-errors';
-import { ofsIdentityConflict, segmentsConflict } from './ipo-identity-conflicts';
+import { offeringEventConflict, segmentsConflict, trustMeetsIpoRow, withoutLaterEventRows } from './ipo-identity-conflicts';
 import {
   resolveBySourceKeys,
   planSourceKeyWrite,
@@ -762,7 +762,7 @@ async function keyTierCandidates(
   };
   const first = await one(value);
   if (!first) return [];
-  if (offeringType && ofsIdentityConflict(offeringType, first.offeringType)) {
+  if (offeringType && offeringEventConflict(offeringType, first.offeringType)) {
     const retried = await one(value, offeringType);
     return retried ? [first, retried] : [first];
   }
@@ -860,6 +860,7 @@ async function resolveByCin(
     if (row.status === 'WITHDRAWN') return false;
     if (segmentsConflict(identity.segment, row.segment)) return false;
     if (separateOffering(identity.offeringType, row.offeringType)) return false;
+    if (offeringEventConflict(identity.offeringType, row.offeringType, identity.detectedOfferingType)) return false;
     const rowDay = toCalendarDateString((row.openDate as string | Date | null | undefined) ?? null);
     if (incomingDay && rowDay && daysApart(incomingDay, rowDay) > SAME_OFFERING_WINDOW_DAYS) return false;
     return true;
@@ -948,6 +949,11 @@ async function resolveIpoRowVisibleOrHidden(
       const row = await ipoRepository.findByIdUncached(byKey.ipoId);
       if (row) {
         if (!(await keysSetByAdmin(db, byKey.keyIds))) {
+          // Requirement 3.9: a saved key never carries a REIT or InvIT record into an IPO or FPO row.
+          if (trustMeetsIpoRow(rawIdentity.offeringType, row.offeringType, rawIdentity.detectedOfferingType)) {
+            throw await heldAndFlagged(ipoRepository, rawIdentity, row as IPO, row.id,
+              `a ${rawIdentity.offeringType ?? rawIdentity.detectedOfferingType} record matches the ${row.offeringType} row "${row.companyName}" by saved key`);
+          }
           const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
           await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
           await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
@@ -1280,14 +1286,19 @@ async function resolveIpoRowByOrderWithTier(
   // The tier that bound `keyMatch`: the identifier itself when the row carries it live, 'alias' when
   // only a kept alias matched and judgeAliasMatch let it bind.
   let keyTier: IpoBindTier | null = null;
+  const holdTrustOnIpoRow = (candidate: IPO) => {
+    if (aliasHold || !trustMeetsIpoRow(offeringType, candidate.offeringType, identity.detectedOfferingType)) return;
+    aliasHold = { candidate, reason: `a ${offeringType ?? identity.detectedOfferingType} record matches the ${candidate.offeringType} row "${candidate.companyName}"` };
+  };
   const pickKeyMatch = (kind: 'isin' | 'symbol', value: string, candidates: IPO[]): IPO | null => {
     const tier = kind === 'isin' ? 'Tier 1 ISIN' : 'Tier 2 symbol';
-    for (const candidate of candidates) {
-      if (ofsIdentityConflict(offeringType, candidate.offeringType)) {
+    for (const candidate of withoutLaterEventRows(candidates, offeringType)) {
+      if (offeringEventConflict(offeringType, candidate.offeringType, identity.detectedOfferingType)) {
         logger.warn({
           companyName, [kind]: value, identityOfferingType: offeringType, candidateId: candidate.id,
           candidateOfferingType: candidate.offeringType,
         }, `[T-478] ${tier} match declined - OFS/IPO identity conflict`);
+        holdTrustOnIpoRow(candidate);
         continue;
       }
       if (carriesLive(candidate as never, kind, value)) {
@@ -1349,7 +1360,7 @@ async function resolveIpoRowByOrderWithTier(
   // the candidate row means they cannot be the same listing even with an
   // identical name — drop the candidate rather than merge across segments.
   let nameMatch: IPO | IPOWithRelations | null = normalizedName
-    ? await ipoRepository.findByNormalizedName(normalizedName, undefined, { segment, offeringType, keyBoundId: keyMatch?.id ?? null })
+    ? await ipoRepository.findByNormalizedName(normalizedName, undefined, { segment, offeringType, detectedOfferingType: identity.detectedOfferingType, keyBoundId: keyMatch?.id ?? null })
     : null;
   if (nameMatch && segmentsConflict(segment, nameMatch.segment)) {
     logger.warn({
@@ -1360,14 +1371,14 @@ async function resolveIpoRowByOrderWithTier(
       candidateId: nameMatch.id,
     }, '[T-403] Tier 3 normalized-name match declined - segment mismatch');
     nameMatch = null;
-  } else if (nameMatch && ofsIdentityConflict(offeringType, nameMatch.offeringType)) {
+  } else if (nameMatch && offeringEventConflict(offeringType, nameMatch.offeringType, identity.detectedOfferingType)) {
     let retried = offeringType && normalizedName
-      ? await ipoRepository.findByNormalizedName(normalizedName, offeringType, { segment, offeringType, keyBoundId: keyMatch?.id ?? null })
+      ? await ipoRepository.findByNormalizedName(normalizedName, offeringType, { segment, offeringType, detectedOfferingType: identity.detectedOfferingType, keyBoundId: keyMatch?.id ?? null })
       : null;
     // The type-filtered re-query returns a row of the right TYPE but knows nothing about segment
     // (narrowing only separates a same-name SET of 2+; a lone row comes back unexamined), so the
     // segment guard is applied again here. Without it only OD-68 stops a cross-segment bind.
-    if (retried && (ofsIdentityConflict(offeringType, retried.offeringType) || segmentsConflict(segment, retried.segment))) retried = null;
+    if (retried && (offeringEventConflict(offeringType, retried.offeringType, identity.detectedOfferingType) || segmentsConflict(segment, retried.segment))) retried = null;
     if (retried) {
       logger.info({
         companyName, normalizedName, offeringType, candidateId: retried.id,
@@ -1381,6 +1392,7 @@ async function resolveIpoRowByOrderWithTier(
         candidateId: nameMatch.id,
       }, '[T-478] Tier 3 normalized-name match declined - OFS/IPO identity conflict');
     }
+    if (!retried) holdTrustOnIpoRow(nameMatch);
     nameMatch = retried;
   }
 
@@ -1409,7 +1421,7 @@ async function resolveIpoRowByOrderWithTier(
       // out before corroboration is even considered — an SME and a
       // mainboard offering sharing a name prefix are two different listings.
       const segmentEligible = prefixCandidates.filter(
-        (candidate) => !segmentsConflict(segment, candidate.segment) && !ofsIdentityConflict(offeringType, candidate.offeringType)
+        (candidate) => !segmentsConflict(segment, candidate.segment) && !offeringEventConflict(offeringType, candidate.offeringType, identity.detectedOfferingType)
       );
 
       const corroborated = segmentEligible.filter((candidate) => {
@@ -1442,17 +1454,18 @@ async function resolveIpoRowByOrderWithTier(
         return openDateMatches || priceMatches;
       });
 
-      if (corroborated.length === 1) {
-        nameMatch = corroborated[0];
+      const [prefixMatch, ...otherPrefixMatches] = withoutLaterEventRows(corroborated, offeringType);
+      if (prefixMatch && otherPrefixMatches.length === 0) {
+        nameMatch = prefixMatch;
         nameMatchIsTier3b = true;
         logger.info({
           companyName,
           normalizedName,
-          existingCompanyName: corroborated[0].companyName,
-          existingSlug: corroborated[0].slug,
+          existingCompanyName: prefixMatch.companyName,
+          existingSlug: prefixMatch.slug,
           newSlug: slug,
         }, '[W-108] Found existing IPO via tier 3b prefix-name matching with corroboration - preventing duplicate!');
-      } else if (corroborated.length > 1) {
+      } else if (otherPrefixMatches.length > 0) {
         logger.warn({
           companyName,
           normalizedName,
@@ -1482,7 +1495,7 @@ async function resolveIpoRowByOrderWithTier(
         candidateSegment: slugMatch.segment,
         candidateId: slugMatch.id,
       }, '[T-403] Tier 4 slug match declined - segment mismatch');
-    } else if (slugMatch && ofsIdentityConflict(offeringType, slugMatch.offeringType)) {
+    } else if (slugMatch && offeringEventConflict(offeringType, slugMatch.offeringType, identity.detectedOfferingType)) {
       logger.warn({
         companyName,
         normalizedName,
@@ -1490,6 +1503,7 @@ async function resolveIpoRowByOrderWithTier(
         candidateOfferingType: slugMatch.offeringType,
         candidateId: slugMatch.id,
       }, '[T-478] Tier 4 slug match declined - OFS/IPO identity conflict');
+      holdTrustOnIpoRow(slugMatch);
     } else {
       nameMatch = slugMatch;
     }
@@ -1514,7 +1528,7 @@ async function resolveIpoRowByOrderWithTier(
           candidateSegment: fuzzyMatch.segment,
           candidateId: fuzzyMatch.id,
         }, '[T-403] Tier 5 fuzzy match declined - segment mismatch');
-      } else if (fuzzyMatch && ofsIdentityConflict(offeringType, fuzzyMatch.offeringType)) {
+      } else if (fuzzyMatch && offeringEventConflict(offeringType, fuzzyMatch.offeringType, identity.detectedOfferingType)) {
         logger.warn({
           companyName,
           normalizedName,
@@ -1522,6 +1536,7 @@ async function resolveIpoRowByOrderWithTier(
           candidateOfferingType: fuzzyMatch.offeringType,
           candidateId: fuzzyMatch.id,
         }, '[T-478] Tier 5 fuzzy match declined - OFS/IPO identity conflict');
+      holdTrustOnIpoRow(fuzzyMatch);
       } else if (fuzzyMatch) {
         logger.info({
           companyName,
@@ -1591,14 +1606,15 @@ async function resolveIpoRowByOrderWithTier(
       // not meet "Laxmi Finance" here (PR #910 review round 1, MAJOR-3).
       const fold = strictIdentityCompanyName(companyName);
       if (fold && typeof finder === 'function') {
-        const sameDay = (await finder.call(ipoRepository, openDate)) ?? [];
-        const folded = sameDay.filter(
+        const sameDay: IPO[] = (await finder.call(ipoRepository, openDate)) ?? [];
+        const eligible = sameDay.filter(
           (row) =>
             strictIdentityCompanyName(row.companyName) === fold &&
             !segmentsConflict(segment, row.segment) &&
-            !ofsIdentityConflict(offeringType, row.offeringType) &&
+            !offeringEventConflict(offeringType, row.offeringType, identity.detectedOfferingType) &&
             nameMatchContradiction(identity, row, { looseTier: true }) === null
         );
+        const folded = withoutLaterEventRows(eligible, offeringType);
         if (folded.length === 1) {
           nameMatch = folded[0];
           logger.info({

@@ -27,6 +27,7 @@ const caps = async () => Object.fromEntries((await q(sql`SELECT slug, price_rang
 const asked: string[] = [];
 const run = (over = {}) => runPriceBandPass({
   db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, pageGapMs: 0, skipSlugs: new Set<string>(),
+  pageIsOwn: async () => true,
   fetchDetailHtml: async (url: string) => pageFor(/\/(\d+)\/?$/.exec(url)![1]),
   readExchange: async (row: { slug: string }, exchange: string) => { asked.push(`${row.slug}:${exchange}`); return FX[row.slug][3]; }, ...over,
 });

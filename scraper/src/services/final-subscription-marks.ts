@@ -4,7 +4,10 @@
  * shown, and the page prints the source's time, never the stored one (R-PR2171 W9).
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
-import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { storedHundredths } from './subscription-count-gaps.js';
+import { SUBSCRIPTION_CONFIRMED_METHOD, isTimedAfterExchangeClose, ownReadingLineage, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+
+export { isTimedAfterExchangeClose, ownReadingLineage } from '@ipodhan/shared/utils/subscription-finality';
 
 /** An exchange reading as stored by the pass; not final until another read agrees. */
 export const SUBSCRIPTION_READ_METHOD = 'final-subscription-read';
@@ -18,6 +21,19 @@ export interface MarkStore {
 
 /** No reading is called final on its own close day (R-PR2171 W2): the book may still be filling. */
 export const isLaterIstDay = (closeDate: string, now: Date): boolean => istDayIso(now) > closeDate.slice(0, 10);
+
+/** The exchange gave this reading no time of its own, so no second site can confirm it. */
+export function isUntimedReading(marker: Marker, snapshotId: string): boolean {
+  const lineage = marker?.dataLineage as { snapshotId?: string; untimed?: boolean } | null | undefined;
+  return lineage?.snapshotId === snapshotId && !!lineage.untimed;
+}
+
+/**
+ * A second site's table timed before 19:00 on the close day may not be its final one, so only the very same
+ * figure at two decimals counts as agreement; the usual tolerance is for its final table (requirement 1.28).
+ */
+export const earlyTableDiffers = (closeDate: string, tableAt: string | Date, ours: number, theirs: number): boolean =>
+  !isTimedAfterExchangeClose(closeDate, tableAt) && storedHundredths(ours) !== storedHundredths(theirs);
 
 /** Nothing more to ask: recorded final, or a Chittorgarh reading the exchange has agreed with. */
 export const isSettled = (f: SubscriptionFinality): boolean =>
@@ -35,10 +51,10 @@ const computedMark = (prior: Marker, snapshotId: string) => {
   return lineage?.computedFromBids && lineage.snapshotId === snapshotId ? { computedFromBids: true } : {};
 };
 
-/** Records a reading the pass stored, with the time its source gave. */
-export async function markReading(store: MarkStore, ipoId: string, source: 'NSE' | 'BSE', snapshotId: string, readAt: string): Promise<void> {
+/** Records a reading the pass stored, with the time its source gave; `untimed` when the source gave none. */
+export async function markReading(store: MarkStore, ipoId: string, source: 'NSE' | 'BSE', snapshotId: string, readAt: string, untimed = false): Promise<void> {
   const prior = await store.findByField(ipoId, 'subscriptions', 'totalSubscription');
-  await write(store, ipoId, source, 100, { method: SUBSCRIPTION_READ_METHOD, snapshotId, readAt, ...computedMark(prior, snapshotId) });
+  await write(store, ipoId, source, 100, ownReadingLineage(prior, snapshotId, { method: SUBSCRIPTION_READ_METHOD, snapshotId, readAt, ...(untimed ? { untimed: true } : {}), ...computedMark(prior, snapshotId) }));
 }
 
 /**
@@ -52,7 +68,7 @@ export async function confirmReading(store: MarkStore, ipoId: string, exchange: 
     await write(store, ipoId, 'CHITTORGARH', 100, { ...(prior!.dataLineage as object), exchangeAgreed: exchange });
     return;
   }
-  await write(store, ipoId, exchange, 100, {
+  await write(store, ipoId, exchange, 100, ownReadingLineage(prior, snapshotId, {
     method: SUBSCRIPTION_CONFIRMED_METHOD, snapshotId, ...(finality.readAt ? { readAt: finality.readAt } : {}), ...computedMark(prior, snapshotId),
-  });
+  }));
 }

@@ -128,6 +128,8 @@ jobs:
       # ancestor is exempt while /api/version is readable. The input and the waiver reach the scripts through
       # env only (free text on the box that serves prod); the waiver's LENGTH, never its text, goes to the gate.
       # Any result other than 0 or 1 from the exemption script counts as unknown (never a pass).
+      # Outage path (E-rollback-forward): ROLLBACK is accepted only for a sha this server's own live release
+      # folders show as completed. The path is fixed here on purpose: no input or env can point it elsewhere.
       - name: Require the final release check pointer (slot=prod)
         if: inputs.slot == 'prod'
         shell: bash --noprofile --norc -o pipefail {0}
@@ -145,7 +147,7 @@ jobs:
             1) STATE=forward ;;
             *) STATE=unknown ;;
           esac
-          node scripts/deploy/final-review-gate.mjs "$FINAL_REVIEW" "$SHA" "$STATE" "${#WAIVER}"
+          node scripts/deploy/final-review-gate.mjs "$FINAL_REVIEW" "$SHA" "$STATE" "${#WAIVER}" /var/www/ipodhan/releases
 
       # R0b (staging-is-the-release-gate.md): a prod deploy needs a passing release-preflight run
       # for the exact sha, no older than 24 h. The run replays this release's migration steps on a

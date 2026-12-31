@@ -9,6 +9,7 @@ const getRecentLogs = vi.fn().mockResolvedValue([]);
 const sendAlert = vi.fn().mockResolvedValue(undefined);
 const upsertIPO = vi.fn(async () => 'id-1');
 const scrapeNSEIPOs = vi.fn();
+const readNseIssueRecords = vi.fn().mockResolvedValue([]);
 
 vi.mock('@ipodhan/shared', () => ({
   db: {},
@@ -21,6 +22,7 @@ vi.mock('@ipodhan/shared', () => ({
   createFieldProtectionService: vi.fn().mockReturnValue({ isIPOLocked: vi.fn().mockResolvedValue(false) }),
   resolveIpoRow: vi.fn().mockResolvedValue(null),
 }));
+vi.mock('../../../src/services/nse-issue-records.js', () => ({ readNseIssueRecords: () => readNseIssueRecords() }));
 vi.mock('../../../src/scrapers/nse-scraper.js', () => ({ scrapeNSEIPOs: () => scrapeNSEIPOs() }));
 vi.mock('../../../src/services/data-persister.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/services/data-persister.js')>()),
@@ -62,19 +64,31 @@ describe('NSE run record', () => {
     expect(upsertIPO).not.toHaveBeenCalled();
   });
 
-  it('no rows after a run that had rows is FAILURE', async () => {
+  it('an empty list with nothing expected on it is a clean run, even after a busy day', async () => {
     scrapeNSEIPOs.mockResolvedValue({ ipos: [], subscriptions: [] });
-    getRecentLogs.mockResolvedValueOnce([{ status: 'SUCCESS', recordsReturned: 7 }]);
-    await run();
-    expect(logged()).toMatchObject({ status: 'FAILURE', recordsReturned: 0 });
-    expect(logged().errorMessage).toMatch(/no IPO rows/);
-  });
-
-  it('no rows with none in the last day is an ordinary empty run', async () => {
-    scrapeNSEIPOs.mockResolvedValue({ ipos: [], subscriptions: [] });
-    getRecentLogs.mockResolvedValueOnce([{ status: 'SUCCESS', recordsReturned: 0 }, { status: 'FAILURE', recordsReturned: null }]);
-    await run();
+    getRecentLogs.mockResolvedValue([{ status: 'SUCCESS', recordsReturned: 7 }]);
+    const result = await run();
+    expect(result).toMatchObject({ success: true, healthyEmptyRead: true });
     expect(logged()).toMatchObject({ status: 'SUCCESS', recordsReturned: 0 });
     expect(sendAlert).not.toHaveBeenCalled();
+  });
+
+  it('an empty list while our record has an open NSE issue is FAILURE naming it', async () => {
+    scrapeNSEIPOs.mockResolvedValue({ ipos: [], subscriptions: [] });
+    readNseIssueRecords.mockResolvedValueOnce([{
+      companyName: 'Oswal Cables', offeringType: 'IPO', status: 'OPEN', listingExchanges: ['NSE', 'BSE'],
+      openDate: '2000-01-01', closeDate: '2999-12-31', nseGaveOpenDate: true,
+    }]);
+    await run();
+    expect(logged()).toMatchObject({ status: 'FAILURE', recordsReturned: 0 });
+    expect(logged().errorMessage).toMatch(/no IPO rows.*Oswal Cables/);
+  });
+
+  it('an empty list is FAILURE when our record cannot be read', async () => {
+    scrapeNSEIPOs.mockResolvedValue({ ipos: [], subscriptions: [] });
+    readNseIssueRecords.mockRejectedValueOnce(new Error('connection refused'));
+    await run();
+    expect(logged()).toMatchObject({ status: 'FAILURE' });
+    expect(logged().errorMessage).toMatch(/connection refused/);
   });
 });

@@ -6,7 +6,8 @@ import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/service
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
-import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { ownReadingLineage, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { markReading } from './final-subscription-marks.js';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
@@ -36,6 +37,7 @@ import { runPreRankChecks, type PreRankCheckDeps } from './data-consolidation-se
 import { loadValidationRules } from '../config/validation-rules-loader.js';
 import { type DataConsolidationService, type DeferredProvenanceWrite, TERMINAL_IPO_STATUSES, collectImplausibleIssueSizeFields, collectDegeneratePriceBandFields, fallbackDoorMayReplaceStoredValue, MAINBOARD_ISSUE_SIZE_FLOOR, SME_ISSUE_SIZE_FLOOR } from './data-consolidation-service.js';
 import { FieldSourcesRepository, DataConflictsRepository, RegistrarRepository, resolveIpoRow, SOURCE_KEY_NO_WRITE_ERROR_NAMES, findSourceKeysForIpo, withSourceKeyLineage, sourceKeyLineageFor, E1_EXCHANGE_STATED_FIELDS, DOCUMENT_PATH_SOURCES, type WriteClaim, type OmitKeptValues } from '@ipodhan/shared/repositories';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
@@ -1781,7 +1783,7 @@ async function upsertIPOInScope(
             segment: scrapedIPO.segment ?? null,
             // T-478 round 3: explicit-only, same rationale as
             // BaseScraperOrchestrator.ts.
-            offeringType: offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            offeringType: statedOfferingType(scrapedIPO as any),
             detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
@@ -2859,6 +2861,7 @@ export async function createSubscriptionSnapshot(
         bNiiSharesBid: scrapedSubscription.bNiiSharesBid,
         sNiiSharesOffered: scrapedSubscription.sNiiSharesOffered,
         sNiiSharesBid: scrapedSubscription.sNiiSharesBid,
+        niiMayIncludeMarketMaker: scrapedSubscription.niiMayIncludeMarketMaker ?? false,
         retailSharesOffered: scrapedSubscription.retailSharesOffered,
         retailSharesBid: scrapedSubscription.retailSharesBid,
         employeeSharesOffered: scrapedSubscription.employeeSharesOffered,
@@ -2905,12 +2908,30 @@ export async function createSubscriptionSnapshot(
     `Create subscription snapshot for IPO: ${ipoId}`
   );
 
+  // A reading is timed only when its reader says the exchange printed the time. Untimed unsaid, a second
+  // site's table would read our fetch time as the exchange's and call the figure final. Every writer comes
+  // through here. A Chittorgarh table is no exchange reading: its writers record their own "as on" mark.
+  const isUntimed = !scrapedSubscription.exchangeTimed && options.source !== 'CHITTORGARH';
+  const untimed = isUntimed ? { untimed: true } : {};
+  if (isUntimed && !scrapedSubscription.computedFromBids) {
+    try {
+      const marks = options.fieldSources ?? getFieldSourcesRepository();
+      const exchange = options.source === 'NSE' || options.source === 'BSE' ? options.source : scrapedSubscription.coverage ? 'NSE' : 'BSE';
+      await markReading(marks as Parameters<typeof markReading>[0], ipoId, exchange, result, scrapedSubscription.timestamp, true);
+    } catch (error) {
+      logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'untimed subscription reading was stored but not marked as untimed');
+    }
+  }
+
   if (scrapedSubscription.computedFromBids) {
     // The snapshot is stored either way; a lost note must not fail the write.
     try {
-      await (options.fieldSources ?? getFieldSourcesRepository()).trackFieldUpdate({
+      const marks = options.fieldSources ?? getFieldSourcesRepository();
+      // This note moves the mark to the new snapshot, so it must drop what was said about the earlier one.
+      const prior = await marks.findByField?.(ipoId, 'subscriptions', 'totalSubscription');
+      await marks.trackFieldUpdate({
         ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }, updatedBy: 'BSE_BIDS_COMPUTED',
+        dataLineage: ownReadingLineage(prior, result, { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result, ...untimed }) as Record<string, unknown>, updatedBy: 'BSE_BIDS_COMPUTED',
       });
     } catch (error) {
       logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'computed subscription total was stored but not marked as computed');

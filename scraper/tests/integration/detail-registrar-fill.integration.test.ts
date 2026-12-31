@@ -29,7 +29,7 @@ const registrars = async () => Object.fromEntries((await q(sql`SELECT slug, regi
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'a17-%'`);
 const fetched: string[] = [];
 const run = (over = {}) => runRegistrarFillPass({
-  db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, skipSlugs: new Set<string>(),
+  db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, skipSlugs: new Set<string>(), pageIsOwn: async () => true,
   fetchDetailHtml: async (url: string) => { fetched.push(url); return pageFor(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
 });
 
@@ -53,6 +53,15 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
     expect(fetched).toEqual([]);
     expect((await registrars())['a17-blank-listed']).toBeNull();
     await expect(run({ skipSlugs: undefined })).rejects.toThrow(/skipSlugs is required/);
+  });
+
+  it('2A.5: a page the judge refuses gives no registrar', async () => {
+    fetched.length = 0;
+    const r = await run({ pageIsOwn: async () => false });
+    expect(r).toMatchObject({ written: 0, fetchFailed: 0, fetchAborted: false });
+    expect(r.counts.PAGE_NOT_OWN).toBe(fetched.length);
+    expect(fetched.length).toBeGreaterThan(0);
+    expect((await registrars())['a17-blank-listed']).toBeNull();
   });
 
   it('dry run reads and writes nothing stored', async () => {
@@ -136,7 +145,7 @@ describe.skipIf(!process.env.DATABASE_URL)('daily registrar fill (A17) on real P
   };
   const lots = async () => Object.fromEntries((await q(sql`SELECT slug, lot_size FROM ipos WHERE slug LIKE 'lot17-%'`)).map((r) => [r.slug, r.lot_size]));
   const runLot = (over = {}) => runRegistrarFillPass({
-    db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
+    db: db as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(), pageIsOwn: async () => true,
     fetchDetailHtml: async (url: string) => lotPage(/\/(\d+)\/?$/.exec(url)![1]), ...over,
   });
   beforeAll(async () => {
@@ -215,7 +224,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-207 replace of a Chittorgarh-writ
   const lots2 = async () => Object.fromEntries((await q2(sql`SELECT slug, lot_size FROM ipos WHERE slug LIKE 'lot18-%'`)).map((r) => [r.slug, r.lot_size]));
   const fetched2: string[] = [];
   const runRep = (over = {}) => runRegistrarFillPass({
-    db: db2 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
+    db: db2 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(), pageIsOwn: async () => true,
     fetchDetailHtml: async (url: string) => { fetched2.push(url); return pageOf(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
   });
   beforeAll(async () => {
@@ -287,7 +296,7 @@ describe.skipIf(!process.env.DATABASE_URL)('OD-243 blank lot and face value of l
   const state = async () => Object.fromEntries((await q3(sql`SELECT slug, lot_size, face_value, registrar FROM ipos WHERE slug LIKE 'fv43-%'`)).map((r) => [r.slug, r]));
   const fetched3: string[] = [];
   const runFv = (over = {}) => runRegistrarFillPass({
-    db: db3 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(),
+    db: db3 as never, redis: null, apply: true, caller: 'test', pageGapMs: 0, fillLotSize: true, skipSlugs: new Set<string>(), pageIsOwn: async () => true,
     fetchDetailHtml: async (url: string) => { fetched3.push(url); return pageOf(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
   });
   beforeAll(async () => {

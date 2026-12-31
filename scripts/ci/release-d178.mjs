@@ -2,6 +2,7 @@
 // one failing on both does not, if cause, owner and row are known; a test that never ran is not a pass; the list of
 // old failures only shrinks; security and rollback checks always stop. Pure judgements: release-brief.mjs collects.
 import { auditRed, judge } from './release-known-red.mjs';
+import { judgeRepeatRuns } from './release-repeat-runs.mjs';
 
 const SIZES = ['desktop', 'phone'];
 const RAN = new Set(['passed', 'failed', 'flaky']);
@@ -12,6 +13,7 @@ function readList(label, list, sha, problems) {
   const byKey = new Map();
   if (!list) return problems.push(`no test result list for ${label}: tests that never ran are not a pass`), byKey;
   if (list.sha !== sha) problems.push(`the ${label} list is for ${list.sha}, not ${sha}`);
+  if (list.run_errors?.length) problems.push(`${label}: the run reported an error, so it did not finish cleanly: ${list.run_errors[0]}`);
   const results = Array.isArray(list.results) ? list.results : [];
   for (const r of results) {
     const key = `${r.size} | ${r.name}`;
@@ -26,7 +28,7 @@ function readList(label, list, sha, problems) {
 }
 
 /** `lastOld` = the old-tests.json the last release wrote, 'none' for the first list, undefined when not given. */
-export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld }) {
+export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld, repeat }) {
   const problems = [];
   const before = readList('production', prod, prodSha, problems);
   const after = readList('the candidate', cand, candidate, problems);
@@ -40,7 +42,9 @@ export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld }) {
   const gone = [...before].filter(([key, status]) => RAN.has(status) && !RAN.has(after.get(key))).map(([key]) => key);
   const entryOf = (key) => entries.find((e) => (e.item === key || e.items?.includes(key)) && listed(e));
   const unlisted = old.filter((key) => !entryOf(key));
-  problems.push(...some(broken).map((k) => `newly broken (does not fail on production): ${k}`));
+  const repeated = repeat ? judgeRepeatRuns({ ...repeat, broken, prodSha, candidate }) : { accepted: new Set(), lines: [], problems: [] };
+  problems.push(...some(broken.filter((k) => !repeated.accepted.has(k))).map((k) => `newly broken (does not fail on production): ${k}`));
+  problems.push(...repeated.problems);
   problems.push(...some(gone).map((k) => `ran on production, never ran on the candidate: ${k}`));
   problems.push(...some(unlisted).map((k) => `fails on both, without a cause, a row and an owner: ${k}`));
 
@@ -62,7 +66,7 @@ export function judgeTests({ prod, cand, prodSha, candidate, known, lastOld }) {
     if (e) groups.set(e, [...(groups.get(e) ?? []), key]);
   }
   for (const [e, keys] of groups) lines.push(`old failure ${some(keys, 5).join('; ')} (${e.row}, ${e.owner}: ${e.cause})`);
-  return { ok: problems.length === 0, lines: [...problems, ...lines], old: old.sort() };
+  return { ok: problems.length === 0, lines: [...problems, ...lines, ...repeated.lines], old: old.sort() };
 }
 
 /** Every item of every failing staging check must be listed with its value, whether or not production has it too. */

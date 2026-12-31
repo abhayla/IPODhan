@@ -44,6 +44,8 @@ export interface Witness {
   outcome?: WitnessOutcome;
   /** Short cause token for a non-SUPPLIED answer (the same string the walk pushes to `failures`). */
   cause?: string;
+  /** With NOT_AVAILABLE_YET: the source's own record for the IPO was found and the field was blank. */
+  recordBlank?: true;
   /**
    * Item 38: 'DOCUMENT_ROWS_STORED' = the document supplied rows already stored by their own writer;
    * item 41: 'DOCUMENT_VALUE_STORED' = the document prints the value already stored (OD-161(a)).
@@ -80,6 +82,7 @@ export function computeVerdict(
     docType?: string;
     outcome?: WitnessOutcome;
     cause?: string;
+    recordBlank?: true;
     credited?: 'DOCUMENT_ROWS_STORED' | 'DOCUMENT_VALUE_STORED' | 'STORED_BY_WRITER';
     rowCount?: number;
   }>,
@@ -93,6 +96,7 @@ export function computeVerdict(
     ...(a.docType ? { docType: a.docType } : {}),
     ...(a.outcome ? { outcome: a.outcome } : {}),
     ...(a.cause ? { cause: a.cause } : {}),
+    ...(a.recordBlank ? { recordBlank: true as const } : {}),
     ...(a.credited !== undefined ? { credited: a.credited } : {}),
     ...(a.rowCount !== undefined ? { rowCount: a.rowCount } : {}),
   }));

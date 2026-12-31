@@ -28,6 +28,7 @@ import { resolveRegistrarId } from '@ipodhan/shared/utils/registrar-matcher';
 import { HeldByAdminError } from '@ipodhan/shared/services/field-hold';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import logger from '../utils/logger.js';
+import type { PageJudge } from './page-link-gate.js';
 import { extractFaceValueDecimalFromDetailHtml, extractRegistrarFromDetailHtml } from '../scrapers/chittorgarh-detail-fields.js';
 import { sanitizeRegistrar } from '../utils/validators.js';
 import { lotEconomicsViolation } from '../utils/data-validation.js';
@@ -238,6 +239,8 @@ export interface RegistrarFillDeps {
   /** E1674: rows whose stored link failed the link check are not read or written. Required: a missing set throws. */
   skipSlugs: ReadonlySet<string>;
   fetchDetailHtml: (url: string) => Promise<string>;
+  /** The page judge (OD-252): a page it refuses gives nothing. */
+  pageIsOwn: PageJudge;
   pageGapMs?: number;
   onDecision?: (row: RegistrarFillRow, field: 'registrar' | 'lotSize' | 'faceValue', verdict: RegistrarVerdict | LotVerdict | LotReplaceVerdict | FaceValueVerdict, value: string | number | null) => void;
   onError?: (row: RegistrarFillRow, error: unknown) => void;
@@ -410,6 +413,10 @@ export async function runRegistrarFillPass(deps: RegistrarFillDeps): Promise<Reg
       try {
         html = await deps.fetchDetailHtml(String(row.verifierUrl));
         consecutiveFailures = 0;
+        if (!(await deps.pageIsOwn(row.id, String(row.verifierUrl), html))) {
+          out.counts.PAGE_NOT_OWN = (out.counts.PAGE_NOT_OWN ?? 0) + 1;
+          continue;
+        }
       } catch (e) {
         consecutiveFailures++;
         out.fetchFailed++;

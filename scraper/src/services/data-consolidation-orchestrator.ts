@@ -26,6 +26,7 @@ import type {
   IPO,
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
 import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
@@ -317,7 +318,7 @@ export class DataConsolidationOrchestrator {
             // T-478 round 3: only an EXPLICITLY classified offeringType
             // guards identity — see BaseScraperOrchestrator.ts for the
             // full rationale.
-            offeringType: (scrapedIPO as any).offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            offeringType: statedOfferingType(scrapedIPO as any),
             detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,

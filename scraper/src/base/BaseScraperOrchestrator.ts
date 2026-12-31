@@ -43,6 +43,7 @@ import {
 // Own subpath on purpose: a record scope is plumbing, not a collaborator, so unit tests that
 // vi.mock('@ipodhan/shared') still run each record inside a real (empty) lineage scope.
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
+import { statedOfferingType } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
 import { ROW_REREAD_FAILED, freshIpoRow } from '../services/fresh-ipo-row.js';
@@ -87,7 +88,7 @@ export interface ScraperResult {
   conflictsDetected?: number;
   fieldsConsolidated?: number;
   avgConsolidationTimeMs?: number;
-  /** E-aggregator-quiet-week: a status-restricted run that read rows but had none in scope (a quiet week); not a dead source. */
+  /** A run with nothing to do that is not a dead source: no row in scope (E-aggregator-quiet-week) or a confirmed empty list. */
   healthyEmptyRead?: boolean;
 }
 
@@ -100,6 +101,8 @@ export interface ScrapedData<TIPO, TSubscription = any> {
   subscriptions: TSubscription[];
   /** Source reads that failed this run. Rows that arrived are still written. */
   readFailures?: string[];
+  /** The source answered with an empty list and our record agrees there is nothing to list. */
+  confirmedEmpty?: boolean;
 }
 
 /**
@@ -343,7 +346,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
           logger.warn({ scraperName, error: error instanceof Error ? error.message : String(error) }, 'In-scope IPO count failed (non-fatal): run is not counted as a healthy empty read');
         }
       }
-      result.healthyEmptyRead = isHealthyEmptyRead({
+      result.healthyEmptyRead = scrapedData.confirmedEmpty === true || isHealthyEmptyRead({
         statusRestricted: !!this.allowedStatuses,
         inScopeDbCount,
         scrapedRows: scrapedData.ipos.length,
@@ -610,7 +613,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // here so a re-scrape of a legacy OFS row still resolves to it
       // (legacy behavior), instead of declining every tier and colliding on
       // create.
-      offeringType: (validatedIPO as any).offeringTypeExplicit ? validatedIPO.offeringType : undefined,
+      offeringType: statedOfferingType(validatedIPO as any),
       detectedOfferingType: validatedIPO.offeringType ?? null,
       // OD-85 (§2.3.3.2): the record's own source numbers, tried before every other step.
       sourceKeys,

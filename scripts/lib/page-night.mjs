@@ -106,6 +106,36 @@ export function valueRows(seenFlags, current) {
   return [...rows.values()].map((r) => finish(r, current.flagged.filter((f) => rowId(f) === r.id).map((f) => f.slug)));
 }
 
+// Requirement 12.6: the page tells a reader "Not stated in the offer document". Disproven when a source the nightly
+// count already reads prints the value. A source not read proves nothing either way, so that claim is only counted.
+const NOT_STATED = 'Not stated in the offer document';
+
+export function falseAbsence(current) {
+  const out = { named: [], noOtherValue: 0, notChecked: 0 };
+  for (const [slug, r] of read(current)) {
+    for (const [field, c] of Object.entries(r.fields)) {
+      if (c.class === 'value' || c.class === 'not_applicable') continue;
+      if (c.reason !== 'NOT_IN_FILING' && c.words !== NOT_STATED) continue;
+      const sources = [c.cg && 'Chittorgarh', c.ipowatch && 'ipowatch'].filter(Boolean);
+      if (sources.length) out.named.push({ slug, segment: r.segment, field, sources });
+      else if (r.chittorgarh === 'read') out.noOtherValue += 1;
+      else out.notChecked += 1;
+    }
+  }
+  return out;
+}
+
+/** One row per field with a claim the last night did not have (D101, D113: a standing one is not new again). */
+export function falseAbsenceRows(before, named) {
+  const seen = new Set((before ?? []).map((n) => `${n.slug}|${n.field}`));
+  const rows = new Map();
+  for (const n of named.filter((x) => !seen.has(`${x.slug}|${x.field}`))) {
+    if (!rows.has(n.field)) rows.set(n.field, { id: `E-npc-${n.field}-false-not-stated`, field: n.field, cause: 'page says "Not stated in the offer document" but another source shows a value', ipos: [] });
+    rows.get(n.field).ipos.push(n.slug);
+  }
+  return [...rows.values()].map((r) => finish(r, named.filter((n) => n.field === r.field).map((n) => n.slug)));
+}
+
 // Above this share of current IPOs with no readable offer document, the value check did not really run.
 export const MAX_WITHOUT_DOCUMENT = 0.3;
 

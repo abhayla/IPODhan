@@ -103,9 +103,9 @@ const RONW_FIT = 0.01;
 // Net worth / book value per share must come to the company's share count before the issue.
 const BOOK_SHARES_FIT = { min: 0.8, max: 1.25 };
 const RUPEES_PER_CRORE = 10_000_000;
-const RUPEES_PER_UNIT: Record<string, number> = { LAKH: 100_000, MILLION: 1_000_000, CRORE: RUPEES_PER_CRORE };
+export const RUPEES_PER_UNIT: Record<string, number> = { LAKH: 100_000, MILLION: 1_000_000, CRORE: RUPEES_PER_CRORE };
 
-function num(v: string | number | null | undefined): number | null {
+export function num(v: string | number | null | undefined): number | null {
   if (v === null || v === undefined || v === '') return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;

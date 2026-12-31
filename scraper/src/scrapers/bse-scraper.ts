@@ -30,7 +30,7 @@ import { config } from '../config.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { parseDdMmmYyyy, parseDdMmYyyy, parseIsoDatePrefix } from '../utils/date-string-parsing.js';
 import { scrapeBSEIPODetails, type BSEDetailPageData } from './bse-detail-scraper.js';
-import { detectOfferingType, detectSegmentFromExchange } from '../utils/detect-offering-type.js';
+import { detectOfferingType, detectSegmentFromExchange, offeringTypeExplicitForNameReader } from '../utils/detect-offering-type.js';
 
 const BSE_URL = config.scraper.bseUrl;
 
@@ -292,6 +292,7 @@ export async function scrapeBSEIPOs(): Promise<BSEScrapeResult> {
           listingExchange: 'BSE',
           segment: segment as 'MAINBOARD' | 'SME' | null | undefined,
           offeringType: offeringType as 'IPO' | 'FPO' | 'RIGHTS' | 'OFS' | 'BUYBACK' | 'DELISTING' | 'TENDER' | 'NCD' | 'BONDS' | 'INVITS' | 'REITS' | 'IPP' | 'QIP' | 'PREFERENTIAL',
+          offeringTypeExplicit: offeringTypeExplicitForNameReader({ bseType: rawIPO.typeOfIssue, detected: offeringType }),
           sector: undefined, // Not available in BSE main table — never write '' (it plants a blank that blocks real backfills)
           status,
           lotSize: undefined, // Let detail page scraper populate this (don't default to 100)

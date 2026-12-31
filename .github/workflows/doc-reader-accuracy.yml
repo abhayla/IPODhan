@@ -2,6 +2,10 @@ name: Document reader accuracy
 
 # D32 (write path W11): re-reads every real document in scraper/tests/doc-readers/manifest.json with the CURRENT
 # document reader and fails when any field scores worse than scraper/tests/doc-readers/baseline.json.
+# Requirement 13.11 (row W13-03): every other reader of a document (page text, cover page, anchor letter, financial
+# tables, BSE circular) is tried by run-other-readers.mjs on the same documents and fails when anything it read correctly
+# in other-baseline.json is no longer read so. A new reader file goes into `paths` below, `cases()` in that runner and
+# scraper/tests/unit/doc-readers/reader-coverage.test.ts, which fails until all three name it.
 # Row E-table-accuracy-ci: the same run scores the shareholding and peer tables cell by cell (score_tables.py) and
 # fails on any wrong cell or a read rate under table-baseline.json (scraper/scripts/table-gate.mjs), on the same cached documents.
 # Read-only: it downloads public exchange/SEBI PDFs and writes nothing anywhere. A reader change that lowers a field
@@ -18,12 +22,19 @@ on:
     paths:
       - 'scraper/scripts/*.py'
       - 'scraper/scripts/table-gate.mjs'
+      - 'scraper/scripts/requirements*.txt'
+      - 'scraper/src/scrapers/anchor-report-parser.ts'
+      - 'scraper/src/services/pdf-cover-text.ts'
+      - 'scraper/src/services/bse-circular-step.ts'
+      - 'scraper/src/services/bse-circular-decision.ts'
+      - 'scraper/package.json'
       - 'scraper/tests/doc-readers/**'
       - '.github/workflows/doc-reader-accuracy.yml'
   push:
     branches: [main]
     paths:
       - 'scraper/tests/doc-readers/manifest.json'
+      - 'scraper/tests/doc-readers/anchor-letters.json'
       - 'scraper/tests/doc-readers/doc-fetch.mjs'
       - '.github/workflows/doc-reader-accuracy.yml'
   workflow_dispatch:
@@ -61,7 +72,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: doc-testset-v2-
 
       - name: Download the documents not yet cached
@@ -74,7 +85,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}${{ steps.fetch.outputs.complete != 'true' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}${{ steps.fetch.outputs.complete != 'true' && format('-partial-{0}-{1}', github.run_id, github.run_attempt) || '' }}
 
   read:
     name: Read documents (${{ matrix.shard }}/6)
@@ -111,9 +122,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: |
-            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
             doc-testset-v2-
 
       - name: Read this share of the documents
@@ -195,9 +206,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
-          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
           restore-keys: |
-            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json') }}-partial-
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
             doc-testset-v2-
 
       # A document the cache does not hold is downloaded here; one that cannot be had fails the gate as "not downloaded".
@@ -251,4 +262,95 @@ jobs:
         with:
           name: doc-table-report
           path: ${{ runner.temp }}/doc-table-report.json
+          if-no-files-found: ignore
+
+  others:
+    name: Try the other readers (${{ matrix.shard }}/4)
+    needs: documents
+    if: github.event_name != 'push' && github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+          cache-dependency-path: |
+            scraper/scripts/requirements.txt
+            scraper/scripts/requirements-constraints.txt
+
+      - name: Install the TypeScript readers' dependencies
+        run: npm ci
+
+      - name: Build the shared package the TypeScript readers import
+        run: npx tsc
+        working-directory: packages/shared
+
+      - name: Install the reader's dependencies (same pins as the VPS, OCR included)
+        run: python -m pip install -r scraper/scripts/requirements.txt -c scraper/scripts/requirements-constraints.txt
+
+      - name: Restore the cached documents
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.DOC_TESTSET_CACHE }}/*.pdf
+          key: doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}
+          restore-keys: |
+            doc-testset-v2-${{ hashFiles('scraper/tests/doc-readers/manifest.json', 'scraper/tests/doc-readers/anchor-letters.json') }}-partial-
+            doc-testset-v2-
+
+      - name: Try this share of the documents
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: node scraper/tests/doc-readers/run-other-readers.mjs --jobs 3 --shard ${{ matrix.shard }}/4 --out "$RUNNER_TEMP/other-${{ matrix.shard }}.json"
+
+      - name: Upload this share's report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-other-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/other-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          overwrite: true
+
+  other-accuracy:
+    name: Other readers vs baseline
+    needs: [documents, others]
+    # Runs even when a share failed: the merge then names the cases that were not run and fails.
+    if: ${{ !cancelled() && github.event_name != 'push' && github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: doc-other-shard-*
+          path: ${{ runner.temp }}/other-shards
+
+      - name: Fail on anything read worse
+        run: |
+          mkdir -p "$RUNNER_TEMP/other-shards"
+          node scraper/tests/doc-readers/run-other-readers.mjs --merge "$RUNNER_TEMP/other-shards" --check --out "$RUNNER_TEMP/doc-other-report.json"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doc-other-report
+          path: ${{ runner.temp }}/doc-other-report.json
           if-no-files-found: ignore

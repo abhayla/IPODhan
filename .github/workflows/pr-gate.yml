@@ -163,7 +163,7 @@ jobs:
         run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/ci/tests/release-e2e-lists.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
 
       - name: "Live values check (row E-live-values-before-review)"
         run: python3 -m unittest scripts/ci/tests/test_live_value_check.py
@@ -1642,6 +1642,8 @@ jobs:
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts
           tests/integration/relaunch-clears-admin.integration.test.ts
+          tests/integration/relaunch-clears-admin-by-type.integration.test.ts
+          tests/integration/admin-hold-not-cached.integration.test.ts
           tests/integration/postponed-relaunch-1298.integration.test.ts
           tests/integration/repair-shifted-market-holidays-1380.integration.test.ts
           tests/integration/market-holidays-reconcile.integration.test.ts
@@ -1754,6 +1756,7 @@ jobs:
           tests/integration/status-forward-only.integration.test.ts
           tests/integration/hide-row-scraper-writes.integration.test.ts
           tests/integration/exchange-override-od106.integration.test.ts
+          tests/integration/field-plan-walk-held-upcoming-date.integration.test.ts
           tests/integration/filing-persister-kpi-stamp.integration.test.ts
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
@@ -1771,6 +1774,9 @@ jobs:
           tests/integration/bse-missing-date.integration.test.ts
           tests/integration/hard-date-source-order.integration.test.ts
           tests/integration/exchange-pull-notice.integration.test.ts
+          tests/integration/later-corporate-event-w3-01.integration.test.ts
+          tests/integration/nse-non-ipo-list-rows.integration.test.ts
+          tests/integration/nse-trust-arrival-order.integration.test.ts
       # #1166 (5): the step above runs the #545/#1165 document-peer persist proof with child
       # consolidation ON (the file's default). Production runs it OFF, so run it OFF too.
       - name: Document peer persist proof with child consolidation OFF (production mode, #1166)

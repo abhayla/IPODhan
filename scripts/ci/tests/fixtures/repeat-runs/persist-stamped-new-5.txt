@@ -1,0 +1,138 @@
+E2E-SHA adb6a9b26dbe225546a0fcb62d15d90680e806df
+
+Running 20 tests using 3 workers
+
+[1A[2K[1/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[2/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[3/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K  1) [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+
+    [31mTest timeout of 30000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('[data-testid="ipo-card"], .ipo-card, article').nth(1)[22m
+
+
+      371 |
+      372 |     for (let i = 0; i < count; i++) {
+    > 373 |       await cards.nth(i).click();
+          |                          ^
+      374 |       await page.waitForTimeout(300);
+      375 |       await page.goBack();
+      376 |       await page.waitForTimeout(200);
+        at /tmp/r4f/new/web/tests/e2e/ux-phase-5-personalization.spec.ts:373:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat2/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat2/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  2) [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+
+    [31mTest timeout of 30000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('[data-testid="ipo-card"], .ipo-card, article').nth(1)[22m
+
+
+      371 |
+      372 |     for (let i = 0; i < count; i++) {
+    > 373 |       await cards.nth(i).click();
+          |                          ^
+      374 |       await page.waitForTimeout(300);
+      375 |       await page.goBack();
+      376 |       await page.waitForTimeout(200);
+        at /tmp/r4f/new/web/tests/e2e/ux-phase-5-personalization.spec.ts:373:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  3) [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+
+    [31mTest timeout of 30000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('[data-testid="ipo-card"], .ipo-card, article').nth(1)[22m
+
+
+      371 |
+      372 |     for (let i = 0; i < count; i++) {
+    > 373 |       await cards.nth(i).click();
+          |                          ^
+      374 |       await page.waitForTimeout(300);
+      375 |       await page.goBack();
+      376 |       await page.waitForTimeout(200);
+        at /tmp/r4f/new/web/tests/e2e/ux-phase-5-personalization.spec.ts:373:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat1/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat1/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K[4/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[5/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[6/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[7/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[8/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[9/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[10/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[11/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[12/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[13/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[14/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[15/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[16/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[17/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[18/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[19/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K[20/20] [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage
+[1A[2K  4) [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+
+    [31mTest timeout of 30000ms exceeded.[39m
+
+    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+    [2m  - waiting for locator('[data-testid="ipo-card"], .ipo-card, article').nth(1)[22m
+
+
+      371 |
+      372 |     for (let i = 0; i < count; i++) {
+    > 373 |       await cards.nth(i).click();
+          |                          ^
+      374 |       await page.waitForTimeout(300);
+      375 |       await page.goBack();
+      376 |       await page.waitForTimeout(200);
+        at /tmp/r4f/new/web/tests/e2e/ux-phase-5-personalization.spec.ts:373:26
+
+    attachment #1: screenshot (image/png) ──────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat15/test-failed-1.png
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+    attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────
+    test-results/ux-phase-5-personalization-c9966-ser-profile-to-localStorage-chromium-repeat15/video.webm
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+
+[1A[2K  4 failed
+    [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+    [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+    [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+    [chromium] › tests/e2e/ux-phase-5-personalization.spec.ts:367:7 › Phase 5: Personalization Engine › should persist user profile to localStorage 
+  16 passed (1.5m)
