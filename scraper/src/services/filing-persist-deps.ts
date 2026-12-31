@@ -17,7 +17,7 @@
 import { hasUncheckedCorrigendum } from './unchecked-corrigendum.js';
 import { shareFactSwitches } from './filing-share-facts.js';
 import { ReservationRepository } from '../repositories/reservation-repository.js';
-import { fetchChittorgarhDetailHtml } from '../scrapers/chittorgarh-detail-sector.js';
+import { makeJudgedPageFetch } from './page-link-gate.js';
 import { textFactSwitches } from './filing-text-facts.js';
 import { STALE_RECEIPT_MARK } from './document-table-rank.js';
 import { SellingShareholderRepository } from '../repositories/selling-shareholder-repository.js';
@@ -311,7 +311,7 @@ export function buildFilingPersistDeps(
     shareholding: new ShareholdingRepository(db, redis),
     // #545 (C): an attempted-but-empty promoters/peers section records its reason here (OD-62).
     fieldExtractionFailures,
-    secondSiteFetch: fetchChittorgarhDetailHtml,
+    secondSiteFetch: makeJudgedPageFetch(db as never),
     financialData: new FinancialDataRepository(db, redis),
     fieldSources,
     ipoDetailsWriter: makeIpoDetailsWriter(),

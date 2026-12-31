@@ -45,7 +45,7 @@ const sizeResult = (over = {}) => ({ rows: 7, counts: { WRITE: 1 }, written: 1, 
 const bandResult = (over = {}) => ({ rows: 7, counts: { FILL: 1 }, pagesRead: 2, written: 1, writtenSlugs: ['a-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
 const registrarResult = (over = {}) => ({ rows: 8, counts: { FILL: 2 }, pagesRead: 2, written: 2, writtenSlugs: ['a-ltd', 'b-ltd'], changedSinceRead: 0, failed: 0, failedSlugs: [], readCapReached: false, unreadCandidates: 0, fetchFailed: 0, fetchFailedSlugs: [], fetchAborted: false, ...over });
 const healResult = (over = {}) => ({ rows: 40, counts: { COHERENT: 40 }, written: 0, writtenSlugs: [], changedSinceRead: 0, failed: 0, failedSlugs: [], ...over });
-const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageGapMs: 0, logger, ...over });
+const deps = (over = {}) => ({ db: {} as never, redis: {}, fetchReport: async () => records, minReportRows: 50, today: '2026-12-13', fetchDetailHtml: async () => '', pageIsOwn: async () => true, pageGapMs: 0, logger, ...over });
 
 describe('OD-187 closed-row reconcile step', () => {
   beforeEach(() => { pass.mockReset(); dates.mockReset(); sized.mockReset(); sized.mockResolvedValue(sizeResult()); banded.mockReset(); banded.mockResolvedValue(bandResult()); registrarFill.mockReset(); registrarFill.mockResolvedValue(registrarResult()); dateHeal.mockReset(); dateHeal.mockResolvedValue(healResult()); dates.mockResolvedValue(datesResult()); logger.info.mockReset(); logger.error.mockReset(); });

@@ -29,7 +29,7 @@ const band = async () => Object.fromEntries((await q(sql`SELECT slug, price_rang
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'od184-%'`);
 const fetched: string[] = [];
 const run = (over = {}) => runPriceBandPass({
-  db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, pageGapMs: 0, skipSlugs: new Set<string>(),
+  db: db as never, redis: null, records: REPORT, apply: true, today: TODAY, caller: 'test', includeListed: false, pageGapMs: 0, skipSlugs: new Set<string>(), pageIsOwn: async () => true,
   fetchDetailHtml: async (url: string) => { fetched.push(url); return pageFor(/\/(\d+)\/?$/.exec(url)![1]); }, ...over,
 });
 
@@ -57,6 +57,15 @@ describe.skipIf(!process.env.DATABASE_URL)('daily price band pass (OD-187) on re
     expect(fetched).toEqual([]);
     expect((await band())['od184-own']).toEqual([100, 100]);
     await expect(run({ skipSlugs: undefined })).rejects.toThrow(/skipSlugs is required/);
+  });
+
+  it('2A.5: a page the judge refuses gives no band and is not counted as a failed read', async () => {
+    fetched.length = 0;
+    const r = await run({ pageIsOwn: async () => false });
+    expect(r).toMatchObject({ written: 0, fetchFailed: 0, fetchAborted: false });
+    expect(r.counts.PAGE_NOT_OWN).toBe(fetched.length);
+    expect(fetched.length).toBeGreaterThan(0);
+    expect((await band())['od184-blank']).toEqual([null, null]);
   });
 
   it('dry run writes nothing', async () => {
