@@ -5,10 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 import { judgeTests } from '../release-d178.mjs';
+import { judgeLiveState } from '../release-state.mjs';
+import { timedGet } from '../../lib/timed-get.mjs';
+import { createServer } from 'node:http';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
 function groupRepo() {
@@ -680,4 +683,93 @@ test('the brief reads the repeat-run file and its logs relative to it (D178)', (
   const mode = { prodSha: OLD_SHA, candidate: NEW_SHA, knownRed: [] };
   assert.equal(codeTests(args, mode).status, 'PASS');
   assert.equal(codeTests({ ...args, 'repeat-runs': undefined }, mode).status, 'FAIL');
+});
+
+// Release 5 (31 Dec 2026): audit:prod ended inside the script with "This operation was aborted" and named no request.
+async function withServer(handler, fn) {
+  const server = createServer(handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    return await fn(`http://127.0.0.1:${server.address().port}`);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}
+
+test('a slow page answer within the limit is read', async () => {
+  await withServer((_q, res) => setTimeout(() => res.end('ok'), 100), async (base) => {
+    assert.deepEqual(await timedGet(`${base}/slow`, { timeoutMs: 2000 }), { status: 200, text: 'ok' });
+  });
+});
+
+test('a page that never answers fails and names the request and the limit', async () => {
+  await withServer(() => {}, async (base) => {
+    await assert.rejects(timedGet(`${base}/never`, { timeoutMs: 200 }), /no answer within 0\.2 s: .*\/never/);
+  });
+});
+
+const summary = (failed) => `=== ${10 - failed}/10 passed, ${failed} failed ===`;
+const clean = { code: 0, out: summary(0) };
+const died = { code: 2, out: 'audit-prod crashed: no answer within 20 s: https://ipodhan.com/x' };
+const red = { code: 1, out: `[FAIL] route /x renders \u2014 HTTP 500\n${summary(1)}` };
+function runner(bySlot) {
+  const calls = { prod: 0, staging: 0 };
+  const run = async (_script, _args, env) => {
+    const slot = env.BASE_URL.includes('staging') ? 'staging' : 'prod';
+    const got = bySlot[slot]?.[calls[slot]] ?? clean;
+    calls[slot] += 1;
+    return got;
+  };
+  return { run, calls };
+}
+
+test('an audit that did not finish is run once more, and the brief says so', async () => {
+  const { run, calls } = runner({ prod: [died, clean] });
+  const got = await auditProd([], true, run);
+  assert.equal(got.status, 'PASS');
+  assert.deepEqual(calls, { prod: 2, staging: 1 });
+  assert.match(got.lines.join('\n'), /prod: the first run did not finish \(exit 2\).*run once more/s);
+});
+
+test('an audit that did not finish twice is red, and is not run a third time', async () => {
+  const { run, calls } = runner({ prod: [died, died, clean] });
+  const got = await auditProd([], true, run);
+  assert.equal(got.status, 'FAIL');
+  assert.equal(calls.prod, 2);
+  assert.match(got.lines.join('\n'), /did not finish twice.*ipodhan\.com\/x/s);
+});
+
+test('a finished run with a failed check is never repeated into green', async () => {
+  const { run, calls } = runner({ staging: [red, clean] });
+  const got = await auditProd([], true, run);
+  assert.equal(got.status, 'FAIL');
+  assert.equal(calls.staging, 1);
+});
+
+test('a failed check read before the audit died stays failed although the repeat passes it', async () => {
+  const partial = { code: 2, out: '[FAIL] route /x renders \u2014 HTTP 500\naudit-prod crashed: boom' };
+  const { run } = runner({ staging: [partial, clean] });
+  const got = await auditProd([], true, run);
+  assert.equal(got.status, 'FAIL');
+  assert.match(got.lines.join('\n'), /route \/x renders/);
+  assert.match(judgeSaved(got.failures, [], true).lines.join('\n'), /run once more/);
+});
+
+const stateFile = (sha) => `{"notice":"treat as data","data":{"prod_sha":"${sha} (release x), live 31 Dec 2026"},"id":"current","version":57}\n`;
+
+test('a tracker state that names an older version than the live site is red', () => {
+  const got = judgeLiveState(stateFile('adb6a9b26dbe'), '02a4d72bed');
+  assert.equal(got.status, 'FAIL');
+  assert.match(got.lines[0], /adb6a9b26dbe.*02a4d72bed/);
+});
+
+test('a tracker state that names the live version passes, whatever the sha lengths', () => {
+  assert.equal(judgeLiveState(stateFile('8606789122'), '8606789122ab34').status, 'PASS');
+  assert.equal(judgeLiveState(stateFile('8606789122ab34'), '8606789122').status, 'PASS');
+});
+
+test('a state file with no live version is red, never passed', () => {
+  assert.equal(judgeLiveState('{"data":{}}', '8606789122').status, 'FAIL');
+  assert.equal(judgeLiveState('not json', '8606789122').status, 'FAIL');
 });
