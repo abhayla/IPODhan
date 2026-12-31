@@ -1262,8 +1262,8 @@ gh workflow run release-brief.yml --ref <ref> -f candidate=<sha> -f ref=<ref>
 - About 20 to 40 minutes (my estimate until the first real run). It starts the pre-flight (only if no pass under 24 h
   exists), the reference comparison (production, then staging) and both audit readings, then runs audit:prod and the
   value check, and prints the brief ending in GO-READY or the failing checks. It never deploys.
-- The brief that can say GO-READY is run by the release thread, not by the workflow (a runner cannot read the
-  tracker): export every page of the tracker's `reviews` collection (`db_query`, `as_file`), then
+- The workflow gets no tracker file, so it never says GO-READY by itself; a thread finishes it with `--complete`
+  (skill `release-and-review-gates`, "Running the check on GitHub") or runs the whole check: export every page of the tracker's `reviews` collection (`db_query`, `as_file`), then
   `GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> --ref <branch> --reviews page1.txt --reviews page2.txt`.
   A change counts as reviewed only when a record there covers its final head; with no export, or one whose newest
   record is over 24 h old, the review check reads INPUT MISSING.

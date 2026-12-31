@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 
@@ -379,7 +379,7 @@ test('stage 1 still counts after the holding release goes live, only when live m
 
 test('CI on the version: only the browser step, judged by the two test lists, may be red', () => {
   const run = { id: 1, head_sha: C, status: 'completed', conclusion: 'failure', html_url: 'u' };
-  const jobs = (...failed) => [{ name: 'ci', steps: ['Run lint', 'Run unit tests', 'Run E2E tests'].map((name) => ({ name, conclusion: failed.includes(name) ? 'failure' : 'success' })) }];
+  const jobs = (...failed) => [{ name: 'ci', steps: ['Run lint', 'Run unit tests', 'Run E2E tests', 'Build', 'Run Lighthouse CI Performance Tests'].map((name) => ({ name, conclusion: failed.includes(name) ? 'failure' : 'success' })) }];
   assert.equal(judgeCi({ run, jobs: jobs('Run E2E tests'), candidate: C }).status, 'PASS');
   assert.equal(judgeCi({ run, jobs: jobs('Run unit tests', 'Run E2E tests'), candidate: C }).status, 'FAIL');
   assert.equal(judgeCi({ run: null, jobs: [], candidate: C }).status, 'NOT RUN');
@@ -419,8 +419,13 @@ function runBrief(args) {
   const preload = new URL('./fixtures-release-stage-fetch.mjs', import.meta.url).href;
   const script = fileURLToPath(new URL('../release-brief.mjs', import.meta.url));
   // install-order-ok: the preload and release-brief.mjs import node builtins and repo scripts only
-  const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...args], { cwd: dir, env, encoding: 'utf8' });
-  return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  const again = (more) => {
+    writeFileSync(log, '');
+    // install-order-ok: the same script and preload as above
+    const got = spawnSync('node', ['--import', preload, script, '--candidate', 'HEAD', ...more], { cwd: dir, env, encoding: 'utf8' });
+    return { ...got, dir, requests: readFileSync(log, 'utf8').split('\n').filter(Boolean) };
+  };
+  return { ...again(args), again };
 }
 
 test('stage 1 runs while another release holds the test site and starts nothing on it', () => {
@@ -439,4 +444,144 @@ test('stage 2 exits without starting anything when stage 1 is missing', () => {
   assert.equal(got.status, 2);
   assert.match(got.stderr, /stage 1 has not run/);
   assert.deepEqual(got.requests.filter((r) => r.startsWith('POST') || r.includes('staging.ipodhan.com')), []);
+});
+
+// ---- W14-03: the whole check runs on GitHub (requirement 14.5) ----
+
+const step = (name, conclusion = 'success') => ({ name, conclusion });
+const ciJobs = (over = {}) => [{ steps: ['Run unit tests', 'Run E2E tests', 'Build', 'Run Lighthouse CI Performance Tests'].map((n) => step(n, over[n])) }];
+
+test('CI with a skipped Build or Lighthouse reads not passed, also behind a red browser step', () => {
+  const run = { id: 1, head_sha: C, status: 'completed', conclusion: 'failure', html_url: 'u' };
+  const red = { 'Run E2E tests': 'failure' };
+  assert.equal(judgeCi({ run, jobs: ciJobs(red), candidate: C }).status, 'PASS');
+  const skipped = judgeCi({ run, jobs: ciJobs({ ...red, Build: 'skipped', 'Run Lighthouse CI Performance Tests': 'skipped' }), candidate: C });
+  assert.equal(skipped.status, 'FAIL');
+  assert.match(skipped.lines.join('\n'), /Build \(skipped\)/);
+  assert.equal(judgeCi({ run: { ...run, conclusion: 'success' }, jobs: ciJobs({ Build: 'skipped' }), candidate: C }).status, 'FAIL');
+  assert.equal(judgeCi({ run: { ...run, conclusion: 'success' }, jobs: [], candidate: C }).status, 'FAIL');
+});
+
+const flight = (conclusion, updated_at, id) => ({ id, head_sha: C, display_title: 'Release pre-flight slot=prod', status: 'completed', conclusion, updated_at, html_url: `u${id}` });
+
+test('a failed fresh pre-flight reads FAIL even when an older pass exists', async () => {
+  const at = (h) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const older = flight('success', at(3), 1);
+  const failed = flight('failure', at(0), 2);
+  let runs = [older];
+  const start = async () => {
+    runs = [failed, older];
+    return failed;
+  };
+  const got = await preflightCheck({ candidate: C, list: async () => runs, start, shadow: false, fresh: true });
+  assert.equal(got.status, 'FAIL');
+  assert.match(got.lines.join('\n'), /u2/);
+  // A shadow starts nothing: the newest finished run still decides.
+  assert.equal((await preflightCheck({ candidate: C, list: async () => [failed, older], start, shadow: true })).status, 'FAIL');
+  // A started run that was dropped from the queue proves nothing either.
+  const dropped = await preflightCheck({ candidate: C, list: async () => [older], start: async () => flight('cancelled', at(0), 3), shadow: false, fresh: true });
+  assert.equal(dropped.status, 'FAIL');
+  assert.equal((await preflightCheck({ candidate: C, list: async () => [older], start, shadow: true })).status, 'PASS');
+});
+
+test('finishing a GitHub run judges again only what it could not', async () => {
+  const known = 'Coverage and substance audits';
+  const saved = [check('CI on the version', 'FAIL'), check('Rollback', 'PASS'), check('Changes without a review record', 'INPUT MISSING'), { ...check(known, 'FAIL'), listCouldClear: true }, check('Public-site audit (audit:prod)', 'PASS')];
+  const redo = (name) => [name, async () => check(name, 'PASS', ['again'])];
+  const got = await finishChecks(saved, Object.fromEntries(saved.map((c) => redo(c.name))));
+  assert.deepEqual(got.map((c) => [c.status, c.lines[0] === 'again']), [['FAIL', false], ['PASS', false], ['PASS', true], ['PASS', true], ['PASS', false]]);
+  // A check the thread cannot judge either stays not passed.
+  assert.equal((await finishChecks(saved, {}))[2].status, 'INPUT MISSING');
+});
+
+test('a GitHub run is finished only while what it read still holds', () => {
+  const saved = { candidate: C, prodSha: P, stagingSha: C, shadow: false, finishedAt: '2026-12-30T10:00:00Z' };
+  const why = (over, args = {}) => completeRefusal({ saved: { ...saved, ...over }, candidate: C, prodSha: P, stagingSha: C, shadow: false, now: NOW, ...args });
+  assert.equal(why({}), null);
+  assert.match(why({ candidate: P }), /other version/);
+  assert.match(why({}, { prodSha: C }), /production moved/);
+  assert.match(why({}, { stagingSha: P }), /test site moved/);
+  assert.match(why({ shadow: true }), /shadow/);
+  assert.match(why({ finishedAt: '2026-12-29T10:00:00Z' }), /older than 24 h/);
+});
+
+test('a run with no thread files reads them as missing, and finishing it with them fills only those', () => {
+  const first = runBrief(['--stage', '1', '--out', 'out']);
+  assert.match(first.stdout, /Live values: this version against live \(D179\) \| INPUT MISSING/);
+  assert.doesNotMatch(first.stdout, /GO-READY/);
+  const saved = JSON.parse(readFileSync(join(first.dir, 'out', 'checks.json'), 'utf8'));
+  const report = join(first.dir, 'lv.json');
+  writeFileSync(report, JSON.stringify({ head: saved.candidate, base: saved.prodSha, verdict: 'PASS', takenAt: new Date().toISOString(), findings: [], unexercised: [] }));
+  const done = first.again(['--complete', 'out', '--live-values', report, '--out', 'done']);
+  assert.notEqual(done.status, 2, done.stderr);
+  const after = JSON.parse(readFileSync(join(first.dir, 'done', 'checks.json'), 'utf8'));
+  const status = (s, name) => s.checks.find((c) => c.name.startsWith(name)).status;
+  assert.equal(status(after, 'Live values'), 'PASS');
+  for (const c of saved.checks.filter((x) => x.status !== 'INPUT MISSING')) assert.equal(status(after, c.name), c.status);
+  assert.deepEqual(done.requests.filter((r) => r.startsWith('POST')), []);
+  // The same verdict as one run in a thread that had the file all along.
+  const whole = first.again(['--stage', '1', '--live-values', report, '--out', 'whole']);
+  assert.notEqual(whole.status, 2, whole.stderr);
+  const direct = JSON.parse(readFileSync(join(first.dir, 'whole', 'checks.json'), 'utf8'));
+  assert.deepEqual(after.checks.map((c) => [c.name, c.status]), direct.checks.map((c) => [c.name, c.status]));
+});
+
+test('stage 2 on GitHub runs without the stage 1 record and reads it as missing', () => {
+  const got = runBrief(['--stage', '2', '--stage1-off-github', '--shadow', '--out', 'out']);
+  assert.match(got.stdout, /Stage 1 passed on this version \| INPUT MISSING/, got.stderr);
+});
+
+// ---- review 20261230-R-W14-03-1: three ways to a false pass ----
+
+test('B1: stage 2 on GitHub starts a fresh pre-flight, since no stage 1 record says live has not moved', () => {
+  assert.equal(needsFreshPreflight({ offGithub: true, record: null, prodSha: P }), true);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: { prodSha: C }, prodSha: P }), true);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: { prodSha: P }, prodSha: P }), false);
+  assert.equal(needsFreshPreflight({ offGithub: false, record: null, prodSha: P }), false);
+});
+
+test('B2: finishing judges only the saved runs, never a newer one', async () => {
+  const asked = [];
+  const send = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    asked.push(String(url).split('/repos/abhayla/IPODhan/')[1]);
+    const body = String(url).includes('/jobs?') ? { jobs: [] } : { id: 5, status: 'completed', conclusion: 'failure' };
+    return new Response(JSON.stringify(body), { status: 200 });
+  };
+  try {
+    const mode = { shadow: true, pinned: { staging: 5 }, since: '2026-12-30T00:00:00Z', candidate: C };
+    assert.equal(await slotRun('reference-diff-guard.yml', 'main', 'staging', { slot: 'staging' }, mode), null);
+    assert.equal(await slotRun('reference-diff-guard.yml', 'main', 'prod', { slot: 'prod' }, mode), null);
+  } finally {
+    globalThis.fetch = send;
+  }
+  assert.deepEqual(asked, ['actions/runs/5', 'actions/runs/5/jobs?per_page=50']);
+});
+
+test('B2: a saved FAIL is judged again only when the missing accepted list could clear it', async () => {
+  const name = 'Coverage and substance audits';
+  const again = { [name]: async () => check(name, 'PASS') };
+  assert.equal((await finishChecks([check(name, 'FAIL')], again))[0].status, 'FAIL');
+  assert.equal((await finishChecks([{ ...check(name, 'FAIL'), listCouldClear: true }], again))[0].status, 'PASS');
+});
+
+test('B2: the public-site audit is judged again from the failures the run read', () => {
+  const failures = { staging: [['pages up', '3 rows']], prod: [['pages up', '3 rows']] };
+  const entry = { check: 'audit-prod', item: 'pages up', site: '3 rows', cause: 'c', row: 'r', owner: 'o' };
+  assert.equal(judgeSaved(failures, [entry], true).status, 'PASS');
+  assert.equal(judgeSaved(failures, [], true).status, 'FAIL');
+  assert.equal(judgeSaved({ staging: [['new one', '1']], prod: [] }, [entry], true).status, 'FAIL');
+});
+
+test('B3: finishing keeps the time of the run it finishes', () => {
+  const first = runBrief(['--stage', '1', '--out', 'out']);
+  const file = join(first.dir, 'out', 'checks.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const old = new Date(Date.now() - 23 * 3_600_000).toISOString();
+  writeFileSync(file, JSON.stringify({ ...saved, startedAt: old, finishedAt: old, run: '77' }));
+  const done = first.again(['--complete', 'out', '--out', 'done']);
+  assert.notEqual(done.status, 2, done.stderr);
+  for (const name of ['checks.json', 'stage1.json']) assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', name), 'utf8')).finishedAt, old, name);
+  assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', 'checks.json'), 'utf8')).run, '77');
+  assert.match(done.stdout, /run 77/);
 });
