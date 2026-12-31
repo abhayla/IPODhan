@@ -3,11 +3,9 @@
  */
 import { test, expect } from '@playwright/test';
 
-const BASE_URL = 'http://localhost:3003';
-
 test.describe('Lot Calculator - Quick Validation', () => {
   test('can load page and select IPO', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
+    await page.goto(`/tools/lot-calculator`);
 
     // Wait for page to load
     await page.waitForLoadState('networkidle');
@@ -26,10 +24,10 @@ test.describe('Lot Calculator - Quick Validation', () => {
     // Wait for options
     await page.waitForSelector('[role="option"]', { state: 'visible', timeout: 10000 });
 
-    // Get first option
-    const firstOption = page.locator('[role="option"]').first();
+    // The second option: the first is already chosen when the page opens, so picking it proves nothing.
+    const firstOption = page.locator('[role="option"]').nth(1);
     const optionText = await firstOption.textContent();
-    console.log('First IPO option:', optionText);
+    console.log('Chosen IPO option:', optionText);
 
     await firstOption.click();
 
@@ -42,6 +40,8 @@ test.describe('Lot Calculator - Quick Validation', () => {
     // Take screenshot
     await page.screenshot({ path: 'test-results/phase-3/screenshots/quick-test.png', fullPage: true });
 
+    await expect(page.locator('#ipo-select')).toContainText((optionText ?? '').trim().slice(0, 20));
+    await expect(page.locator('#investment-amount')).toHaveValue(/15,?000/);
     console.log('Test completed successfully!');
   });
 });

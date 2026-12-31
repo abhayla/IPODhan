@@ -169,8 +169,12 @@ test.describe('Rights Issues Page', () => {
       const title = await page.title();
       expect(title).toContain('Rights Issues');
 
-      const metaDescription = await page.locator('meta[name="description"]').getAttribute('content');
-      expect(metaDescription).toContain('Rights');
+      // The head can hold the same tag twice after load, so every copy must say it
+      const descriptions = await page
+        .locator('meta[name="description"]')
+        .evaluateAll((tags) => tags.map((tag) => tag.getAttribute('content') ?? ''));
+      expect(descriptions.length).toBeGreaterThan(0);
+      for (const description of descriptions) expect(description).toContain('Rights');
     });
 
     test('should be accessible from navigation header', async ({ page }) => {

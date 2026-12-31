@@ -62,6 +62,7 @@ describe('promoter holding check (OD-308)', () => {
       fetchHtml,
       pageIsOwn: async () => true,
       write,
+      writeRefusal: async () => {},
       now: () => 't',
       logger: { info: () => {}, warn: () => {} },
       ...over,
@@ -199,6 +200,75 @@ describe('promoter holding check (OD-308)', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+
+  /** 2A.5: a compared page still reads, so a page truly not found would be counted in every one of these cycles. */
+  const refusedCycle = async (pending: StoredHolding, over: Partial<HoldingCheckDeps> = {}) => {
+    const writeRefusal = vi.fn<HoldingCheckDeps['writeRefusal']>(async () => {});
+    const markTried = vi.fn(async () => {});
+    const { summary, write } = await cycle(async () => pageNaming('X Limited') + table(50), ['a'], {
+      loadCandidates: async () => [candidate(pending, held(null), 'a'), { ...known, companyName: 'X Limited', slug: 'known', verifierUrl: null }],
+      listedUrl: async (c) => (c.slug === 'known' ? KNOWN_URL : null),
+      pageIsOwn: async (_id, url) => url === KNOWN_URL,
+      writeRefusal,
+      markTried,
+      ...over,
+    });
+    return { summary, write, writeRefusal, markTried };
+  };
+  const OWN_URL = 'https://www.chittorgarh.com/ipo/x/1/';
+  const triedTwice = held('50', { holdingCheck: { verdict: 'PENDING', value: '50', tries: 2, compared: null } });
+
+  it.each([
+    [1, held('50')],
+    [2, held('50', { holdingRefusal: { value: '50', url: OWN_URL, at: 's', times: 1 } })],
+    [3, held('50', { holdingRefusal: { value: '50', url: OWN_URL, at: 's', times: 2 } })],
+    [4, held('50', { holdingRefusal: { value: '50', url: OWN_URL, at: 's', times: 3 } })],
+  ])('2A.5: refusal %i records the refusal, counts no try and leaves the holding state alone', async (times, pending) => {
+    const { summary, write, writeRefusal, markTried } = await refusedCycle(pending);
+    expect(write).not.toHaveBeenCalled();
+    expect(writeRefusal.mock.calls.map(([c, r]) => [c.slug, r])).toEqual([
+      ['a', [{ column: 'promoterHoldingPreIssue', refusal: { value: '50', url: OWN_URL, at: 't', times } }]],
+    ]);
+    expect(markTried).toHaveBeenCalledWith('a');
+    expect([summary.refused, summary.noPage, summary.pending]).toEqual([['a'], 0, 0]);
+    expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('2A.5: two real not-found answers then a refusal never reach NO_PAGE', async () => {
+    const { write, writeRefusal } = await refusedCycle(triedTwice);
+    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it('2A.5: a proven holding with a refused page counts no try either', async () => {
+    const { write, writeRefusal } = await refusedCycle(held('50', { basis: 'PROMOTER_AND_GROUP' }));
+    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 1]);
+  });
+
+  it('2A.5: a page truly not found after refusals counts on from the earlier not-found answers only', async () => {
+    const pending = held('50', {
+      holdingCheck: { verdict: 'PENDING', value: '50', tries: 2, compared: null },
+      holdingRefusal: { value: '50', url: OWN_URL, at: 's', times: 5 },
+    });
+    const { write, writeRefusal } = await refusedCycle(pending, { fetchHtml: async (url) => (url === KNOWN_URL ? pageNaming('X Limited') + table(50) : pageNaming('Another Limited')) });
+    expect(write.mock.calls[0][1][0].mark).toMatchObject({ verdict: 'NO_PAGE', tries: 3 });
+    expect(writeRefusal).not.toHaveBeenCalled();
+  });
+
+  it('2A.5: a list page that passes is compared though the stored link was refused', async () => {
+    const listed = 'https://www.chittorgarh.com/ipo/x/2/';
+    const { summary, writeRefusal } = await refusedCycle(held('50'), {
+      listedUrl: async (c) => (c.slug === 'known' ? KNOWN_URL : listed),
+      pageIsOwn: async (_id, url) => url !== OWN_URL,
+    });
+    expect([summary.agrees, writeRefusal.mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it('2A.5: a refusal beside a failed list read is a failed read, as before', async () => {
+    const { summary, write, writeRefusal } = await refusedCycle(held('50'), {
+      listedUrl: async () => { throw new Error('list 503'); },
+    });
+    expect([write.mock.calls.length, writeRefusal.mock.calls.length, summary.failed.length]).toEqual([0, 0, 1]);
   });
 
   const PROVEN = { basis: 'PROMOTER_AND_GROUP' };

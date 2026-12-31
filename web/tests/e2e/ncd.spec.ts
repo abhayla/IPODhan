@@ -37,14 +37,14 @@ test.describe('NCD (Non-Convertible Debentures) Page', () => {
 
   test('should display educational banner explaining NCD concept', async ({ page }) => {
     // Check for educational banner
-    const banner = page.locator('text=What are NCDs?');
+    const banner = page.getByRole('heading', { name: 'What are NCDs?' }).locator('..');
     await expect(banner).toBeVisible();
 
     // Check for key NCD concepts
-    await expect(page.locator('text=Non-Convertible Debentures')).toBeVisible();
-    await expect(page.locator('text=fixed-income')).toBeVisible();
-    await expect(page.locator('text=Fixed Returns')).toBeVisible();
-    await expect(page.locator('text=No Equity Conversion')).toBeVisible();
+    await expect(banner).toContainText('Non-Convertible Debentures');
+    await expect(banner).toContainText('fixed-income');
+    await expect(banner).toContainText('Fixed Returns');
+    await expect(banner).toContainText('No Equity Conversion');
   });
 
   // ==================== AC#7: Responsive Design ====================

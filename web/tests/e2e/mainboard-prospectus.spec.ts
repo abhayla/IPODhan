@@ -63,15 +63,15 @@ test.describe('Mainboard IPO Prospectus Page', () => {
   test('should filter by exchange', async ({ page }) => {
     await page.goto('/mainboard-ipo-prospectus');
 
-    // Wait for page load
-    await page.waitForLoadState('networkidle');
+    // Rows are fetched in the browser, so the count means the page is interactive
+    await expect(page.getByText('Total Records:')).toBeVisible({ timeout: 10000 });
 
     // Open exchange dropdown
-    const exchangeSelect = page.locator('text=Exchange').locator('..').locator('button');
+    const exchangeSelect = page.getByRole('combobox').filter({ hasText: 'All Exchanges' });
     await exchangeSelect.click();
 
     // Select NSE
-    await page.locator('text=NSE').first().click();
+    await page.getByRole('option', { name: 'NSE', exact: true }).click();
 
     // Wait for URL update
     await page.waitForTimeout(300);

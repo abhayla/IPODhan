@@ -20,8 +20,8 @@ import { test, expect, Page } from '@playwright/test';
 
 // ==================== CONSTANTS ====================
 
-const BASE_URL = 'http://localhost:3003';
-const LOT_CALCULATOR_URL = `${BASE_URL}/tools/lot-calculator`;
+// Relative: the Playwright config's baseURL says which server is under test.
+const LOT_CALCULATOR_URL = '/tools/lot-calculator';
 
 // Test data - update these based on actual lot sizes in database
 const TEST_DATA = {
@@ -44,7 +44,7 @@ const TEST_DATA = {
  */
 async function navigateToCalculator(page: Page) {
   await page.goto(LOT_CALCULATOR_URL);
-  await page.waitForLoadState('networkidle');
+  await expect(page.locator('#ipo-select')).toBeVisible();
 }
 
 /**
@@ -812,7 +812,7 @@ test.describe('Lot Calculator - Comprehensive Edge Case Testing', () => {
 
       // Refresh page
       await page.reload();
-      await page.waitForLoadState('networkidle');
+      await expect(page.locator('#ipo-select')).toBeVisible();
 
       // Check if selection persists
       const newSelectValue = await page.locator('[id="ipo-select"]').textContent();

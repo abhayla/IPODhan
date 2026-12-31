@@ -463,19 +463,19 @@ test.describe('Journey 4: Research Journey', () => {
 
     // Homepage → Dashboard
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     await page.goto('/dashboard');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
 
     // Dashboard → Back to Homepage
     await page.goBack();
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
     expect(page.url()).toContain('/');
 
     // Forward to Dashboard
     await page.goForward();
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
     expect(page.url()).toContain('/dashboard');
 
     console.log('Navigation back/forward working correctly');

@@ -1,8 +1,47 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+// The sample database holds no holidays, so the list API is answered with these rows.
+// Test 18 still calls the real API. Each name carries "(fixture)" so a card is unmistakable.
+const IST_YEAR = Number(new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()).slice(0, 4));
+const inDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+
+function holidayRows(year: number) {
+  const rows = [
+    ['Republic Day', `${year}-01-26`, 'BOTH'],
+    ['Holi', `${year}-03-14`, 'NSE'],
+    ['Independence Day', `${year}-08-15`, 'BSE'],
+    ['Gandhi Jayanti', `${year}-10-02`, 'BOTH'],
+    ['Diwali', `${year}-11-08`, 'BOTH'],
+    ['Christmas', `${year}-12-25`, 'BOTH'],
+    ...(year === IST_YEAR ? [['Soon Day', inDays(3), 'BOTH'], ['Gone Day', inDays(-3), 'BOTH']] : []),
+  ];
+  return rows.map(([name, date, exchange]) => ({
+    id: `${date}-${name}`, date, exchange, year, type: 'TRADING', description: `${name} (fixture)`,
+  }));
+}
+
+async function stubHolidays(page: Page) {
+  await page.route('**/api/market-holidays?*', (route) => {
+    const q = new URL(route.request().url()).searchParams;
+    let holidays = holidayRows(Number(q.get('year') ?? IST_YEAR));
+    const exchange = q.get('exchange');
+    if (exchange) holidays = holidays.filter((h) => h.exchange === exchange || h.exchange === 'BOTH');
+    if (q.get('upcoming') === 'true') holidays = holidays.filter((h) => h.date > inDays(0) && h.date <= inDays(7));
+    return route.fulfill({ json: { holidays, fetchedAt: new Date().toISOString() } });
+  });
+}
+
+const cards = (page: Page) => page.locator('h3', { hasText: '(fixture)' });
+const card = (page: Page, name: string) => cards(page).filter({ hasText: name });
+
+async function pick(page: Page, filter: '#year-filter' | '#exchange-filter', option: string) {
+  await page.locator(filter).click();
+  await page.getByRole('option', { name: option, exact: true }).click();
+}
 
 test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
-  const baseURL = 'http://localhost:3002';
-  const holidaysURL = `${baseURL}/market-holidays`;
+  // Relative: the Playwright config's baseURL says which server is under test.
+  const holidaysURL = '/market-holidays';
 
   // Store test results
   const testResults = {
@@ -29,8 +68,9 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     });
 
     // Navigate to market holidays page
+    await stubHolidays(page);
     await page.goto(holidaysURL);
-    await page.waitForLoadState('networkidle');
+    await expect(cards(page).first()).toBeVisible();
   });
 
   test('01 - Page Load and UI Rendering', async ({ page }) => {
@@ -45,7 +85,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       await expect(heading).toBeVisible();
 
       // Check if holiday cards/items are visible
-      const holidayItems = page.locator('[data-testid*="holiday"], .holiday-card, .holiday-item, article, [class*="holiday"]').first();
+      const holidayItems = cards(page).first();
       await expect(holidayItems).toBeVisible({ timeout: 10000 });
 
       // Take screenshot
@@ -57,6 +97,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Page Load failed: ${error.message}`);
       console.error('✗ Page Load test failed:', error);
+      throw error;
     }
   });
 
@@ -68,7 +109,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       await page.waitForTimeout(2000);
 
       // Count all visible holiday items
-      const allHolidays = await page.locator('article, [data-testid*="holiday"], .holiday-card, .holiday-item, [class*="holiday-"]').count();
+      const allHolidays = await cards(page).count();
       console.log(`Total visible holidays: ${allHolidays}`);
 
       // Check if we have holidays for multiple years
@@ -87,6 +128,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Holiday Data Display failed: ${error.message}`);
       console.error('✗ Holiday Data Display test failed:', error);
+      throw error;
     }
   });
 
@@ -94,23 +136,12 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for year filter buttons/select
-      const yearFilter2024 = page.locator('button, select, [role="button"]').filter({ hasText: '2024' }).first();
-
-      if (await yearFilter2024.count() > 0) {
-        await yearFilter2024.click();
-        await page.waitForTimeout(1500);
-
-        // Count holidays after filtering
-        const holidays2024 = await page.locator('article, [data-testid*="holiday"], .holiday-card').count();
-        testResults.holidayData.year2024 = holidays2024;
-        console.log(`Holidays in 2024: ${holidays2024}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-03-filter-year-2024.png', fullPage: true });
-      }
+      // A year the page does not open on, chosen from the clock, so the choice has to take effect.
+      const year = IST_YEAR === 2024 ? IST_YEAR + 1 : 2024;
+      await pick(page, '#year-filter', String(year));
+      await expect(page.getByText(`holidays for ${year}`)).toBeVisible();
+      await expect(cards(page)).toHaveCount(holidayRows(year).length);
+      testResults.holidayData.year2024 = await cards(page).count();
 
       testResults.passed++;
       console.log('✓ Filter by Year 2024 test passed');
@@ -118,6 +149,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter Year 2024 failed: ${error.message}`);
       console.error('✗ Filter Year 2024 test failed:', error);
+      throw error;
     }
   });
 
@@ -125,23 +157,12 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for year filter buttons/select
-      const yearFilter2025 = page.locator('button, select, [role="button"]').filter({ hasText: '2025' }).first();
-
-      if (await yearFilter2025.count() > 0) {
-        await yearFilter2025.click();
-        await page.waitForTimeout(1500);
-
-        // Count holidays after filtering
-        const holidays2025 = await page.locator('article, [data-testid*="holiday"], .holiday-card').count();
-        testResults.holidayData.year2025 = holidays2025;
-        console.log(`Holidays in 2025: ${holidays2025}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-04-filter-year-2025.png', fullPage: true });
-      }
+      // A year the page does not open on, chosen from the clock, so the choice has to take effect.
+      const year = IST_YEAR === 2025 ? IST_YEAR + 1 : 2025;
+      await pick(page, '#year-filter', String(year));
+      await expect(page.getByText(`holidays for ${year}`)).toBeVisible();
+      await expect(cards(page)).toHaveCount(holidayRows(year).length);
+      testResults.holidayData.year2025 = await cards(page).count();
 
       testResults.passed++;
       console.log('✓ Filter by Year 2025 test passed');
@@ -149,6 +170,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter Year 2025 failed: ${error.message}`);
       console.error('✗ Filter Year 2025 test failed:', error);
+      throw error;
     }
   });
 
@@ -156,23 +178,12 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for year filter buttons/select
-      const yearFilter2026 = page.locator('button, select, [role="button"]').filter({ hasText: '2026' }).first();
-
-      if (await yearFilter2026.count() > 0) {
-        await yearFilter2026.click();
-        await page.waitForTimeout(1500);
-
-        // Count holidays after filtering
-        const holidays2026 = await page.locator('article, [data-testid*="holiday"], .holiday-card').count();
-        testResults.holidayData.year2026 = holidays2026;
-        console.log(`Holidays in 2026: ${holidays2026}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-05-filter-year-2026.png', fullPage: true });
-      }
+      // A year the page does not open on, chosen from the clock, so the choice has to take effect.
+      const year = IST_YEAR === 2026 ? IST_YEAR + 1 : 2026;
+      await pick(page, '#year-filter', String(year));
+      await expect(page.getByText(`holidays for ${year}`)).toBeVisible();
+      await expect(cards(page)).toHaveCount(holidayRows(year).length);
+      testResults.holidayData.year2026 = await cards(page).count();
 
       testResults.passed++;
       console.log('✓ Filter by Year 2026 test passed');
@@ -180,6 +191,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter Year 2026 failed: ${error.message}`);
       console.error('✗ Filter Year 2026 test failed:', error);
+      throw error;
     }
   });
 
@@ -187,23 +199,10 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for NSE filter button
-      const nseFilter = page.locator('button, [role="button"]').filter({ hasText: /^NSE$/i }).first();
-
-      if (await nseFilter.count() > 0) {
-        await nseFilter.click();
-        await page.waitForTimeout(1500);
-
-        // Verify NSE holidays are showing
-        const pageContent = await page.content();
-        const hasNSE = pageContent.toLowerCase().includes('nse');
-        console.log(`NSE filter applied, showing NSE: ${hasNSE}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-06-filter-nse.png', fullPage: true });
-      }
+      await pick(page, '#exchange-filter', 'NSE Only');
+      await expect(page.getByText('(NSE)')).toBeVisible();
+      await expect(card(page, 'Holi')).toBeVisible();
+      await expect(card(page, 'Independence Day')).toHaveCount(0);
 
       testResults.passed++;
       console.log('✓ Filter by NSE test passed');
@@ -211,6 +210,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter NSE failed: ${error.message}`);
       console.error('✗ Filter NSE test failed:', error);
+      throw error;
     }
   });
 
@@ -218,23 +218,10 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for BSE filter button
-      const bseFilter = page.locator('button, [role="button"]').filter({ hasText: /^BSE$/i }).first();
-
-      if (await bseFilter.count() > 0) {
-        await bseFilter.click();
-        await page.waitForTimeout(1500);
-
-        // Verify BSE holidays are showing
-        const pageContent = await page.content();
-        const hasBSE = pageContent.toLowerCase().includes('bse');
-        console.log(`BSE filter applied, showing BSE: ${hasBSE}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-07-filter-bse.png', fullPage: true });
-      }
+      await pick(page, '#exchange-filter', 'BSE Only');
+      await expect(page.getByText('(BSE)')).toBeVisible();
+      await expect(card(page, 'Independence Day')).toBeVisible();
+      await expect(card(page, 'Holi')).toHaveCount(0);
 
       testResults.passed++;
       console.log('✓ Filter by BSE test passed');
@@ -242,6 +229,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter BSE failed: ${error.message}`);
       console.error('✗ Filter BSE test failed:', error);
+      throw error;
     }
   });
 
@@ -249,24 +237,11 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Apply year filter
-      const yearFilter = page.locator('button, select, [role="button"]').filter({ hasText: '2025' }).first();
-      if (await yearFilter.count() > 0) {
-        await yearFilter.click();
-        await page.waitForTimeout(1000);
-      }
-
-      // Apply NSE filter
-      const nseFilter = page.locator('button, [role="button"]').filter({ hasText: /^NSE$/i }).first();
-      if (await nseFilter.count() > 0) {
-        await nseFilter.click();
-        await page.waitForTimeout(1500);
-      }
-
-      // Take screenshot
-      await page.screenshot({ path: 'web/test-screenshots/market-holidays-08-filter-2025-nse.png', fullPage: true });
+      const year = IST_YEAR === 2025 ? IST_YEAR + 1 : 2025;
+      await pick(page, '#year-filter', String(year));
+      await pick(page, '#exchange-filter', 'NSE Only');
+      await expect(page.getByText(`holidays for ${year} (NSE)`)).toBeVisible();
+      await expect(card(page, 'Independence Day')).toHaveCount(0);
 
       testResults.passed++;
       console.log('✓ Filter Combination 2025+NSE test passed');
@@ -274,6 +249,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter Combination failed: ${error.message}`);
       console.error('✗ Filter Combination test failed:', error);
+      throw error;
     }
   });
 
@@ -281,24 +257,10 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for upcoming holidays filter
-      const upcomingFilter = page.locator('button, [role="button"], input[type="checkbox"]').filter({
-        hasText: /upcoming/i
-      }).first();
-
-      if (await upcomingFilter.count() > 0) {
-        await upcomingFilter.click();
-        await page.waitForTimeout(1500);
-
-        // Count upcoming holidays
-        const upcomingCount = await page.locator('article, [data-testid*="holiday"]').count();
-        console.log(`Upcoming holidays count: ${upcomingCount}`);
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-09-filter-upcoming.png', fullPage: true });
-      }
+      await page.getByRole('switch', { name: 'Upcoming only' }).click();
+      await expect(page.getByText('(Upcoming only)')).toBeVisible();
+      await expect(card(page, 'Soon Day')).toBeVisible();
+      await expect(card(page, 'Gone Day')).toHaveCount(0);
 
       testResults.passed++;
       console.log('✓ Filter Upcoming Holidays test passed');
@@ -306,6 +268,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Filter Upcoming failed: ${error.message}`);
       console.error('✗ Filter Upcoming test failed:', error);
+      throw error;
     }
   });
 
@@ -341,6 +304,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Major Holidays check failed: ${error.message}`);
       console.error('✗ Major Holidays check failed:', error);
+      throw error;
     }
   });
 
@@ -365,6 +329,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Desktop View failed: ${error.message}`);
       console.error('✗ Desktop View test failed:', error);
+      throw error;
     }
   });
 
@@ -377,7 +342,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       await page.waitForTimeout(1000);
 
       // Check if content is still accessible
-      const holidayItems = page.locator('article, [data-testid*="holiday"]').first();
+      const holidayItems = cards(page).first();
       await expect(holidayItems).toBeVisible();
 
       // Take screenshot
@@ -389,6 +354,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Tablet View failed: ${error.message}`);
       console.error('✗ Tablet View test failed:', error);
+      throw error;
     }
   });
 
@@ -401,7 +367,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       await page.waitForTimeout(1000);
 
       // Check if content is still accessible
-      const holidayItems = page.locator('article, [data-testid*="holiday"]').first();
+      const holidayItems = cards(page).first();
       await expect(holidayItems).toBeVisible();
 
       // Take screenshot
@@ -413,6 +379,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Mobile View failed: ${error.message}`);
       console.error('✗ Mobile View test failed:', error);
+      throw error;
     }
   });
 
@@ -420,22 +387,9 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      // Reset to desktop view
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.waitForTimeout(1000);
-
-      // Look for upcoming indicator (badge, label, or special styling)
-      const upcomingIndicator = page.locator('[class*="upcoming"], [class*="badge"], [data-status="upcoming"]').first();
-
-      if (await upcomingIndicator.count() > 0) {
-        await expect(upcomingIndicator).toBeVisible();
-
-        // Take screenshot
-        await page.screenshot({ path: 'web/test-screenshots/market-holidays-14-upcoming-indicator.png', fullPage: true });
-        console.log('✓ Upcoming indicator found');
-      } else {
-        console.log('⚠ No upcoming holidays within 7 days (or indicator not visible)');
-      }
+      // Only the holiday within the next 7 days carries the badge.
+      await expect(page.getByText('Upcoming', { exact: true })).toHaveCount(1);
 
       testResults.passed++;
       console.log('✓ Upcoming Indicator test passed');
@@ -443,6 +397,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Upcoming Indicator check failed: ${error.message}`);
       console.error('✗ Upcoming Indicator test failed:', error);
+      throw error;
     }
   });
 
@@ -450,20 +405,10 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      await page.waitForTimeout(1000);
-
-      // Look for past holiday indicator (opacity, grayscale, or special class)
-      const pastIndicator = page.locator('[class*="past"], [class*="inactive"], [data-status="past"]').first();
-
-      if (await pastIndicator.count() > 0) {
-        await expect(pastIndicator).toBeVisible();
-        console.log('✓ Past holiday indicator found');
-      } else {
-        console.log('⚠ Past holiday indicator not found or not visible');
-      }
-
-      // Take screenshot showing both past and future holidays
-      await page.screenshot({ path: 'web/test-screenshots/market-holidays-15-past-indicator.png', fullPage: true });
+      // A past holiday is greyed; one still to come is not.
+      const cardOf = (name: string) => card(page, name).locator('xpath=ancestor::*[@data-slot="card"][1]');
+      await expect(cardOf('Gone Day')).toHaveClass(/bg-gray-50/);
+      await expect(cardOf('Soon Day')).not.toHaveClass(/bg-gray-50/);
 
       testResults.passed++;
       console.log('✓ Past Indicator test passed');
@@ -471,6 +416,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Past Indicator check failed: ${error.message}`);
       console.error('✗ Past Indicator test failed:', error);
+      throw error;
     }
   });
 
@@ -511,6 +457,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Source Links check failed: ${error.message}`);
       console.error('✗ Source Links test failed:', error);
+      throw error;
     }
   });
 
@@ -523,8 +470,8 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       // Get page content
       const content = await page.content();
 
-      // Check for date patterns (DD/MM/YYYY, DD-MM-YYYY, or Month DD, YYYY)
-      const hasDateFormat = /\d{1,2}[\/\-]\d{1,2}[\/\-]\d{4}|\w+\s+\d{1,2},?\s+\d{4}/i.test(content);
+      // The page writes dates as "26 Jan 2026".
+      const hasDateFormat = /\b26 Jan \d{4}\b/.test(content);
 
       console.log(`Date formatting found: ${hasDateFormat}`);
       expect(hasDateFormat).toBeTruthy();
@@ -535,6 +482,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Date Formatting check failed: ${error.message}`);
       console.error('✗ Date Formatting test failed:', error);
+      throw error;
     }
   });
 
@@ -542,22 +490,13 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
     testResults.totalTests++;
 
     try {
-      const apiCalls: string[] = [];
-
-      // Listen for API calls
-      page.on('response', response => {
-        const url = response.url();
-        if (url.includes('/api/') || url.includes('holiday')) {
-          apiCalls.push(`${response.status()} - ${url}`);
-        }
-      });
-
-      // Reload page to capture requests
+      // The real API, not the stub: reload and read its answer.
+      await page.unroute('**/api/market-holidays?*');
+      const answer = page.waitForResponse((r) => r.url().includes('/api/market-holidays'));
       await page.reload();
-      await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(2000);
-
-      console.log('API calls detected:', apiCalls);
+      const response = await answer;
+      expect(response.status()).toBe(200);
+      expect(Array.isArray((await response.json()).holidays)).toBeTruthy();
 
       testResults.passed++;
       console.log('✓ Network Requests test passed');
@@ -565,6 +504,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`Network Requests check failed: ${error.message}`);
       console.error('✗ Network Requests test failed:', error);
+      throw error;
     }
   });
 
@@ -594,6 +534,7 @@ test.describe('Market Holidays Calendar - Comprehensive Tests', () => {
       testResults.failed++;
       testResults.issues.push(`SEO Metadata check failed: ${error.message}`);
       console.error('✗ SEO Metadata test failed:', error);
+      throw error;
     }
   });
 
@@ -650,13 +591,14 @@ Status: ${parseFloat(passRate) >= 80 ? 'EXCELLENT' : parseFloat(passRate) >= 60 
 
       // Save report to file
       const fs = require('fs');
-      fs.writeFileSync('web/test-screenshots/market-holidays-test-report.md', report);
+      fs.writeFileSync(test.info().outputPath('market-holidays-test-report.md'), report);
 
       testResults.passed++;
       console.log('✓ Final Summary generated');
     } catch (error) {
       testResults.failed++;
       console.error('✗ Final Summary failed:', error);
+      throw error;
     }
   });
 });

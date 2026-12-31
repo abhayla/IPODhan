@@ -650,7 +650,7 @@ test('repeat runs: a log counted twice, a swapped side, a second error or a brok
   stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live', [1, 2, 3, 4, 4]), [NEW_SHA]: logNames('new') } })), /is the same log as/);
   stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live'), [NEW_SHA]: logNames('live') } })), /same log as|was run on/);
   const otherError = (f) => (f === 'persist-new-2' ? repeatLog(f).replaceAll('Error: locator.click', 'Error: page.goto') : repeatLog(f));
-  stops(judgeWith(entry(), { read: otherError }), /not one cause/);
+  stops(judgeWith(entry(), { read: otherError }), /seen only on the new version/);
   const short = (f) => (f === 'persist-new-2' ? repeatLog(f).replace(/(\d+) passed/, '1 passed') : repeatLog(f));
   stops(judgeWith(entry(), { read: short }), /do not add up/);
   stops(judgeWith(entry({ logs: {} })), /no logs for production/);
@@ -659,16 +659,16 @@ test('repeat runs: a log counted twice, a swapped side, a second error or a brok
 // Case table of the second review (20261231-R-PR2545-1): each of these was, or could be, accepted before.
 const change = (file, from, to) => (f) => (f === file ? repeatLog(f).replaceAll(from, to) : repeatLog(f));
 for (const [name, read, pattern, over] of [
-  ['another locator', change('persist-new-2', '.ipo-card, article', '.save-button'), /not one cause/],
-  ['another failing line', change('persist-new-2', 'await cards.nth(i).click();', 'await save.click();'), /not one cause/],
+  ['another locator', change('persist-new-2', '.ipo-card, article', '.save-button'), /seen only on the new version/],
+  ['another failing line', change('persist-new-2', 'await cards.nth(i).click();', 'await save.click();'), /seen only on the new version/],
   ['another position within one version', change('persist-new-2', 'spec.ts:373:26', 'spec.ts:401:7'), /different positions/],
   ['swapped sides', repeatLog, /was run on/, { logs: { [OLD_SHA]: logNames('new'), [NEW_SHA]: logNames('live') } }],
   ['a log without its sha', change('persist-new-2', `E2E-SHA ${NEW_SHA}`, ''), /exactly one "E2E-SHA/],
   ['a log with a second sha', change('persist-new-2', `E2E-SHA ${NEW_SHA}`, `E2E-SHA ${NEW_SHA}\nE2E-SHA ${OLD_SHA}`), /exactly one "E2E-SHA/],
   ['passing runs added from the other checkout', (f) => (f === 'extra' ? `E2E-SHA ${NEW_SHA}\n${allPass(repeatLog('persist-new-1'))}` : repeatLog(f)), /was run on/, { logs: { [OLD_SHA]: [...logNames('live'), 'extra'], [NEW_SHA]: logNames('new') } }],
-  ['a full run failing on another locator', change('full-run-failure', '.ipo-card, article', '.save-button'), /not one cause/],
-  ['a full run failing on another line', change('full-run-failure', 'await cards.nth(i).click();', 'await save.click();'), /not one cause/],
-  ['a full run failing with another error', change('full-run-failure', 'Error: locator.click', 'Error: page.goto'), /not one cause/],
+  ['a full run failing on another locator', change('full-run-failure', '.ipo-card, article', '.save-button'), /seen only on the new version/],
+  ['a full run failing on another line', change('full-run-failure', 'await cards.nth(i).click();', 'await save.click();'), /seen only on the new version/],
+  ['a full run failing with another error', change('full-run-failure', 'Error: locator.click', 'Error: page.goto'), /seen only on the new version/],
   ['a full run log without this test', change('full-run-failure', 'persist user profile', 'keep the theme'), /found 0/],
   ['no full run log', repeatLog, /no full_run_log/, { full_run_log: undefined }],
 ]) {
