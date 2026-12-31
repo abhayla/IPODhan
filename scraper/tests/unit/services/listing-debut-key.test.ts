@@ -157,6 +157,15 @@ describe('a BSE name shortened at 30 characters', () => {
     }
   });
 
+  // Our own row is printed cut and held; the look-alike's whole name must not become the only candidate.
+  it.each([[['BSE']], [['NSE', 'BSE']], [null]])('two companies that read alike on one day store nothing (%j)', (listingExchanges) => {
+    const other = LINE.replace('545064', '545065').replace('INE1NXX01015', 'INE000A01012')
+      .replace('SOBO Films Holding Limited', 'Juliet Speciality Chemicals Work Limited');
+    const two = file(LINE.replace('SOBO Films Holding Limited', printed), other);
+    const row = { ...ours, name: 'Juliet Speciality Chemical Work Limited', listingExchanges };
+    expect(bseDebutScrip(row, two, none, absent)).toBeNull();
+  });
+
   const name = 'Juliet Speciality Chemical Work';
 
   it('NSE SME never takes a BSE code by a shortened name', () => {

@@ -100,7 +100,9 @@ export function bseDebutScrip(
     found.forEach((d) => d && doubts.add(d));
     return found.includes(null);
   });
-  if (hits.length !== 1) {
+  // A row held above still makes the name ambiguous: dropping it would leave its look-alike as the only candidate.
+  const lookAlikes = firstDayEquities(row.listingDate, file.rows).filter((r) => names(r).some((n) => sameName(row.name, n)));
+  if (hits.length !== 1 || lookAlikes.length > 1) {
     if (hits.length === 0) held.push(...doubts);
     return null;
   }
