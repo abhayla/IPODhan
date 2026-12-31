@@ -19,12 +19,12 @@ import {
 import { sendOwnerAlert } from '../../../src/services/owner-notify.js';
 
 const AT_1120 = new Date('2026-09-24T05:50:00Z'); // 11:20 IST: slots 10:00 and 10:30 have ended
-const AT_1850 = new Date('2026-09-24T13:20:00Z'); // 18:50 IST: all 17 have ended
+const AT_2005 = new Date('2026-09-24T14:35:00Z'); // 20:05 IST: all 20 have ended
 
-describe('live slots (IST, 17 half-hour slots 10:00-18:30)', () => {
-  it('has 17 slots, first 10:00, last 18:00', () => {
-    expect(LIVE_SLOT_STARTS_IST_MINUTES).toHaveLength(17);
-    expect(LIVE_SLOT_STARTS_IST_MINUTES[16]).toBe(1080);
+describe('live slots (IST, 20 half-hour slots 10:00 to the 19:30 scan, D297)', () => {
+  it('has 20 slots, first 10:00, last 19:30', () => {
+    expect(LIVE_SLOT_STARTS_IST_MINUTES).toHaveLength(20);
+    expect(LIVE_SLOT_STARTS_IST_MINUTES.slice(-2)).toEqual([19 * 60, 19 * 60 + 30]);
   });
   it('11:20 IST -> the 10:00 and 10:30 slots have ended, with IST keys and UTC bounds', () => {
     const s = completedLiveSlotsToday(AT_1120);
@@ -32,10 +32,11 @@ describe('live slots (IST, 17 half-hour slots 10:00-18:30)', () => {
     expect(s[1].startUtc.toISOString()).toBe('2026-09-24T05:00:00.000Z');
     expect(s[1].endUtc.toISOString()).toBe('2026-09-24T05:30:00.000Z');
   });
-  it('before 10:30 IST nothing has ended; after 18:30 all 17 have', () => {
+  it('before 10:30 IST nothing has ended; after 20:00 all 20 have', () => {
     expect(completedLiveSlotsToday(new Date('2026-09-24T04:50:00Z'))).toEqual([]);
-    expect(completedLiveSlotsToday(AT_1850)).toHaveLength(17);
-    expect(lastCompletedLiveSlot(AT_1850)!.key).toBe('2026-09-24T18:00');
+    expect(completedLiveSlotsToday(new Date('2026-09-24T14:05:00Z')).at(-1)!.label).toBe('19:00'); // 19:35 IST
+    expect(completedLiveSlotsToday(AT_2005)).toHaveLength(20);
+    expect(lastCompletedLiveSlot(AT_2005)!.key).toBe('2026-09-24T19:30');
   });
 });
 
@@ -97,16 +98,16 @@ describe('checkLiveSlotMisses', () => {
     expect(h.send).toHaveBeenCalledTimes(1);
   });
 
-  it('after 18:30 IST one end-of-day summary lists each IPO with ALL its missed slots, once', async () => {
-    const h = harness({ 'a-ltd': ['10:00', '14:00'], 'b-ltd': ['18:00'], 'c-ltd': [] });
-    await checkLiveSlotMisses({ ...h.deps, now: AT_1850 });
-    await checkLiveSlotMisses({ ...h.deps, now: new Date('2026-09-24T13:50:00Z') });
+  it('after the 19:30 slot one end-of-day summary lists each IPO with ALL its missed slots, once', async () => {
+    const h = harness({ 'a-ltd': ['10:00', '14:00'], 'b-ltd': ['19:30'], 'c-ltd': [] });
+    await checkLiveSlotMisses({ ...h.deps, now: AT_2005 });
+    await checkLiveSlotMisses({ ...h.deps, now: new Date('2026-09-24T15:05:00Z') });
     const calls = h.send.mock.calls as unknown as Call[];
     const summaries = calls.filter((c) => c[1].includes('summary'));
     expect(summaries.map((c) => c[1])).toEqual(['[staging] Live refresh summary 2026-09-24: 2 IPO(s) missed slots']);
     expect(h.send).toHaveBeenCalledTimes(3); // a-ltd, b-ltd, summary -- nothing on the second wake
-    expect(summaries[0][2].body).toContain('A-LTD (a-ltd): 2 of 17 slots missed - 10:00, 14:00');
-    expect(summaries[0][2].body).toContain('B-LTD (b-ltd): 1 of 17 slots missed - 18:00');
+    expect(summaries[0][2].body).toContain('A-LTD (a-ltd): 2 of 20 slots missed - 10:00, 14:00');
+    expect(summaries[0][2].body).toContain('B-LTD (b-ltd): 1 of 20 slots missed - 19:30');
     expect(summaries[0][2].body).not.toContain('c-ltd');
   });
 
@@ -122,7 +123,7 @@ describe('checkLiveSlotMisses', () => {
 
   it('every bidding IPO refreshed -> nothing sent', async () => {
     const h = harness({ 'armee-infotech-ltd': [] });
-    await checkLiveSlotMisses({ ...h.deps, now: AT_1850 });
+    await checkLiveSlotMisses({ ...h.deps, now: AT_2005 });
     expect(h.send).not.toHaveBeenCalled();
   });
 });

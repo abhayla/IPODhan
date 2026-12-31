@@ -297,7 +297,7 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
     expect(runDemandBackfillMock).not.toHaveBeenCalled();
   });
 
-  it('spec 2.1: subscription and the demand graph run at 18:00 IST (inside 10:00-18:30) with an IPO OPEN', async () => {
+  it('spec 2.1: subscription and the demand graph run at 18:00 IST (inside 10:00 to the 19:30 scan) with an IPO OPEN', async () => {
     openCount = 1;
     await runWith(['--source=all', '--job=live'], THURSDAY_1800_IST);
 
@@ -313,6 +313,24 @@ describe('item 7 S1 - the live-figures job runs under its own scraper:live lock'
 
     expect(runNSEScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['OPEN'], liveFiguresOnly: true });
     expect(runBSEScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['OPEN'], liveFiguresOnly: true });
+  });
+
+  it('D297: the close-day wake of the 19:30 slot (19:35 on prod) is a live scan, not the final pass', async () => {
+    openCount = 1;
+    await runWith(['--source=all', '--job=live'], new Date('2026-09-03T19:35:00+05:30'));
+
+    expect(runNSEScraperMock).toHaveBeenCalledWith({ allowedStatuses: ['OPEN'], liveFiguresOnly: true });
+    expect(runDemandBackfillMock).toHaveBeenCalledWith({ execute: true });
+    expect(finalPassMock).not.toHaveBeenCalled();
+  });
+
+  it('D297: at 19:00 with no IPO open, no subscription or demand graph call is made', async () => {
+    openCount = 0;
+    await runWith(['--source=all', '--job=live'], new Date('2026-09-03T19:00:00+05:30'));
+
+    expect(runNSEScraperMock).not.toHaveBeenCalled();
+    expect(runBSEScraperMock).not.toHaveBeenCalled();
+    expect(runDemandBackfillMock).not.toHaveBeenCalled();
   });
 
   it('round 1: a HUNG live fetch cannot hold scraper:live past the 4-minute bound — the deadline releases the lock and exits 1', async () => {

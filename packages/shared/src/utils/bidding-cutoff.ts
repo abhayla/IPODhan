@@ -3,7 +3,7 @@
  *
  * An IPO is open for bids until a time of day on its close day (17:00 IST by default), not until midnight. The
  * LABEL a reader sees turns Closed at that instant; the stored status stays OPEN until the IST day ends, so the
- * live subscription job and the 17:00-18:30 final-subscription window (spec 2.1) keep working.
+ * live subscription job and the scans and final-subscription pass after 17:00 (spec 2.1, D297) keep working.
  *
  * The per-issue time comes from ipo_details.upi_cutoff_time (spec row 47) when it parses; otherwise the default.
  * The instant is anchored to IST (UTC+5:30, no DST), never to the viewer's time zone.

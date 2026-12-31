@@ -12,6 +12,7 @@
  */
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { exchangeOrder } from '../utils/hard-date-order.js';
+import { isBiddingHoursIST } from './due-step-cycle.js';
 import type { ScrapedIPO } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { logger } from '../utils/logger.js';
@@ -25,17 +26,9 @@ export type LiveDateField = (typeof LIVE_DATE_FIELDS)[number];
 /** The whole step shares the live job's 3.5 minute deadline with the subscription reads. */
 export const LIVE_DATES_BUDGET_MS = 60_000;
 
-/**
- * 10:00 up to 18:59 IST. The live wake runs every 30 minutes, so exactly one wake falls after 18:30:
- * the one more reading D208 asks for.
- */
+/** The dates and status of open IPOs are read on the same wakes as the live figures (D208, D297). */
 export function isLiveDatesWindowIST(now: Date): boolean {
-  const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-    .format(now)
-    .split(':')
-    .map(Number);
-  const minutes = h * 60 + m;
-  return minutes >= 10 * 60 && minutes < 19 * 60;
+  return isBiddingHoursIST(now);
 }
 
 /** A stored IPO that is open today (or closed today: an extension is often announced on the close day). */
