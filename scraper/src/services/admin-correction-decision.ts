@@ -109,8 +109,8 @@ function isOpenOrOpensSoon(row: StoredIpo, today: string): boolean {
   return closeDate !== null && closeDate >= today;
 }
 
-function lotValue(row: StoredIpo, priceField: 'issuePrice' | 'priceRangeMax'): number | null {
-  const price = priceField === 'issuePrice' ? row.issuePrice : row.priceRangeMax ?? row.issuePrice;
+function lotValue(row: StoredIpo, priceField: 'issuePrice' | 'priceRangeMax' | 'priceRangeMin'): number | null {
+  const price = priceField === 'priceRangeMax' ? row.priceRangeMax ?? row.issuePrice : row[priceField];
   return price === null || row.lotSize === null ? null : price * row.lotSize;
 }
 const outsideLot = (v: number | null) => v !== null && (v < LOT_VALUE_RUPEES.min || v > LOT_VALUE_RUPEES.max);
@@ -122,7 +122,9 @@ function unitProblem(stored: StoredIpo, next: StoredIpo, changed: ReadonlySet<ke
   }
   const prices = (['priceRangeMin', 'priceRangeMax', 'issuePrice'] as const).filter((f) => changed.has(f));
   if (!changed.has('lotSize') && prices.length === 0) return null;
-  const priceField = changed.has('issuePrice') ? 'issuePrice' : 'priceRangeMax';
+  // A band with only its floor has no cap to judge by: a new floor is judged by itself.
+  const loneFloor = !changed.has('lotSize') && changed.has('priceRangeMin') && next.priceRangeMax === null;
+  const priceField = changed.has('issuePrice') ? 'issuePrice' : loneFloor ? 'priceRangeMin' : 'priceRangeMax';
   const value = lotValue(next, priceField);
   const outside = () => `one lot would cost ${value} rupees (expected ${LOT_VALUE_RUPEES.min} to ${LOT_VALUE_RUPEES.max}): check the unit of the lot (shares) and the price (rupees)`;
   if (changed.has('lotSize')) {

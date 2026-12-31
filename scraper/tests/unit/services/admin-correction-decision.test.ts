@@ -267,6 +267,16 @@ describe('one IPO is corrected only when the rule allows it (requirement 13.1, D
     expect(why(run({ field: 'price_band', expected: '100-105', value: '101-106' }, { ...base, lotSize: null }))).toBe('ALLOWED');
   });
 
+  it('judges a lone band floor by itself, with no cap and no issue price', () => {
+    const lone = { ...base, priceRangeMin: 40, priceRangeMax: null, issuePrice: null, lotSize: 1200, faceValue: null };
+    const floor = (value: string) => why(run({ field: 'price_min', expected: '40', value }, lone));
+    expect(floor('4000')).toMatch(/unit/);
+    expect(floor('1')).toMatch(/unit/);
+    expect(floor('42')).toBe('ALLOWED');
+    // A floor stored in the wrong unit can still be put right.
+    expect(why(run({ field: 'price_min', expected: '4000', value: '40' }, { ...lone, priceRangeMin: 4000 }))).toBe('ALLOWED');
+  });
+
   it('does not let a typed date open a listed or long-closed IPO', () => {
     const listed = on('2022-02-03', '2022-02-08', { status: 'LISTED' });
     const typed = { field: 'close_date', expected: '2022-02-08', value: '2027-01-01' };

@@ -48,19 +48,22 @@ async function readStored(conn: typeof db, slug: string, lock: boolean): Promise
 }
 
 class Refused extends Error {}
+/** Ends a dry run's transaction: every write ran, none is kept. */
+class DryRunRollback extends Error {
+  constructor(readonly outcome: CorrectionOutcome) { super('dry run'); }
+}
 
 export async function runCorrection(database: typeof db, c: Correction, apply: boolean): Promise<CorrectionOutcome> {
   try {
     return await database.transaction(async (txRaw) => {
       const tx = txRaw as unknown as typeof db;
-      const before = await readStored(tx, c.slug, apply);
+      const before = await readStored(tx, c.slug, true);
       if (!before) throw new Refused(`no IPO with slug ${c.slug}`);
       const plan = planCorrection(c, before);
       if (plan.ok === false) throw new Refused(plan.reason);
       const after = { ...before, ...Object.fromEntries(plan.writes.map((w) => [w.fieldName, w.value])) } as StoredIpo;
       const done = { ipoId: before.id, before, after, writes: plan.writes, undo: plan.undo };
-      if (!apply) return { kind: 'PLANNED' as const, ...done };
-
+      // A dry run takes the same write path as an apply, so it gives the same refusals, then rolls back.
       for (const write of plan.writes) {
         const version = await readAdminFieldVersion(tx as never, before.id, write.tableName, write.fieldName);
         if (!version) throw new Refused(`${write.tableName}.${write.fieldName} cannot be read`);
@@ -90,9 +93,11 @@ export async function runCorrection(database: typeof db, c: Correction, apply: b
         // Throwing rolls back the writes already made: a band is never left half corrected.
         if (result.kind !== 'OK') throw new Refused(`${write.fieldName}: ${result.kind}${'reason' in result ? ` ${result.reason}` : ''}`);
       }
+      if (!apply) throw new DryRunRollback({ kind: 'PLANNED', ...done });
       return { kind: 'WRITTEN' as const, ...done };
     });
   } catch (e) {
+    if (e instanceof DryRunRollback) return e.outcome;
     if (e instanceof Refused) return { kind: 'REFUSED', reason: e.message };
     throw e;
   }
