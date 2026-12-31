@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   isAllotmentPlausible,
   isDateSequenceCoherent,
@@ -102,6 +102,8 @@ describe('isDateSequenceCoherent (#52 — open ≤ close < allotment < listing)'
   });
 
   it('flags a listing_date with no open_date at all (T-309 presence-coherence, priority-jewels-ltd shape)', () => {
+    // A listing over 180 days old is history, not a claim: fix the clock before the listing date.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T06:00:00Z') });
     // Real prod row: open_date=NULL, close_date=NULL, listing_date=2026-09-04 —
     // an IPO cannot be scheduled to list before it is even scheduled to open.
     const r = isDateSequenceCoherent({
@@ -112,6 +114,7 @@ describe('isDateSequenceCoherent (#52 — open ≤ close < allotment < listing)'
     });
     expect(r.ok).toBe(false);
     expect(r.reason).toMatch(/listing_date present without open_date/);
+    vi.useRealTimers();
   });
 
   it('does not flag a present open_date + listing_date with close/allotment absent', () => {
