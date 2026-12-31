@@ -31,10 +31,14 @@ Sub-total (C) 57,489,090 18.85 41,484,421 13.60 42,264,186 13.86
 Total (A+B+C+D) 304,926,240 100.00 304,926,240 100.00 304,926,240 100.00"""
 
 
+# The fresh-issue row of the same advert: 30,000,000 shares at the floor, 28,301,886 at the cap.
+FRESH = "(Rs. in million)\nFresh Issue 30,000,000 3,000.00 28,301,886 3,000.00"
+
+
 def fields(text, price="PRICE BAND: 100 TO 106 PER EQUITY SHARE OF FACE VALUE OF 5 EACH.",
-           promoters="OUR PROMOTERS: PUNEET TALERA AND GAURAV TALERA"):
+           promoters="OUR PROMOTERS: PUNEET TALERA AND GAURAV TALERA", fresh=FRESH):
     emit = E.Emitter("advert.pdf")
-    E.extract_price_band_ad([(0, "%s\n%s" % (promoters, price)), (2, text)], emit)
+    E.extract_price_band_ad([(0, "%s\n%s\n%s" % (promoters, price, fresh)), (2, text)], emit)
     return emit.fields
 
 
@@ -92,3 +96,29 @@ def test_a_percentage_misread_by_one_hundredth_is_refused():
     """Each printed percentage is its own count over the capital at two decimals, no looser."""
     for good, bad in (("60.74", "60.73"), ("32.26", "32.27"), ("22.20", "22.21"), ("52.83", "52.84")):
         assert P.advert_table([(2, OSWAL.replace(good, bad))]) is None, "%s read as %s" % (good, bad)
+
+
+POST = ("promoter_group_holding_post_pct_at_floor", "promoter_group_holding_post_pct_at_cap",
+        "promoter_holding_post_pct_at_cap")
+
+
+def test_under_100_percent_a_figure_misread_by_one_hundredth_is_left_blank():
+    """52.42 read as 52.43 fits some capital, but not the shares before plus the fresh shares."""
+    for good, bad in (("52.42", "52.43"), ("52.42", "52.41"), ("52.83", "52.82"), ("22.03", "22.02")):
+        out = fields(OSWAL.replace(good, bad))
+        for name in POST:
+            assert value(out, name) is None, "%s read as %s: %s" % (good, bad, name)
+
+
+def test_under_100_percent_without_the_fresh_shares_nothing_after_the_issue_is_saved():
+    out = fields(OSWAL, fresh="")
+    assert value(out, "promoter_group_holding_pre_pct") == 93.0
+    for name in POST:
+        assert value(out, name) is None
+        assert out[name]["check"]["detail"] == "not_proven_over_post_issue_capital"
+
+
+def test_a_grand_total_of_100_percent_needs_no_fresh_shares():
+    out = fields(ENCUBE, promoters="OUR PROMOTER: MEHUL MADHUSUDAN SHAH", fresh="")
+    assert value(out, "promoter_group_holding_post_pct_at_floor") == 71.03
+    assert value(out, "promoter_group_holding_post_pct_at_cap") == 71.5

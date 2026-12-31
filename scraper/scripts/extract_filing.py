@@ -1936,21 +1936,31 @@ def _broken_amounts(line):
     return bool(re.search(r"\d,\s+\d", line)) or line.count("(") != line.count(")")
 
 
-def _emit_advert_table_holding(emit, table, floor, cap):
+def _emit_advert_table_holding(emit, table, floor, cap, fresh=(None, None)):
     """The advert table's own totals: the promoters' (A) for the single-class percentages, and promoters plus
     group for the share count and the page's holding, the same basis the offer document's table gives. The figure after the
     issue is kept at each end of the price band; it is one figure only when the offer has one price."""
     page, a = table["page"], table["promoters"]
     check = "advert_total_is_count_over_capital"
+    proven = post_issue_holding.advert_post_proven(table, *fresh)
     # The count stands beside the promoters-and-group percentage, so it covers the same holders.
     held = a[0][0] + table["group"][0][0]
     emit.put("promoter_shares_held", held, page, check, (True, "total (A) %d + (B) %d" % (a[0][0], table["group"][0][0])))
     emit.put("promoter_holding_pre_pct", a[0][1], page, check, (True, "%s" % a[0][1]))
-    emit.put("promoter_holding_post_pct_at_cap", a[2][1], page, check, (True, "%s" % a[2][1]))
     for name, column in (("promoter_group_holding_pre_pct", 0), ("promoter_group_holding_post_pct_at_floor", 1),
                          ("promoter_group_holding_post_pct_at_cap", 2)):
         value = post_issue_holding.advert_group_pct(table, column)
-        emit.put(name, value, page, check, (True, "%s + %s" % (a[column][1], table["group"][column][1])))
+        detail = "%s + %s" % (a[column][1], table["group"][column][1])
+        if column == 0:
+            emit.put(name, value, page, check, (True, detail))
+        elif proven:
+            emit.put(name, value, page, "advert_holding_is_count_over_post_issue_capital", (True, detail))
+        else:
+            emit.refuse(name, value, page, check, "not_proven_over_post_issue_capital")
+    if proven:
+        emit.put("promoter_holding_post_pct_at_cap", a[2][1], page, check, (True, "%s" % a[2][1]))
+    else:
+        emit.refuse("promoter_holding_post_pct_at_cap", a[2][1], page, check, "not_proven_over_post_issue_capital")
 
 
 def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
@@ -2620,7 +2630,9 @@ def extract_price_band_ad(page_texts, emit, segment="MAINBOARD"):
             sh_page = page_for(si)
     table = post_issue_holding.advert_table(page_texts)
     if table is not None:
-        _emit_advert_table_holding(emit, table, floor, cap)
+        fresh = tuple(shares if (emit.fields.get(name) or {}).get("value") else None for shares, name in
+                      ((shares_floor, "shares_at_floor"), (shares_cap, "shares_at_cap")))
+        _emit_advert_table_holding(emit, table, floor, cap, fresh)
     else:
         # A scan splits "28,61,460" into "28 1 .6 1 .460" (Travelstack showed "28 shares held"): then every
         # column of the row is shifted, so none of them is kept.

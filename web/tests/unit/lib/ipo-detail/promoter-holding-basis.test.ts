@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
+import { advertHoldingRange, hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
 
 const stored = { promoterHoldingPreIssue: '28.79', promoterHoldingPostIssue: '16.94' };
 const row = (fieldName: string, dataLineage: unknown, source = 'DRHP') => ({ fieldName, source, dataLineage });
@@ -68,5 +68,39 @@ describe('hasAnyHolding', () => {
     expect(hasAnyHolding({ promoterHoldingPreIssue: '90.00', promoterHoldingPostIssue: null })).toBe(true);
     expect(hasAnyHolding({ promoterHoldingPreIssue: null, promoterHoldingPostIssue: null })).toBe(false);
     expect(hasAnyHolding(null)).toBe(false);
+  });
+});
+
+describe('advertHoldingRange (requirement 2B.15)', () => {
+  const rows = [{ pricingEvent: 'PRICE_BAND_AD', holdingPostPctAtFloor: '74.45', holdingPostPctAtCap: '75.03' }];
+  const band = { floor: 100, cap: 106 };
+  const proven = [row('PRICE_BAND_AD', { advertHoldingPost: { floor: 74.45, cap: 75.03 } })];
+
+  it('gives the range while the price is not fixed', () => {
+    expect(advertHoldingRange(rows, proven, false, band)).toEqual({ floorPct: 74.45, capPct: 75.03 });
+  });
+
+  it('gives nothing once the price is fixed, unless both ends are one figure', () => {
+    expect(advertHoldingRange(rows, proven, true, band)).toBeNull();
+    const one = [{ ...rows[0], holdingPostPctAtCap: '74.45' }];
+    expect(advertHoldingRange(one, [row('PRICE_BAND_AD', { advertHoldingPost: { floor: 74.45, cap: 74.45 } })], true, band))
+      .toEqual({ floorPct: 74.45, capPct: 74.45 });
+  });
+
+  it('keeps figures saved under the older check hidden', () => {
+    expect(advertHoldingRange(rows, [row('PRICE_BAND_AD', { method: 'FILING_EXTRACTION' })], false, band)).toBeNull();
+    expect(advertHoldingRange(rows, [], false, band)).toBeNull();
+    expect(advertHoldingRange(rows, null, false, band)).toBeNull();
+  });
+
+  it('gives nothing when the stored pair differs from the proven one, or one end is missing', () => {
+    expect(advertHoldingRange([{ ...rows[0], holdingPostPctAtFloor: '74.46' }], proven, false, band)).toBeNull();
+    expect(advertHoldingRange([{ ...rows[0], holdingPostPctAtCap: null }], proven, false, band)).toBeNull();
+  });
+
+  it("gives nothing for an advert of another price band", () => {
+    const old = [{ ...rows[0], priceFloor: '100.00', priceCap: '106.00' }];
+    expect(advertHoldingRange(old, proven, false, band)).not.toBeNull();
+    expect(advertHoldingRange(old, proven, false, { floor: 110, cap: 116 })).toBeNull();
   });
 });

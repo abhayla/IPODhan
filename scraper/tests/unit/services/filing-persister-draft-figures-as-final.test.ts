@@ -93,7 +93,10 @@ function makeDeps(opts: { rows?: Row[]; statements?: Receipt[]; financial?: Rece
     intermediaries: { replaceForIpo: vi.fn() },
     brlmTrackRecord: { upsert: vi.fn() },
     peerCompanies: { replaceForIpo: vi.fn(), removeDraftDocumentRows: vi.fn() },
-    financialData: { upsert: vi.fn(async (r: Record<string, unknown>) => void Object.assign(fd, r)) },
+    financialData: {
+      upsert: vi.fn(async (r: Record<string, unknown>) => void Object.assign(fd, r)),
+      findByIPO: vi.fn(async () => ({ ...FD_DRAFT })),
+    },
     fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn() },
     ipoDetailsWriter: { upsert: vi.fn() },
     ocrPrecedence: {
@@ -549,5 +552,75 @@ describe('a stored figure from a lower-ranked document does not withhold the fin
     const summary = await persist(s.deps, textRead([0]), 'PROSPECTUS');
     expect(summary.skipped_cross_document_disagreement.join()).toContain('whole financial block withheld');
     expect(written(s)).toEqual([99.72, 99.91, 99.85]);
+  });
+});
+
+describe('a draft number the checked Chittorgarh fill confirmed (OD-306, Mother Agri, 1 Jan 2027)', () => {
+  // Production values: the DRHP printed 8781.05 and 12767.66 lakh, the fill wrote 8781.00 and 12768.00,
+  // and the prospectus read printed revenue but no total income.
+  const rows = () => [
+    row(2024, '8779.81', '450.65', { totalIncome: '8781.00' }),
+    row(2025, '12767.60', '587.00', { totalIncome: '12768.00' }),
+  ];
+  const draft = () => [
+    receipt('DRHP', '2024:RESTATED', 'totalIncome', '8781.05'),
+    receipt('DRHP', '2025:RESTATED', 'totalIncome', '12767.66'),
+  ];
+  const prospectus = extraction({
+    revenue_by_fy: f({ '2024': 8779.81, '2025': 12767.6 }),
+    total_income_by_fy: f(null, false),
+  });
+  const marked = (marks: Record<string, string>) =>
+    vi.fn(async (_i: string, table: string, field: string, rowKey = '') => {
+      const value = marks[`${table}.${rowKey}.${field}`];
+      return value === undefined ? null : { source: 'CHITTORGARH', dataLineage: { method: 'CHITTORGARH_VALUE_FILL', value } };
+    });
+  const run = async (marks: Record<string, string>, x: never = prospectus, financial: Receipt[] = []) => {
+    const made = makeDeps({ rows: rows(), statements: draft(), financial, finalRead: true });
+    (made.deps as unknown as { fieldSources: { findByField: unknown } }).fieldSources.findByField = marked(marks);
+    await persist(made.deps, x, 'PROSPECTUS');
+    return made;
+  };
+  const BOTH = {
+    'financial_statements.2024:RESTATED.totalIncome': '8781.00',
+    'financial_statements.2025:RESTATED.totalIncome': '12768.00',
+  };
+
+  it('keeps total income the fill confirmed when the final document does not print it', async () => {
+    const { column } = await run(BOTH);
+    expect(column('totalIncome')).toEqual({ 2024: '8781.00', 2025: '12768.00' });
+  });
+
+  it('still blanks a draft number with no checked fill', async () => {
+    const { column } = await run({});
+    expect(column('totalIncome')).toEqual({ 2024: null, 2025: null });
+  });
+
+  it('still blanks a number the fill marked with another value', async () => {
+    const { column } = await run({ ...BOTH, 'financial_statements.2024:RESTATED.totalIncome': '9999.00' });
+    expect(column('totalIncome')).toEqual({ 2024: null, 2025: '12768.00' });
+  });
+
+  it('takes the final document figure where it prints a different one', async () => {
+    const { column } = await run(
+      BOTH,
+      extraction({ revenue_by_fy: f({ '2024': 8779.81, '2025': 12767.6 }), total_income_by_fy: f({ '2024': 8790.12, '2025': 12770.5 }) })
+    );
+    expect(column('totalIncome')).toEqual({ 2024: '8790.12', 2025: '12770.5' });
+  });
+
+  it('keeps the financial_data copy the fill confirmed, and blanks the one it did not', async () => {
+    const financial = [receipt('DRHP', '', 'totalIncomeFy2023', '66.94'), receipt('DRHP', '', 'totalIncomeFy2024', '87.81')];
+    const made = makeDeps({ rows: rows(), statements: draft(), financial, finalRead: true });
+    (made.deps as unknown as { fieldSources: { findByField: unknown } }).fieldSources.findByField = marked({
+      'financial_data..totalIncomeFy2024': '87.81',
+    });
+    (made.deps.financialData as unknown as { findByIPO: unknown }).findByIPO = vi.fn(async () => ({
+      totalIncomeFy2023: '66.94',
+      totalIncomeFy2024: '87.81',
+    }));
+    await persist(made.deps, prospectus, 'PROSPECTUS');
+    expect(made.fd.totalIncomeFy2023).toBeNull();
+    expect(made.fd).not.toHaveProperty('totalIncomeFy2024');
   });
 });

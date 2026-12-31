@@ -358,3 +358,28 @@ def test_a_thin_letter_at_the_crop_edge_is_never_erased():
     pytest.importorskip("cv2")
     (line,) = anchor_grid.text_lines(crop_with_a_letter_at_the_edge())
     assert line.getpixel((1, line.height // 2)) == 0
+
+
+# A dark bar over a name's first line is painted out as if it were a ruling: the rest must not read as the name.
+
+
+def _cell_image(bar_top, bar_bottom):
+    np = pytest.importorskip("numpy")
+    from PIL import Image
+
+    pixels = np.full((200, 300), 255, dtype=np.uint8)
+    pixels[bar_top:bar_bottom] = 40
+    return Image.fromarray(pixels)
+
+
+def test_a_thick_dark_band_covers_a_cell_and_a_ruling_does_not():
+    assert anchor_grid.covered(_cell_image(50, 90), 4.0)
+    assert not anchor_grid.covered(_cell_image(50, 58), 4.0)
+
+
+@pytest.mark.parametrize("above, hidden", [(["", ""], True), (["2.", "ALPHA"], False)],
+                         ids=["a bar read as rulings", "a shaded row that holds text"])
+def test_an_empty_dark_row_over_a_name_hides_part_of_it(above, hidden):
+    boxes = [[(0, 0, 150, 100), (150, 0, 300, 100)], [(0, 110, 150, 200), (150, 110, 300, 200)]]
+    cells = [above, ["3.", "BETA"]]
+    assert anchor_grid.under_cover(_cell_image(60, 100), boxes, cells, 1, 1, 4.0) is hidden
