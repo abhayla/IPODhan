@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd, valuesCheck } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 import { judgeTests } from '../release-d178.mjs';
@@ -772,4 +772,30 @@ test('a tracker state that names the live version passes, whatever the sha lengt
 test('a state file with no live version is red, never passed', () => {
   assert.equal(judgeLiveState('{"data":{}}', '8606789122').status, 'FAIL');
   assert.equal(judgeLiveState('not json', '8606789122').status, 'FAIL');
+});
+
+// Row W14-11 (requirement 14.9): the value check judges the test site against its own reading before the deploy.
+test('value check: no snapshot from before the deploy is a missing input, and the script is not run', async () => {
+  let ran = false;
+  const got = await valuesCheck({ candidate: C, liveSha: P, outDir: 'out', run: async () => { ran = true; return { code: 0, out: '' }; } });
+  assert.equal(got.status, 'INPUT MISSING');
+  assert.match(got.lines[0], /--values-before <file>.*--snapshot.*live version/);
+  assert.equal(ran, false);
+});
+
+test('value check: it passes the snapshot and version to the script, lists what to judge, and fails on both bad exits', async () => {
+  const seen = [];
+  const judge = Array.from({ length: 3 }, (_, i) => `TO JUDGE ipo-${i} ipo.lotSize: 1 -> 2 (n)`);
+  const run = (code, lines) => async (script, argv) => { seen.push(argv); return { code, out: [...lines, 'last'].join('\n') }; };
+  const pass = await valuesCheck({ before: 'b.json', candidate: C, liveSha: P, outDir: 'out', run: run(0, [...judge, ...Array(30).fill('noise')]) });
+  assert.equal(pass.status, 'PASS');
+  assert.equal(pass.lines.filter((l) => l.startsWith('TO JUDGE')).length, 3);
+  assert.deepEqual(seen[0].slice(seen[0].indexOf('--test-before'), seen[0].indexOf('--test-before') + 4), ['--test-before', 'b.json', '--candidate', C]);
+  assert.ok(seen[0].includes('--gate'));
+  const fail = await valuesCheck({ before: 'b.json', candidate: C, liveSha: P, outDir: 'out', run: run(1, ['DEPLOY FAIL a ipo.lotSize: 1 -> null (n)', ...Array(30).fill('noise')]) });
+  assert.equal(fail.status, 'FAIL');
+  assert.match(fail.lines.join('\n'), /DEPLOY FAIL a ipo\.lotSize/);
+  const untrusted = await valuesCheck({ before: 'b.json', candidate: C, liveSha: P, outDir: 'out', run: run(2, ['NOT A PASS: x: missing']) });
+  assert.equal(untrusted.status, 'FAIL');
+  assert.match(untrusted.lines.join('\n'), /NOT A PASS: x: missing/);
 });

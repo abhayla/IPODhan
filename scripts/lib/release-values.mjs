@@ -44,8 +44,9 @@ export function staleSubscription(before, after) {
   return !!a && (!b || String(b.timestamp) < String(a.timestamp));
 }
 
-export function diffCells(before, after) {
-  const stale = staleSubscription(before, after);
+// sameSite: two readings of one database, where an older or missing subscription is a loss, not another slot's reading.
+export function diffCells(before, after, { sameSite = false } = {}) {
+  const stale = !sameSite && staleSubscription(before, after);
   const a = cells(before);
   const b = cells(after);
   const out = [];
@@ -545,6 +546,71 @@ export function lostReads(before, after) {
     if (!after[slug]) return [`${slug} (API)`];
     return before[slug].page && !after[slug].page ? [`${slug} (page)`] : [];
   });
+}
+
+// ---------------------------------------------------------------- one site, before the deploy and after its data run
+
+// Requirement 14.9 (row W14-11). Live against the test site mixes what the release does with what was already there;
+// the test site against itself shows only what the deploy and its data run did.
+
+export const SNAPSHOT_META = '__snapshot';
+
+const dayOf = (v) => (v ? String(v).slice(0, 10) : '');
+/** D177: open, upcoming and closed within 7 days, a listed one included. */
+export function inReleaseScope(row, today) {
+  const cutoff = new Date(Date.parse(`${today}T00:00:00Z`) - 7 * 86_400_000).toISOString().slice(0, 10);
+  return row.status === 'OPEN' || row.status === 'UPCOMING' || dayOf(row.closeDate) >= cutoff;
+}
+
+export const sameSha = (a, b) => !!a && !!b && Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a));
+
+/** Why the two readings cannot be compared; none means they can. Every line here makes the run untrusted. */
+export function deployProblems({ before, after, candidate, live, testBase, required, now = Date.now() }) {
+  if (!before) return ['no snapshot of the test site taken before the deploy'];
+  const out = [];
+  const was = before[SNAPSHOT_META];
+  const is = after[SNAPSHOT_META];
+  if (!was?.version || !was?.takenAt) return ['the snapshot before the deploy records no version or time (take it with --snapshot)'];
+  if (was.base !== testBase) out.push(`the snapshot before the deploy was read from ${was.base}, not from ${testBase}`);
+  if (!sameSha(was.version, live)) out.push(`the snapshot before the deploy was taken while the test site served ${was.version}, not the live version ${live}`);
+  if (!(now - Date.parse(was.takenAt) <= 86_400_000)) out.push(`the snapshot before the deploy was taken ${was.takenAt}, older than 24 h`);
+  if (!sameSha(is?.version, candidate)) out.push(`the test site serves ${is?.version ?? 'no version'}, not the version under release ${candidate}`);
+  if (!(Date.parse(is?.takenAt) > Date.parse(was.takenAt))) out.push('the reading after was not taken after the snapshot before');
+  if (!required.length) out.push('no open, upcoming or just-closed IPO found: the run proves nothing');
+  for (const slug of required) {
+    for (const [side, shot] of [['the snapshot before', before], ['the reading after', after]]) {
+      if (!shot[slug]) out.push(`${slug}: missing from ${side}`);
+      else if (!shot[slug].page) out.push(`${slug}: missing from ${side} (page)`);
+    }
+  }
+  return out;
+}
+
+/** What the deploy and data run changed, plus untouched cells that a change elsewhere turned self-contradicting. */
+export function deployChanges(before, after) {
+  const changes = diffCells(before, after, { sameSite: true });
+  const already = new Set(ruleFindings(before).flatMap((f) => f.keys));
+  const moved = new Set(changes.map((c) => c.key));
+  const now = cells(after);
+  const turned = ruleFindings(after).filter((f) => !f.storedOnly).flatMap((f) => f.keys)
+    .filter((k) => !already.has(k) && !moved.has(k) && now.has(k));
+  return [...changes, ...[...new Set(turned)].map((key) => ({ key, before: now.get(key), after: now.get(key), change: 'turned_wrong' }))];
+}
+
+/** A value lost that was not proven wrong, or a changed value that is wrong on the page. */
+export const deployFails = (r) => (isLoss(r) ? r.verdict !== 'wrong' : r.verdict === 'wrong' && !r.storedOnly);
+/** Changed without failing and without proof from the exchange file or arithmetic: a person decides. */
+export const toJudge = (rows) => rows.filter((r) => !isLoss(r) && !deployFails(r) && r.verdict !== 'matches');
+
+export function renderDeploy({ problems, rows }) {
+  const table = (title, list) => ['', `### ${title} (${list.length})`, ...(list.length
+    ? ['', '| IPO | Field | Before | After | Source | Why |', '|---|---|---|---|---|---|',
+      ...list.map((r) => `| ${r.slug} | ${r.key} | ${cell(r.before)} | ${cell(r.after)} | ${cell(r.source ?? '')} | ${String(r.note ?? '').replace(/\|/g, '/')} |`)]
+    : [])];
+  return ['## Test site: before the deploy against after the data run (this decides)',
+    ...(problems.length ? ['', 'NOT A PASS, the two readings cannot be compared:', ...problems.map((p) => `- ${p}`)]
+      : [...table('Fails: turned wrong or blank by this version', rows.filter(deployFails)), ...table('To judge: changed, no proven source', toJudge(rows))]),
+    ''].join('\n');
 }
 
 // ---------------------------------------------------------------- the report

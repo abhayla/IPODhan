@@ -15,6 +15,7 @@ import {
   pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, toJudge,
 } from '../lib/release-values.mjs';
 
 const socialWorth = {
@@ -349,4 +350,118 @@ test('a stored copy standing in for a zip says only that file was read', async (
   writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
   const got = await readFilings('x', zipDoc(sha(PDF)), { cacheDir, copiesDir, fetchDoc: timeout, toText });
   assert.match(got.fromCopy[0].note, /only that file of the zip was read/);
+});
+
+// ---- Row W14-11 (requirement 14.9): the test site before the deploy against after its data run.
+
+const LIVE = '02a4d72bedc';
+const CAND = '8606789122e';
+const NOW = Date.parse('2027-01-01T06:00:00Z');
+const TEST = 'https://staging.ipodhan.com';
+const detail = (over = {}) => ({
+  ipo: { status: 'OPEN', priceRangeMax: 120, lotSize: 1200, closeDate: '2027-01-04', ...over.ipo },
+  ipoDetails: { minInvestment: 144000, ...over.ipoDetails },
+  financialData: { peRatio: '16.40', ...over.financialData },
+  ...(over.subscriptions && { subscriptions: over.subscriptions }),
+  page: over.page ?? {},
+});
+// One of each board: mainboard, NSE SME, BSE SME.
+const boards = ['integris-medtech-ltd', 'yogiraj-powertech-ltd', 'shree-balajee-tapes-ltd'];
+const shot = (version, takenAt, details = {}) => ({
+  [SNAPSHOT_META]: { base: TEST, version, takenAt },
+  ...Object.fromEntries(boards.map((s) => [s, details[s] ?? detail()])),
+});
+const good = () => ({ before: shot(LIVE, '2027-01-01T04:00:00Z'), after: shot(CAND, '2027-01-01T05:30:00Z'), candidate: `${CAND}0000`, live: LIVE, testBase: TEST, required: boards, now: NOW });
+const judged = (before, after) => deployChanges(before, after).map((c) => {
+  const blank = c.change === 'blanked';
+  const d = blank ? before : after;
+  return { ...c, ...judge({ key: c.key, value: blank ? c.before : c.after, detail: d, rules: ruleFindings(d) }) };
+});
+const failKeys = (before, after) => judged(before, after).filter(deployFails).map((r) => r.key);
+
+test('a value the deploy blanks fails, on mainboard, NSE SME and BSE SME', () => {
+  for (const slug of boards) {
+    const after = detail({ financialData: { peRatio: null } });
+    assert.deepEqual(failKeys(detail(), after), ['financialData.peRatio'], slug);
+  }
+});
+
+test('a planted wrong value the data run writes fails', () => {
+  const after = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(failKeys(detail(), after), ['ipoDetails.minInvestment']);
+});
+
+test('an unchanged cell the release turns wrong through another cell fails', () => {
+  const after = detail({ ipo: { lotSize: 1000 } });
+  assert.deepEqual(failKeys(detail(), after), ['ipoDetails.minInvestment']);
+});
+
+test('a difference that was there before the deploy does not fail and is not to judge', () => {
+  const old = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(judged(old, old), []);
+});
+
+test('a value changed from wrong to right passes, and a wrong value blanked passes', () => {
+  const wrong = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(failKeys(wrong, detail()), []);
+  assert.deepEqual(failKeys(wrong, detail({ ipoDetails: { minInvestment: null } })), []);
+});
+
+test('a changed value with no proven source is listed to judge, not passed silently', () => {
+  const rows = judged(detail(), detail({ financialData: { peRatio: '18.10' } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['financialData.peRatio']);
+});
+
+test('subscription lost on the same test site is a loss, not a stale reading', () => {
+  const before = detail({ subscriptions: [{ timestamp: '2026-12-31T10:00:00Z', totalSubscription: '4.01' }] });
+  assert.deepEqual(failKeys(before, detail()), ['subscription.totalSubscription']);
+});
+
+test('a complete pair of snapshots has no problem', () => {
+  assert.deepEqual(deployProblems(good()), []);
+});
+
+test('a missing, stale, foreign or incomplete snapshot is never a pass, each with its reason', () => {
+  const why = (change) => deployProblems({ ...good(), ...change }).join(' | ');
+  assert.match(why({ before: null }), /no snapshot of the test site taken before the deploy/);
+  assert.match(why({ before: { [boards[0]]: detail() } }), /records no version/);
+  assert.match(why({ before: shot(CAND, '2027-01-01T04:00:00Z') }), /served 8606789122e, not the live version/);
+  assert.match(why({ before: shot('31afcae37f5', '2027-01-01T04:00:00Z') }), /not the live version/);
+  assert.match(why({ before: shot(LIVE, '2026-12-30T04:00:00Z') }), /older than 24 h/);
+  assert.match(why({ after: shot(LIVE, '2027-01-01T05:30:00Z') }), /not the version under release/);
+  assert.match(why({ before: shot(LIVE, '2027-01-01T05:45:00Z') }), /not taken after/);
+  assert.match(why({ testBase: 'https://ipodhan.com' }), /not from https:\/\/ipodhan\.com/);
+  assert.match(why({ required: [...boards, 'new-ipo'] }), /new-ipo: missing from the snapshot before/);
+  assert.match(why({ required: [] }), /no open, upcoming/);
+  const noPage = good();
+  delete noPage.after[boards[2]].page;
+  assert.match(deployProblems(noPage).join(), /shree-balajee-tapes-ltd: missing from the reading after \(page\)/);
+});
+
+test('the IPOs the gate needs are open, upcoming and closed within 7 days, whatever their status now', () => {
+  const rows = [
+    { slug: 'o', status: 'OPEN' }, { slug: 'u', status: 'UPCOMING' },
+    { slug: 'c7', status: 'CLOSED', closeDate: '2026-12-25' }, { slug: 'l', status: 'LISTED', closeDate: '2026-12-28' },
+    { slug: 'old', status: 'LISTED', closeDate: '2026-12-15' },
+  ];
+  assert.deepEqual(rows.filter((r) => inReleaseScope(r, '2027-01-01')).map((r) => r.slug), ['o', 'u', 'c7', 'l']);
+});
+
+test('the script refuses a missing before snapshot with a plain reason and a non-zero exit', async () => {
+  const server = createServer((req, res) => {
+    const body = req.url.startsWith('/api/version') ? { data: { sha: LIVE } } : req.url.startsWith('/api/ipos?') ? { data: [] } : null;
+    res.statusCode = body ? 200 : 404;
+    res.end(JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-'));
+  try {
+    const run = promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--prod', base, '--staging', base,
+      '--test-before', join(dir, 'none.json'), '--candidate', CAND, '--out', join(dir, 'out'), '--gate']);
+    await assert.rejects(run, (e) => e.code === 2 && /no snapshot of the test site taken before the deploy/.test(e.stderr));
+  } finally {
+    server.close();
+  }
 });

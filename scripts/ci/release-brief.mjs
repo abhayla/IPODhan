@@ -15,6 +15,8 @@
 // A release branch built by `git cherry-pick -x` is read through each commit's "cherry picked from" line
 // (release-picks.mjs); a pick that is not the reviewed change fails until a record on this candidate names its PR.
 // --last-old-tests old-tests.json from the last release's --out folder; `none` only for the first list.
+// --values-before the value snapshot of the test site, taken while it served the live version, before the version
+//           went on it (audit-release-values.mjs --snapshot). The value check judges the test site against it (14.9).
 // --repeat-runs repeat-run logs for a test that failed only on the new version in the single run (release-repeat-runs.mjs).
 // --known-red the exported tracker row that lists the accepted red items (D175, release-known-red.mjs). Without it
 //           a red comparison or a worse audit is a FAIL, as before.
@@ -892,14 +894,21 @@ async function rollback(candidate, prodSha) {
   return check('Rollback', judged.ok ? 'PASS' : 'FAIL', judged.lines);
 }
 
-async function values(outDir) {
-  const name = 'Value check of every value the release changes (D143)';
+const VALUES_CHECK = 'Value check of every value the release changes (D143)';
+
+// Requirement 14.9: the test site's values before the deploy against after its data run decide; live is only listed.
+export async function valuesCheck({ before, candidate, liveSha, outDir, run = runNode }) {
+  if (!before) {
+    return inputMissing(VALUES_CHECK, [`input missing: --values-before <file> (node scripts/audit-release-values.mjs --snapshot <file> --prod ${STAGING}, while the test site serves the live version ${liveSha.slice(0, 12)}, before the version goes on it)`]);
+  }
   const dir = `${outDir}/values`;
-  const { code, out } = await runNode('scripts/audit-release-values.mjs', ['--prod', PROD, '--staging', STAGING, '--out', dir, '--gate']);
-  const tail = out.trim().split('\n').slice(-25);
+  const { code, out } = await run('scripts/audit-release-values.mjs', ['--prod', PROD, '--staging', STAGING, '--test-before', before, '--candidate', candidate, '--out', dir, '--gate']);
+  const all = out.trim().split('\n');
+  const named = capped(['NOT A PASS:', 'DEPLOY FAIL ', 'TO JUDGE '].flatMap((p) => all.filter((l) => l.startsWith(p))), 40);
+  const lines = [...named, ...all.slice(-8).filter((l) => !named.includes(l))];
   const report = existsSync(`${dir}/release-values.md`) ? ['full list: release-values.md in the run artifact'] : [];
-  if (code === 0) return check(name, 'PASS', [...tail.slice(-8), ...report]);
-  return check(name, 'FAIL', [code === 1 ? 'a changed value is wrong or a proven value goes blank' : `the run is not trusted (exit ${code})`, ...tail, ...report]);
+  if (code === 0) return check(VALUES_CHECK, 'PASS', [...lines, ...report]);
+  return check(VALUES_CHECK, 'FAIL', [code === 1 ? 'the deploy or its data run turned a value blank or wrong' : `the run is not trusted (exit ${code})`, ...lines, ...report]);
 }
 
 async function noGmp() {
@@ -926,7 +935,7 @@ async function main() {
       'repeat-runs': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
       stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
-      complete: { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
+      complete: { type: 'string' }, 'values-before': { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
     },
   });
   const { stage } = args;
@@ -998,6 +1007,7 @@ async function main() {
     return check(STATE_CHECK, got.status, got.lines);
   });
   const liveValues = () => guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() }));
+  const values = () => valuesCheck({ before: args['values-before'], candidate, liveSha: prodSha, outDir: args.out });
   const writeStage1 = (checks, v) => {
     const early = checks.filter((c) => [CI_CHECK, LIVE_CHECK].includes(c.name));
     const out = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: ranAt().finishedAt, checks: early };
@@ -1023,6 +1033,7 @@ async function main() {
       [LIVE_CHECK]: liveValues,
       [STATE_CHECK]: liveState,
       [TESTS_CHECK]: tests,
+      [VALUES_CHECK]: () => guarded(VALUES_CHECK, values),
       [REVIEW_GO]: () => guarded(REVIEW_GO, () => reviewGo(candidate, args)),
       [COMPARISON]: (c) => guarded(COMPARISON, () => comparison(args.ref, { ...mode, pinned: c.runs ?? {} })),
       [AUDITS]: (c) => guarded(AUDITS, () => auditRuns(args.ref, { ...mode, pinned: c.runs ?? {} })),
@@ -1078,7 +1089,7 @@ async function main() {
   checks.push(await guarded('Rollback', () => rollback(candidate, prodSha)));
   checks.push(await guarded(REVIEW_GO, () => reviewGo(candidate, args)));
   checks.push(await guarded('Current IPO documents read by the new reader (D177)', () => rereads(candidate, prodSha, mode)));
-  checks.push(await guarded('Value check of every value the release changes (D143)', () => values(args.out)));
+  checks.push(await guarded(VALUES_CHECK, values));
   checks.push(await noGmp());
   checks.push(await liveState());
   checks.push(...change.checks);

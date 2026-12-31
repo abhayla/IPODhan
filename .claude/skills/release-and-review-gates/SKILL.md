@@ -31,8 +31,13 @@ A test that failed only on the candidate in the single run may be proven to fail
    It runs CI on the version and the pre-flight, reads reviews, size, secrets, rollback and migrations, and asks the test
    site for nothing. A release behind another is judged against what is live now, so run it once the release ahead is in
    the version's history and live, or expect the size check to count both.
-2. Only after `STAGE 1 PASS`: take the test site, deploy, go back and forward, run the data job.
-3. `node scripts/ci/release-brief.mjs --stage 2 --stage1 <dir>/stage1.json --candidate <C> --ref <branch at C> ... --out <dir2>`.
+2. Only after `STAGE 1 PASS`: take the test site. While it serves the live version (deploy live there first if it does
+   not), save its values: `node scripts/audit-release-values.mjs --snapshot <before.json> --prod https://staging.ipodhan.com`.
+   Then deploy, go back and forward, run the data job.
+3. `node scripts/ci/release-brief.mjs --stage 2 --stage1 <dir>/stage1.json --values-before <before.json> --candidate <C> --ref <branch at C> ... --out <dir2>`.
+   The value check fails when the deploy or the data run blanks a value (not proven wrong before) or turns one wrong.
+   `TO JUDGE` lines (changed, no proven source) are for the release review. Differences from live are listed only.
+   No snapshot, one of another version or an IPO missing from it is never a pass.
    It refuses without a passed stage 1 of this version from the last 24 h, or when live moved away from this version.
    Its brief carries stage 1's results; the release review reads it.
 
@@ -53,7 +58,7 @@ file goes there, and the run alone never says GO-READY.
 1. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f stage=<empty|1|2>`.
    Checks that need the review records, the old red list, the test lists or the live-values report read INPUT MISSING.
 2. Later, in any thread: `gh run download <run id> -D <run>` and
-   `node scripts/ci/release-brief.mjs --complete <run>/release-brief-<C> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... --state-current ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
+   `node scripts/ci/release-brief.mjs --complete <run>/release-brief-<C> --values-before <before.json> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... --state-current ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
    Only what the run could not judge is judged again; the rest stays as the run wrote it. It refuses when live or the
    test site moved, the run is another version's or a shadow's, or it is over 24 h old. Stage 1 finished this way
    writes `stage1.json`; finishing a stage 2 run needs it (`--stage1`).
