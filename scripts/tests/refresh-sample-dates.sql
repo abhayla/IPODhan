@@ -5,7 +5,7 @@
 -- the snapshot's age keeps the data exactly as it looked on the day it was made.
 --
 -- The snapshot is e2e-baseline/seed.dump in the project folder. After restoring and migrating it:
---   psql -v ON_ERROR_STOP=1 -d ipodhan_test -f scripts/e2e/refresh-sample-dates.sql
+--   psql -v ON_ERROR_STOP=1 -d ipodhan_test -f scripts/tests/refresh-sample-dates.sql
 -- Safe to run again (the shift is measured from ipos.created_at, which moves too).
 DO $$
 DECLARE
