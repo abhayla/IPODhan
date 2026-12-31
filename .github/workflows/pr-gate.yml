@@ -1642,6 +1642,8 @@ jobs:
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts
           tests/integration/relaunch-clears-admin.integration.test.ts
+          tests/integration/relaunch-clears-admin-by-type.integration.test.ts
+          tests/integration/admin-hold-not-cached.integration.test.ts
           tests/integration/postponed-relaunch-1298.integration.test.ts
           tests/integration/repair-shifted-market-holidays-1380.integration.test.ts
           tests/integration/market-holidays-reconcile.integration.test.ts
