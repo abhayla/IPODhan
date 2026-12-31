@@ -1,6 +1,10 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
-import { activeHold, guard, stagingDue, PROOF_WORKFLOWS } from '../deploy/staging-due.mjs';
+import { activeHold, freeHold, guard, recordStage1, stage1Refusal, stagingDue, PROOF_WORKFLOWS, STAGE1_LABEL } from '../deploy/staging-due.mjs';
 
 const NOW = Date.parse('2026-12-27T12:00:00Z');
 const HEAD = 'a'.repeat(40);
@@ -105,5 +109,100 @@ test('every hold ends by a time limit: 24 h from when it was opened', () => {
 test('every workflow a release proof runs is on the watch list', () => {
   for (const w of ['release-brief.yml', 'reference-diff-guard.yml', 'audit-readings.yml', 'scraper-run-now.yml']) {
     assert.ok(PROOF_WORKFLOWS.includes(w), w);
+  }
+});
+
+const CAND = 'c'.repeat(40);
+// The GitHub API as far as the records go: an issue list per label.
+function github(issues = [], author = 'OWNER') {
+  const call = async (path, { method = 'GET', body } = {}) => {
+    if (method === 'POST' && path === 'issues') {
+      issues.push({ number: issues.length + 1, state: 'open', author_association: author, ...body });
+      return issues.at(-1);
+    }
+    if (method === 'PATCH') return Object.assign(issues[Number(path.split('/')[1]) - 1], body);
+    if (method === 'POST') return {};
+    const label = /labels=([^&]+)/.exec(path)[1];
+    const state = /state=([^&]+)/.exec(path)[1];
+    return issues.filter((i) => i.labels.includes(label) && (state === 'all' || i.state === state));
+  };
+  return { call, issues };
+}
+
+test('the test site refuses a version with no stage 1 pass, another version\'s pass, or records it cannot read', async () => {
+  const gh = github();
+  assert.match(await stage1Refusal(gh.call, CAND), /no finished stage 1 pass/);
+  await recordStage1(gh.call, HEAD);
+  assert.match(await stage1Refusal(gh.call, CAND), /no finished stage 1 pass/);
+  assert.match(await stage1Refusal(async () => { throw new Error('GitHub 502'); }, CAND), /cannot be read .*502/);
+  assert.match(await stage1Refusal(async () => ({ message: 'no' }), CAND), /cannot be read/);
+  await recordStage1(gh.call, CAND);
+  assert.equal(await stage1Refusal(gh.call, CAND), null);
+});
+
+test('a stage 1 record counts only from an account with write access, for exactly this version', async () => {
+  const record = (author_association, body) => github([{ number: 1, state: 'closed', labels: [STAGE1_LABEL], author_association, body }]).call;
+  for (const stranger of ['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', undefined]) {
+    assert.match(await stage1Refusal(record(stranger, `sha: ${CAND}`), CAND), /no finished stage 1 pass/, String(stranger));
+  }
+  for (const writer of ['OWNER', 'MEMBER', 'COLLABORATOR']) assert.equal(await stage1Refusal(record(writer, `sha: ${CAND}`), CAND), null, writer);
+  assert.match(await stage1Refusal(record('OWNER', `sha: ${CAND.slice(0, 12)}`), CAND), /no finished stage 1 pass/, 'a short sha');
+});
+
+test('a stage 1 pass is one closed issue, written once, with no tracker text', async () => {
+  const gh = github();
+  await recordStage1(gh.call, CAND);
+  await recordStage1(gh.call, CAND);
+  assert.equal(gh.issues.length, 1);
+  assert.deepEqual([gh.issues[0].state, gh.issues[0].labels, gh.issues[0].body], ['closed', [STAGE1_LABEL], `sha: ${CAND}`]);
+});
+
+test('review GO closes the automatic hold of that version only', async () => {
+  const gh = github([
+    { number: 1, state: 'open', labels: ['staging-hold'], body: `auto-sha: ${CAND}` },
+    { number: 2, state: 'open', labels: ['staging-hold'], body: `auto-sha: ${HEAD}` },
+    { number: 3, state: 'open', labels: ['staging-hold'], body: 'until: x' },
+  ]);
+  await freeHold(gh.call, CAND);
+  assert.deepEqual(gh.issues.map((i) => i.state), ['closed', 'open', 'open']);
+});
+
+test('after GO or a release given up, main takes the test site; until then the candidate is kept', () => {
+  const candidate = { offMain: true, onProd: false };
+  assert.match(due(candidate).why, /release candidate/);
+  assert.equal(due({ ...candidate, released: true }).due, true);
+  assert.equal(due({ ...candidate, released: true, holds: [hold(9, '')] }).due, false, 'an open hold still wins');
+});
+
+test('the ref is looked up once: the check and the deploy get the same full id, whatever moves in between', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/deploy-linux.yml', import.meta.url), 'utf8');
+  const script = /- name: Look the ref up once[\s\S]*?run: \|\n((?: {10}.*\n)+)/.exec(yml)?.[1];
+  assert.ok(script, 'the lookup step is there');
+  const checks = "DEPLOY_REF: ${{ (inputs.ref != '' && inputs.ref != 'main') && steps.target.outputs.sha || inputs.ref }}";
+  assert.equal(yml.split(checks).length - 1, 2, 'the stage 1 check and the hold read the looked-up id');
+  assert.ok(yml.includes('DEPLOY_REF: ${{ needs.decide.outputs.target_sha || inputs.ref }}'), 'the deploy reads it too');
+  assert.ok(yml.includes('target_sha: ${{ steps.target.outputs.sha }}'));
+
+  const dir = mkdtempSync(join(tmpdir(), 'ref-once-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
+    const commit = (msg) => (git('commit', '-q', '--allow-empty', '-m', msg), git('rev-parse', 'HEAD'));
+    git('init', '-q');
+    const stale = commit('a stale local branch');
+    git('branch', 'rel', stale);
+    const pushed = commit('what the branch is now');
+    git('update-ref', 'refs/remotes/origin/rel', pushed);
+    const look = (REF) => {
+      const out = join(dir, 'out');
+      rmSync(out, { force: true });
+      execFileSync('bash', ['-c', script], { cwd: dir, env: { ...process.env, REF, GITHUB_SHA: stale, GITHUB_OUTPUT: out } });
+      return /^sha=(\w+)$/m.exec(readFileSync(out, 'utf8'))[1];
+    };
+    assert.equal(look('rel'), pushed, 'the pushed branch, not the stale local one');
+    assert.equal(look(stale), stale, 'a full id is itself');
+    assert.equal(look(''), stale, 'no ref: the commit the run started on');
+    assert.throws(() => look('no-such-ref'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -12,8 +12,9 @@ These four rules stay in `.claude/rules/` because CI scripts and tests read or n
 - `.claude/rules/owner-status-artifact.md`: the board is rendered from data, never hand-edited. Loads under `docs/design/board/**`.
 - `.claude/rules/recurrence-detection-gate.md`: scraper write-path PRs change a detection check or declare `No detection change: <reason>`. Loads under scraper write paths.
 
-A release candidate deployed to staging holds the test site by itself; going live ends the hold. If you give a candidate
-up, deploy the head of main to staging (or close its `staging-hold` issue). `.claude/rules/staging-deploy-cadence.md` R3.
+The test site takes a release version only after its stage 1 passed, and is then held by itself. The release review GO
+(run `--complete` with its record) or going live ends the hold. If you give a candidate up, close its `staging-hold`
+issue (or deploy the head of main to staging). `.claude/rules/staging-deploy-cadence.md` R3.
 
 ## Order of a release: two stages (D289, requirement 14.3)
 
