@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import {
   fetchAllIPOs,
   fetchCurrentIssueList,
+  fetchCurrentIPOs,
   fetchConsolidatedSubscription,
   fetchNSEIPODetailPayload,
   fetchNseSymbolQuoteRaw,
@@ -145,5 +146,17 @@ describe('every other NSE file read checks each redirect hop itself', () => {
   it('equity master lists', async () => {
     await fetchNseTrustMasterRows().catch(() => []);
     guarded();
+  });
+});
+
+describe('a list whose rows cannot be read is not an empty list', () => {
+  it.each([['upcoming list', fetchAllIPOs], ['current-issue list', fetchCurrentIPOs]])('%s fails', async (_name, read) => {
+    answer = () => json('[null, null]');
+    await expect(read()).rejects.toThrow(/2 rows, none of which could be read/);
+  });
+
+  it('a valid empty list still reads as empty', async () => {
+    answer = () => json('[]');
+    await expect(fetchCurrentIPOs()).resolves.toMatchObject({ ipos: [] });
   });
 });

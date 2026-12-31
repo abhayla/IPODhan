@@ -20,6 +20,7 @@
 import { BaseScraperOrchestrator, ScraperResult, ScrapedData } from '../base/BaseScraperOrchestrator.js';
 import { scrapeNSEIPOs } from './nse-scraper.js';
 import { fetchAllIPOs } from './nse-api-client.js';
+import { checkEmptyNseList } from '../services/nse-quiet-list.js';
 import {
   validateIPOData,
   validateSubscriptionData,
@@ -113,12 +114,16 @@ export class NSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
   protected async scrapeData(): Promise<ScrapedData<ScrapedIPO, ScrapedSubscription>> {
     const { ipos, subscriptions, readFailures = [] } = await scrapeNSEIPOs();
 
-    // A list that suddenly has no rows is a failed read. "Suddenly" means a run in
-    // the last 24 hours had rows; after a day of empty runs, empty is accepted.
+    // NSE answers with a valid empty list on a quiet day. It is a failed read only when
+    // our own record says NSE should be listing something right now.
+    let confirmedEmpty = false;
     if (ipos.length === 0 && readFailures.length === 0) {
-      const recent = await this.scraperLogRepository.getRecentLogs('NSE', 24);
-      if (recent.some((log) => (log.recordsReturned ?? 0) > 0)) {
-        readFailures.push('NSE returned no IPO rows, though a run in the last 24 hours returned some');
+      const problem = await checkEmptyNseList(new Date());
+      if (problem) {
+        readFailures.push(problem);
+      } else {
+        confirmedEmpty = true;
+        logger.info('[NSE] empty list accepted: no NSE issue on our record is open or announced by NSE');
       }
     }
 
@@ -152,6 +157,7 @@ export class NSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
       ipos: allIpos,
       subscriptions,
       readFailures,
+      confirmedEmpty,
     };
   }
 
