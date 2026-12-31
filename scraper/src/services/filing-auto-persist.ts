@@ -93,7 +93,6 @@
  * ceiling can answer "the same fault ten times, or ten different faults?".
  */
 
-import { recordSuggestionsForDocumentRead } from './newer-document-suggestions.js';
 import { dropForeignReturns, refusedReturns, writeReturnReceipts, type ReturnReceipt } from './return-receipt-settle.js';
 import { isThirdPartySiteUrl } from '@ipodhan/shared/utils/third-party-hosts';
 import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
@@ -2128,6 +2127,8 @@ export function buildAutoPersistDeps(
       // Requirement 8.4: after the commit and non-fatal, so a suggestion failure never loses the read.
       if (ipoId && withReceipt) {
         try {
+          // Lazy, as the walk's deps load it: the module pulls the schema in at import time.
+          const { recordSuggestionsForDocumentRead } = await import('./newer-document-suggestions.js');
           await recordSuggestionsForDocumentRead(db as never, ipoId, receiptFields);
         } catch (suggestionError) {
           logger.error(
