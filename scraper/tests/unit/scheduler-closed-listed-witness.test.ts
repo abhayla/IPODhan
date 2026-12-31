@@ -22,6 +22,7 @@ function deps(candidates: unknown[], stored: unknown[] = [chitt]) {
     fetchNse: vi.fn(async () => []),
     fetchBse: vi.fn(async () => bseRows),
     fieldSources: { updateWitnessesOnly },
+    loadSilent: vi.fn(async () => [] as never),
     now: new Date('2026-12-22T18:00:00Z'),
     stored: () => witnesses,
   };
@@ -54,5 +55,63 @@ describe('closed IPO past its listing date and held by the exchange list', () =>
     const d = deps([]);
     await runClosedListedWitnessJob(d);
     expect(d.fetchBse).not.toHaveBeenCalled();
+  });
+});
+
+describe('requirement 9.4: the exchange listing date read that stops answering is reported once', () => {
+  const silentRow = (id: string, slug: string) => ({ id, slug, company_name: slug, segment: 'SME', listing_date: '2026-12-16', listing_date_source: 'CHITTORGARH' });
+
+  function alarmDeps(silent: unknown[], sendResult = { sent: true } as { sent: boolean; reason?: string }) {
+    const claimed = new Set<string>();
+    const send = vi.fn(async () => sendResult);
+    return {
+      ...deps([]),
+      loadSilent: vi.fn(async () => silent as never),
+      alert: {
+        env: 'staging',
+        send,
+        isClaimed: async (k: string) => claimed.has(k),
+        claim: async (k: string) => { claimed.add(k); },
+      },
+      send,
+    };
+  }
+
+  it('sends one alarm that names every silent IPO, also when no row waits for a witness', async () => {
+    const d = alarmDeps([silentRow('i1', 'sobo-films'), silentRow('i2', 'other-co')]);
+    const r = await runClosedListedWitnessJob(d);
+    expect(d.send).toHaveBeenCalledTimes(1);
+    const [, title, opts] = d.send.mock.calls[0] as unknown as [string, string, { body: string }];
+    expect(title).toContain('2');
+    expect(opts.body).toContain('sobo-films');
+    expect(opts.body).toContain('other-co');
+    expect(r.silentReported).toEqual(['sobo-films', 'other-co']);
+  });
+
+  it('does not repeat the alarm for an IPO already reported', async () => {
+    const d = alarmDeps([silentRow('i1', 'sobo-films')]);
+    await runClosedListedWitnessJob(d);
+    const again = await runClosedListedWitnessJob(d);
+    expect(d.send).toHaveBeenCalledTimes(1);
+    expect(again.silentReported).toEqual([]);
+  });
+
+  it('tries again on the next run when the alarm was not sent', async () => {
+    const d = alarmDeps([silentRow('i1', 'sobo-films')], { sent: false, reason: 'HTTP 500' });
+    const r = await runClosedListedWitnessJob(d);
+    await runClosedListedWitnessJob(d);
+    expect(r.silentReported).toEqual([]);
+    expect(d.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends nothing when the exchange has answered for every IPO', async () => {
+    const d = alarmDeps([]);
+    await runClosedListedWitnessJob(d);
+    expect(d.send).not.toHaveBeenCalled();
+  });
+
+  it('a failed alarm read does not stop the witness job', async () => {
+    const d = { ...deps([sobo]), loadSilent: vi.fn(async () => { throw new Error('db down'); }) };
+    expect((await runClosedListedWitnessJob(d)).written).toEqual(['sobo-films-holdings']);
   });
 });

@@ -7,12 +7,17 @@
  *
  * Positive answers only: it never writes NOT_LISTED, a value, a date or a status, so it can only add evidence.
  * The lists are fetched only when a row is waiting.
+ *
+ * Requirement 9.4: the same run reports once, per IPO, a listing day that passed with no listing date from
+ * NSE or BSE, so a reader that goes quiet is seen.
  */
 import { sql } from 'drizzle-orm';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { db } from '@ipodhan/shared/db';
 import { FieldSourcesRepository, getRedisClient } from '@ipodhan/shared';
 import { EXCHANGE_LISTED_OUTCOME, isExchangeListedWitness } from '@ipodhan/shared/utils/ipo-status-ladder';
 import logger from '../../utils/logger.js';
+import { sendOwnerAlert } from '../../services/owner-notify.js';
 import { fetchNseEquityMasters, type NseMasterRow } from '../../scrapers/nse-equity-master.js';
 import { fetchBseScripMaster, type BseScripRow } from '../../scrapers/bse-scrip-master.js';
 import { nseHitFor, bseHitFor, buildNseIndex, buildBseIndex, isAmbiguous, bsePluralHit, type ExistenceCandidate } from '../../services/listing-existence-match.js';
@@ -33,7 +38,92 @@ const candidatesSql = () => sql`
                       WHERE w->>'outcome' = ${EXCHANGE_LISTED_OUTCOME})
    ORDER BY i.listing_date DESC`;
 
+export interface SilentListingRow {
+  id: string;
+  slug: string;
+  company_name: string;
+  segment: string | null;
+  listing_date: string;
+  listing_date_source: string | null;
+}
+
+/** IPOs still in the 7-day window (D177) whose listing day has passed with no NSE or BSE listing date. */
+export const silentListingSql = (todayIso: string) => sql`
+  SELECT i.id::text AS id, i.slug, i.company_name, i.segment::text AS segment,
+         to_char(i.listing_date, 'YYYY-MM-DD') AS listing_date, fs.source::text AS listing_date_source
+    FROM ipos i
+    LEFT JOIN field_sources fs ON fs.ipo_id = i.id AND fs.table_name = 'ipos' AND fs.field_name = 'listingDate' AND fs.row_key = ''
+   WHERE i.hidden_at IS NULL AND i.offering_type = 'IPO' AND i.status IN ('CLOSED', 'LISTED')
+     AND i.close_date >= ${todayIso}::date - ${SILENT_WINDOW_CLOSED_DAYS}::int
+     AND i.listing_date < ${todayIso}::date
+     AND COALESCE(fs.source::text, '') NOT IN ('NSE', 'BSE', 'ADMIN')
+     AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(fs.witnesses) = 'array' THEN fs.witnesses ELSE '[]'::jsonb END) w
+                      WHERE w->>'source' IN ('NSE', 'BSE') AND w->>'value' IS NOT NULL)
+   ORDER BY i.listing_date, i.slug`;
+
+const SILENT_WINDOW_CLOSED_DAYS = 7;
+/** Longer than the window, so one IPO is reported once. */
+const SILENT_CLAIM_SECONDS = 30 * 86_400;
+
+export interface SilentListingAlertDeps {
+  env: string;
+  send: typeof sendOwnerAlert;
+  isClaimed: (key: string) => Promise<boolean>;
+  claim: (key: string) => Promise<void>;
+}
+
+function defaultAlertDeps(): SilentListingAlertDeps {
+  const redis = getRedisClient();
+  return {
+    env: process.env.DEPLOY_SLOT ?? 'unknown-env',
+    send: sendOwnerAlert,
+    isClaimed: async (key) => (await redis.exists(key)) > 0,
+    claim: async (key) => {
+      await redis.set(key, '1', 'EX', SILENT_CLAIM_SECONDS);
+    },
+  };
+}
+
+/** Returns the slugs reported now. Never throws: the alarm must not stop the witness read or the status pass. */
+async function reportSilentListingReads(deps: ClosedListedWitnessDeps, now: Date): Promise<string[]> {
+  try {
+    const today = istDayIso(now);
+    const load = deps.loadSilent ?? (async () => {
+      const res: any = await db.execute(silentListingSql(today));
+      return (res.rows ?? res) as SilentListingRow[];
+    });
+    const rows = await load();
+    if (rows.length === 0) return [];
+    const alert = deps.alert ?? defaultAlertDeps();
+    const fresh: Array<SilentListingRow & { key: string }> = [];
+    for (const row of rows) {
+      const key = `listing-read-silent:${alert.env}:${row.id}`;
+      if (!(await alert.isClaimed(key))) fresh.push({ ...row, key });
+    }
+    if (fresh.length === 0) return [];
+    const out = await alert.send('P2', `[${alert.env}] No exchange listing date for ${fresh.length} IPO(s) after the listing day`, {
+      body: fresh
+        .map((r) => `${r.company_name} (${r.slug}, ${r.segment ?? 'segment unknown'}): listing date ${r.listing_date} from ${r.listing_date_source ?? 'no recorded source'}, nothing from NSE or BSE`)
+        .join('\n'),
+      type: 'listing-read-silent',
+      dedupeKey: fresh.map((r) => r.key).join(','),
+    });
+    if (!out.sent) {
+      logger.warn({ reason: out.reason, slugs: fresh.map((r) => r.slug) }, '[closed-listed] silent listing read alert not sent; retried on the next run');
+      return [];
+    }
+    for (const row of fresh) await alert.claim(row.key);
+    return fresh.map((r) => r.slug);
+  } catch (e) {
+    const cause = (e as { cause?: { message?: string; code?: string } } | null)?.cause;
+    logger.warn({ err: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code }, '[closed-listed] silent listing read check failed');
+    return [];
+  }
+}
+
 export interface ClosedListedWitnessDeps {
+  loadSilent?: () => Promise<SilentListingRow[]>;
+  alert?: SilentListingAlertDeps;
   loadCandidates?: () => Promise<ClosedListedCandidate[]>;
   fetchNse?: () => Promise<NseMasterRow[]>;
   fetchBse?: () => Promise<BseScripRow[]>;
@@ -46,6 +136,8 @@ export interface ClosedListedWitnessResult {
   written: string[];
   /** Waiting rows no list holds, or whose only hit is ambiguous or names another issue. */
   notFound: string[];
+  /** IPOs named in the silent-reader alarm sent on this run. */
+  silentReported: string[];
 }
 
 /** An exchange list that cannot be read says nothing: the other one is still used. */
@@ -65,15 +157,19 @@ export async function runClosedListedWitnessJob(deps: ClosedListedWitnessDeps = 
     return (res.rows ?? res) as ClosedListedCandidate[];
   });
   const rows = await loadCandidates();
-  const result: ClosedListedWitnessResult = { candidates: rows.length, written: [], notFound: [] };
-  if (rows.length === 0) return result;
+  const now = deps.now ?? new Date();
+  const result: ClosedListedWitnessResult = { candidates: rows.length, written: [], notFound: [], silentReported: [] };
+  if (rows.length === 0) {
+    result.silentReported = await reportSilentListingReads(deps, now);
+    return result;
+  }
 
   const nseRows = await listOrEmpty('NSE', deps.fetchNse ?? (async () => (await fetchNseEquityMasters()).rows));
   const bseRows = await listOrEmpty('BSE', deps.fetchBse ?? (async () => (await fetchBseScripMaster()).rows));
   const nseIdx = buildNseIndex(nseRows);
   const bseIdx = buildBseIndex(bseRows);
   const repo = deps.fieldSources ?? new FieldSourcesRepository(db, getRedisClient());
-  const at = (deps.now ?? new Date()).toISOString();
+  const at = now.toISOString();
 
   for (const c of rows) {
     const input = { companyName: c.company_name, openDate: c.open_date, closeDate: c.close_date };
@@ -97,6 +193,7 @@ export async function runClosedListedWitnessJob(deps: ClosedListedWitnessDeps = 
     });
     if (out.updated) result.written.push(c.slug);
   }
+  result.silentReported = await reportSilentListingReads(deps, now);
   logger.info(result, '[closed-listed] exchange list read');
   return result;
 }
