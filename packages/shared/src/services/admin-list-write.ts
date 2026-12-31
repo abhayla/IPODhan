@@ -40,6 +40,7 @@ import {
 import { rowKeyForName } from '../utils/company-name-normalizer';
 import { headingHashForRiskFactor } from '../utils/risk-factor-heading-key';
 import { ADMIN_LIST_SPECS, lockAndReadListOwnership, recomputeOpenListSuggestions, upsertListHold, type AdminListName } from './admin-list-hold';
+import { applyAdminLeadManagerChange } from './brlm-child-row-sync';
 import type { AdminActor } from './admin-field-write';
 import { IPORepository } from '../repositories/ipo-repository';
 
@@ -273,6 +274,30 @@ export async function writeAdminListChange(db: Db, input: AdminListChangeInput):
             target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
             set: { source: 'ADMIN', dataLineage: lineage, previousValue, updatedBy: actor.name, updatedAt: now } as never,
           });
+      }
+
+      // 8.5: an admin-owned intermediaries list is not rebuilt from the column, so this save's own change
+      // reaches its BRLM rows here (an unowned one was synced by the column write above).
+      if (list === 'lead_managers' && (await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries')).owned) {
+        const brlm = await applyAdminLeadManagerChange(tx as never, ipoId, before.map((r) => String(r.name)), next.rows.map((r) => String(r.name)));
+        if (brlm.changed) {
+          await recomputeOpenListSuggestions(tx as never, { ipoId, list: 'ipo_intermediaries', adminRows: await readList(tx, ipoId, 'ipo_intermediaries'), by: actor.name });
+          await tx.insert(auditLogs).values({
+            timestamp: now,
+            adminUser: actor.name,
+            actionType: ADMIN_LIST_AUDIT_ACTION,
+            ipoId,
+            tableName: 'ipo_intermediaries',
+            fieldName: ADMIN_LIST_SPECS.ipo_intermediaries.holdField,
+            oldValue: JSON.stringify(brlm.before.map((n) => `${n} (BRLM)`)),
+            newValue: JSON.stringify(brlm.after.map((n) => `${n} (BRLM)`)),
+            details: { list: 'ipo_intermediaries', op: op.kind, via: 'lead_managers', reason: op.kind === 'remove' ? op.reason.trim() : null, entryPoint: input.entryPoint, adminId: actor.adminId },
+            ipAddress: input.ipAddress ?? null,
+            userAgent: input.userAgent ?? null,
+            success: true,
+            createdAt: now,
+          });
+        }
       }
 
       await tx.insert(auditLogs).values({

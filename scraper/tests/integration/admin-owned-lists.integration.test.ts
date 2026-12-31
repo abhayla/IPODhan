@@ -518,5 +518,25 @@ describe.skipIf(!DATABASE_URL)('item 8 (OD-107): an admin-changed list is admin-
       const stored = await db.select({ role: schema.ipoIntermediaries.role, name: schema.ipoIntermediaries.name }).from(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
       expect(stored.map((r) => `${r.role}:${r.name}`).sort()).toEqual(['BRLM:Axis Capital Limited', 'SPONSOR_BANK:Some Bank Ltd']);
     });
+
+    it('a later lead manager save applies only what it changed: the admin’s own BRLM rows stay, a removed scraper name does not return', async () => {
+      await db.insert(schema.ipoIntermediaries).values([brlm('Axis Capital Limited'), brlm('ICICI Securities Limited')] as never);
+      await db.update(schema.ipos).set({ leadManagers: ['Axis Capital Limited', 'ICICI Securities Limited'] }).where(eq(schema.ipos.id, IPO));
+      const removed = await admin({ list: 'ipo_intermediaries', op: { kind: 'remove', rowKeys: [listRowKey('ipo_intermediaries', { role: 'BRLM', name: 'ICICI Securities Limited' })], reason: 'not on the RHP cover page' } });
+      expect(removed.kind, JSON.stringify(removed)).toBe('OK');
+      expect((await admin({ list: 'ipo_intermediaries', op: { kind: 'add', row: { role: 'BRLM', name: 'Kotak Mahindra Capital Company Limited', phone: '022 1111' } } })).kind).toBe('OK');
+      await new IPORepository(db as never, noRedis).update(IPO, { leadManagers: ['Axis Capital Limited', 'ICICI Securities Limited'] }, { honourProtection: { source: 'BSE' } });
+      const auditsBefore = (await audits('ipo_intermediaries')).length;
+
+      expect((await admin({ list: 'lead_managers', op: { kind: 'add', row: { name: 'SBI Capital Markets Limited' } } })).kind).toBe('OK');
+
+      const stored = await db.select({ name: schema.ipoIntermediaries.name, phone: schema.ipoIntermediaries.phone }).from(schema.ipoIntermediaries).where(eq(schema.ipoIntermediaries.ipoId, IPO));
+      expect(stored.sort((x, y) => x.name.localeCompare(y.name))).toEqual([
+        { name: 'Axis Capital Limited', phone: null },
+        { name: 'Kotak Mahindra Capital Company Limited', phone: '022 1111' },
+        { name: 'SBI Capital Markets Limited', phone: null },
+      ]);
+      expect(await audits('ipo_intermediaries')).toHaveLength(auditsBefore + 1);
+    });
   });
 });
