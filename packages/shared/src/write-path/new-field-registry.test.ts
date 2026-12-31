@@ -46,6 +46,7 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
 
 /** Columns added since then that no page block shows, each with why. */
 const NOT_SHOWN_COLUMNS: Readonly<Record<string, string>> = {
+  'subscriptions.nii_may_include_market_maker': 'a mark, not a figure: it prints the market maker note under the NII bids, which subscriptions share counts own (OD-397)',
   'ipo_valuation.holding_post_pct_at_floor': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
   'ipo_valuation.holding_post_pct_at_cap': 'stored at both ends of the band; no block shows a range yet, so the page leaves post-issue holding blank until the price is fixed',
 };
