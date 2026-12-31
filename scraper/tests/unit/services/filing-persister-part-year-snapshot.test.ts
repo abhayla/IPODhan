@@ -1,5 +1,5 @@
 /** E-half-year-shown-as-year: financial_data's yearly snapshot (net worth, EPS, RoNW) never takes a part year. */
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 vi.mock('../../../src/utils/logger.js', () => ({
   default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -37,6 +37,10 @@ const fields = {
   eps_basic_by_fy: f({ '2026': 1.53, '2027': 2.34 }),
   ronw_by_fy: f({ '2026': 21.05, '2027': 24.33 }),
 };
+
+// Which fiscal years have ended depends on today: FY2027 has not ended at this instant.
+beforeEach(() => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-01T06:00:00Z') }));
+afterEach(() => vi.useRealTimers());
 
 describe('the yearly snapshot skips a part year', () => {
   it('takes the latest full year when the six months arrive as FY2027', async () => {
