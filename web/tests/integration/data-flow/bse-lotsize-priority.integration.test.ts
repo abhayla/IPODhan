@@ -200,6 +200,8 @@ describe('Category 4.3: BSE Wins for Lot Size', () => {
         companyName: 'Lot Size Source Test',
         segment: 'MAINBOARD',
         status: 'OPEN',
+        // On a live IPO the lot ranks by the IPO's own exchange (requirement 6.2), so BSE leads only here.
+        listingExchanges: ['BSE'],
         offeringType: 'IPO',
         lotSize: null,
         createdAt: new Date(),

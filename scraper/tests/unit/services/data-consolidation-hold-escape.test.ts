@@ -688,7 +688,7 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
     expect(fieldResult!.conflictReason).toBe('EXCHANGE_CONSENSUS_OVERRIDE_HELD_VALUE');
   });
 
-  it('non-date HIGH_VALUE field (priceRangeMin) HOLD behaviour is unchanged: single-source disagreement still holds', async () => {
+  it('D202: an exchange replaces a website price band on a live IPO', async () => {
     vi.mocked(mockFieldSourcesRepo.findByIPOId).mockResolvedValue([
       fieldSourceRow('priceRangeMin', 'CHITTORGARH', 100),
     ] as any);
@@ -704,7 +704,6 @@ describe('W-160 round 2 — exchange consensus / date-invariant HOLD escapes (Ka
     });
 
     const fieldResult = result.fieldResults.find((f) => f.fieldName === 'priceRangeMin');
-    expect(fieldResult!.finalValue).toBe(100);
-    expect(fieldResult!.conflictReason).toBe('HELD_DISPUTED_HIGH_VALUE_LIVE');
+    expect([fieldResult!.finalValue, fieldResult!.chosenSource]).toEqual([120, 'NSE']);
   });
 });

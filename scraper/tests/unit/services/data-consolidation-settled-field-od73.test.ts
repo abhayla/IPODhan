@@ -92,7 +92,7 @@ describe('OD-73: a settled field is not rewritten (#908)', () => {
 
   it('A: an identical value from a DIFFERENT source writes nothing and re-stamps no provenance (Adroit 126 -> 126)', async () => {
     vi.mocked(fieldSources.findByIPOId).mockResolvedValue([
-      stored('priceRangeMin', 'CHITTORGARH', '126.00'),
+      stored('priceRangeMin', 'NSE', '126.00'),
     ] as never);
 
     const result = await service.consolidateIPOData({
@@ -107,6 +107,17 @@ describe('OD-73: a settled field is not rewritten (#908)', () => {
 
     expect(result.fieldsUpdated).toBe(0);
     expect(trackedFields()).toEqual([]);
+  });
+
+  it('A: an exchange agreeing with a website on a live price band takes it over, so a document cannot replace it', async () => {
+    vi.mocked(fieldSources.findByIPOId).mockResolvedValue([stored('priceRangeMin', 'CHITTORGARH', '126.00')] as never);
+
+    await service.consolidateIPOData({
+      ipoId: 'ipo-od73', tableName: 'ipos', incomingData: { priceRangeMin: 126 }, source: 'BSE', confidence: 90,
+      existingData: { status: 'OPEN', priceRangeMin: '126.00' }, scrapedAt: new Date('2026-09-23T03:15:00Z'),
+    });
+
+    expect(trackedFields()).toEqual(['priceRangeMin']);
   });
 
   it('A: an exchange agreeing with a website on a live date takes the date over, value unchanged', async () => {

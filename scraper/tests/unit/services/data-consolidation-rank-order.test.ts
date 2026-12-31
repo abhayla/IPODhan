@@ -35,10 +35,10 @@ describe('merge step under the source-order switch', () => {
   const openDate = () => run('openDate', ['DRHP', '2026-12-22'], ['BSE', '2026-12-23']);
   const price = () => run('priceRangeMin', ['DRHP', 166], ['BSE', 170]);
 
-  it.each(['off', 'report'])('%s: the live hold still keeps the first value', async (mode) => {
+  it.each(['off', 'report'])('%s: D202 puts the exchange band over the document band', async (mode) => {
     process.env.ENABLE_RANK_TABLE_ORDER = mode;
-    judge.verdict = verdict('INCOMING');
-    expect((await price()).finalValue).toBe(166);
+    judge.verdict = verdict('EXISTING');
+    expect((await price()).finalValue).toBe(170);
   });
 
   it('on: the higher-ranked exchange gets through the live hold', async () => {

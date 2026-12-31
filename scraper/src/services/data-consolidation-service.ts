@@ -71,10 +71,12 @@ import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { OUTCOME_CODE, outcomeCategoryOf, outcomeCodeNameOf } from './consolidation-outcome-codes.js';
 import { sql } from 'drizzle-orm';
 import { decideHardDate, exchangeOrder, hardDatePlace, type Exchange } from '../utils/hard-date-order.js';
+import { decideLiveTerm, LIVE_TERM_FIELDS, refusedLiveTerms, type LiveTermVerdict } from '../utils/live-terms-order.js';
 import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
   DATE_DIFFERS_SOURCE_ORDER,
+  TERMS_DIFFER_SOURCE_ORDER,
   SOURCE_CHANGED_OWN_VALUE,
   UNTRACKED_STORED_VALUE_DIFFERS,
   isBehaviourConflict,
@@ -133,6 +135,7 @@ export interface PreRankCheckInput {
   segment?: string | null;
   heldDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
   incomingDates?: { openDate: any; closeDate: any; listingDate: any; segment: any };
+  band?: BandContext;
   scrapedAt?: Date;
   /** Manifest ipoType for the incapable-source policy; MAINBOARD when omitted. */
   ipoType?: string;
@@ -477,6 +480,11 @@ type HeldDateSet = {
   openDate: any; closeDate: any; listingDate: any; segment: any;
   openSource?: ScraperSource | null; closeSource?: ScraperSource | null;
 };
+/** The stored price band with who holds each end, and the ends this record states. */
+type BandContext = {
+  held: Partial<Record<string, { value: unknown; source: ScraperSource | null }>>;
+  incoming: Partial<Record<string, unknown>>;
+};
 type IncomingDateSet = {
   openDate: any; closeDate: any; listingDate: any; segment: any;
 };
@@ -736,7 +744,7 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   }
   // Same trigger as resolveConflict's HOLD (a tracked value only; the untracked branch above has none).
   if (
-    HIGH_VALUE_LIVE_FIELDS.has(fieldName) &&
+    (HIGH_VALUE_LIVE_FIELDS.has(fieldName) || LIVE_TERM_FIELDS.has(fieldName)) &&
     params.ipoStatus != null &&
     LIVE_STATUSES.has(String(params.ipoStatus)) &&
     holderSource !== 'ADMIN' &&
@@ -1497,6 +1505,24 @@ export class DataConsolidationService {
         }
       }
 
+      // Ahead of the band guards below and of every ranking: the one place all writers pass, so an
+      // impossible band (a record with no segment passes its own source's check) is judged on the stored row.
+      const refused = input.tableName === 'ipos'
+        ? refusedLiveTerms(input.existingData, input.incomingData, offeringType, input.source)
+        : { fields: [], rule: null };
+      for (const fieldName of refused.fields) {
+        result.fieldsProcessed++;
+        result.fieldResults.push(await this.holdUnprovenValue({
+          ipoId: input.ipoId, fieldName, incomingSource: input.source, incomingValue: input.incomingData[fieldName],
+          existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
+          existingValue: input.existingData?.[fieldName] ?? null,
+          tracked: existingSourceMap.has(fieldName),
+          refusedBy: `MERGED_RECORD_VALIDATION:${refused.rule}`,
+        }));
+        result.conflictsDetected++;
+        result.conflictsBySeverity.CRITICAL++;
+      }
+
       // T-276 no-narrowing guard: a DEGENERATE incoming band (min === max) must
       // never overwrite a stored real range. NSE/BSE report a single `issuePrice`
       // before the band is announced and `parsePriceRange` widens that into a
@@ -1510,6 +1536,7 @@ export class DataConsolidationService {
         input.existingData
       );
       for (const fieldName of degenerateBandFields) {
+        if (refused.fields.includes(fieldName)) continue;
         result.fieldsProcessed++;
         const trackedField = existingSourceMap.get(fieldName);
         // T-281: the field may have a real value in `ipos` with no tracked
@@ -1542,6 +1569,7 @@ export class DataConsolidationService {
         input.existingData
       );
       for (const fieldName of widenBandFields) {
+        if (refused.fields.includes(fieldName)) continue;
         result.fieldsProcessed++;
         const existingField = existingSourceMap.get(fieldName);
         await this.trackFieldSource({
@@ -1713,6 +1741,14 @@ export class DataConsolidationService {
       };
 
       const designatedExchange = await this.readDesignatedExchange(input);
+      const band: BandContext = { held: {}, incoming: {} };
+      for (const end of PRICE_BAND_FIELDS) {
+        band.held[end] = {
+          value: existingSourceMap.get(end)?.value ?? input.existingData?.[end],
+          source: existingSourceMap.get(end)?.source ?? null,
+        };
+        band.incoming[end] = input.incomingData[end];
+      }
 
       // #1256: the field_sources rows the forward-only status rule reads (spec row 8, OD-83),
       // collected once per call from the rows already loaded above — `ipos` singleton row only.
@@ -1775,7 +1811,7 @@ export class DataConsolidationService {
       for (const [fieldName, incomingValue] of Object.entries(
         input.incomingData
       )) {
-        if (contextFields.has(fieldName)) continue;
+        if (contextFields.has(fieldName) || refused.fields.includes(fieldName)) continue;
         if (degenerateBandFields.has(fieldName)) continue;
         if (widenBandFields.has(fieldName)) continue;
         if (implausibleIssueSize.fields.has(fieldName)) continue;
@@ -1857,6 +1893,7 @@ export class DataConsolidationService {
             // computation deadlocked.
             heldDates,
             incomingDates,
+            band,
             ladderEvidence,
             segment: smeSegment,
             smeCollapseEvidence,
@@ -2046,6 +2083,7 @@ export class DataConsolidationService {
     ipoStatus?: string;
     heldDates?: HeldDateSet;
     incomingDates?: IncomingDateSet;
+    band?: BandContext;
     /** #1256: this IPO's status/date `field_sources` rows, for the forward-only status rule. */
     ladderEvidence?: StatusEvidence[];
     // W-145: the row's segment, for the SME single-exchange invariant. The
@@ -2106,6 +2144,7 @@ export class DataConsolidationService {
       segment: params.segment ?? params.incomingDates?.segment ?? params.heldDates?.segment ?? null,
       heldDates: params.heldDates,
       incomingDates: params.incomingDates,
+      band: params.band,
       scrapedAt: params.scrapedAt,
       ipoType,
       offeringType: this.currentValidationContext.offeringType,
@@ -2724,7 +2763,9 @@ export class DataConsolidationService {
       const order = this.dateOrderFor(params);
       if (order && existingSource) {
         await this.resolveOpenRows(ipoId, tableName, rowKey, fieldName, existingSource, (row) =>
-          row.resolutionReason === DATE_DIFFERS_SOURCE_ORDER && row.source2 === incomingSource
+          (row.resolutionReason === DATE_DIFFERS_SOURCE_ORDER || row.resolutionReason === TERMS_DIFFER_SOURCE_ORDER) &&
+          // Only a row this source lost: a replacement it won stays listed.
+          row.source2 === incomingSource && row.resolvedSource !== row.source2
         );
         if (
           decideHardDate(existingSource, incomingSource, order.own, order.listed) === 'REPLACE' &&
@@ -2873,6 +2914,7 @@ export class DataConsolidationService {
       ipoStatus: params.ipoStatus,
       heldDates: params.heldDates,
       incomingDates: params.incomingDates,
+      band: params.band,
       ipoType,
       listingExchanges: params.listingExchanges,
     });
@@ -2885,10 +2927,10 @@ export class DataConsolidationService {
    * provenance repository writes to. 'UNKNOWN' when that database is not reachable from here or the
    * read fails — the caller then keeps POSTPONED (fail closed).
    */
-  /** D27: the RHP's designated exchange of a live mainboard IPO, read only when a date is offered. */
+  /** D27: the RHP's designated exchange of a live mainboard IPO, read only when a date, band or lot is offered. */
   private async readDesignatedExchange(input: ConsolidateIPODataInput): Promise<string | null> {
     const exec = this.fieldSourcesRepository?.db;
-    const hasDate = 'openDate' in input.incomingData || 'closeDate' in input.incomingData;
+    const hasDate = ['openDate', 'closeDate', ...LIVE_TERM_FIELDS].some((f) => f in input.incomingData);
     if (!hasDate || input.ipoId === 'new' || input.existingData?.segment !== 'MAINBOARD' ||
         !LIVE_STATUSES.has(input.existingData?.status) || !exec || typeof exec.execute !== 'function') {
       return null;
@@ -2911,7 +2953,8 @@ export class DataConsolidationService {
     tableName: string; fieldName: string; ipoStatus?: string; segment?: string | null;
     listingExchanges?: readonly string[] | null; designatedExchange?: string | null; incomingSource: string;
   }): { own: Exchange; listed: string[] } | null {
-    if (params.tableName !== 'ipos' || (params.fieldName !== 'openDate' && params.fieldName !== 'closeDate')) return null;
+    const ordered = params.fieldName === 'openDate' || params.fieldName === 'closeDate' || LIVE_TERM_FIELDS.has(params.fieldName);
+    if (params.tableName !== 'ipos' || !ordered) return null;
     if (!params.ipoStatus || !LIVE_STATUSES.has(params.ipoStatus)) return null;
     const listed = params.listingExchanges ?? [];
     const reading = params.segment === 'MAINBOARD' && EXCHANGE_SOURCES.has(params.incomingSource as ScraperSource);
@@ -2925,7 +2968,7 @@ export class DataConsolidationService {
    * put the timetable out of order, or a stored pair that is already impossible and the offer repairs.
    */
   private orderedDateVerdict(params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]): 'REPLACE' | 'KEEP' | null {
-    const order = this.dateOrderFor(params);
+    const order = LIVE_TERM_FIELDS.has(params.fieldName) ? null : this.dateOrderFor(params);
     if (!order || !params.existingSource) return null;
     const verdict = decideHardDate(params.existingSource, params.incomingSource, order.own, order.listed);
     const possible = (d?: { openDate: any; closeDate: any; listingDate: any; segment: any }) =>
@@ -2985,6 +3028,83 @@ export class DataConsolidationService {
       });
     } catch (error) {
       logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, 'could not record the differing date');
+    }
+  }
+
+  /**
+   * Requirement 6.2 (D202): what the source order says about a price band or lot offered against a stored
+   * one. null leaves the older rules in charge. The band is a pair: it moves only when every end this
+   * record changes may move and the band that would be stored is not upside down.
+   */
+  private liveTermVerdict(params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]): LiveTermVerdict {
+    if (!LIVE_TERM_FIELDS.has(params.fieldName) || !params.existingSource) return null;
+    const order = this.dateOrderFor(params);
+    if (!order) return null;
+    const decide = (fieldName: string, existing: ScraperSource) =>
+      decideLiveTerm({
+        existing,
+        incoming: params.incomingSource,
+        ownExchange: order.own,
+        listed: order.listed,
+        proven: exchangeRevisionProvenFor(params.ipoId),
+        laterDocument:
+          existing === 'DRHP' && params.incomingSource === 'DRHP' &&
+          incomingDocumentOutranksStored(
+            params.existingDocRef ?? (params.existingDocType ? { docType: params.existingDocType } : undefined),
+            params.incomingDocRef ?? (params.incomingDocType ? { docType: params.incomingDocType } : undefined),
+            fieldName,
+            params.tableName
+          ) === true,
+      });
+    const verdict = decide(params.fieldName, params.existingSource);
+    if (verdict !== 'REPLACE' || params.fieldName === 'lotSize' || !params.band) return verdict;
+
+    const otherEnd = params.fieldName === 'priceRangeMin' ? 'priceRangeMax' : 'priceRangeMin';
+    const held = params.band.held[otherEnd];
+    const offered = toFiniteNumber(params.band.incoming[otherEnd]);
+    const heldValue = toFiniteNumber(held?.value);
+    // A record that states one end only (the field-plan walk) says nothing about the pair: a stored other
+    // end would give a band no source states, so the stored band stays and the difference is listed.
+    if (offered === null && heldValue !== null) return 'KEEP';
+    if (offered !== null && heldValue !== null && offered !== heldValue && held?.source) {
+      const other = decide(otherEnd, held.source);
+      if (other !== 'REPLACE') return other ?? 'KEEP';
+    }
+    const mine = toFiniteNumber(params.incomingValue);
+    if (mine === null || offered === null) return verdict;
+    const [min, max] = params.fieldName === 'priceRangeMin' ? [mine, offered] : [offered, mine];
+    return min > max ? 'KEEP' : 'REPLACE';
+  }
+
+  /** The admin sees both values and which won (OD-61); an older dispute on the field is closed. */
+  private async recordLiveTerm(
+    params: Parameters<DataConsolidationService['resolveConflictByRules']>[0],
+    verdict: 'REPLACE' | 'KEEP'
+  ): Promise<void> {
+    const { ipoId, tableName, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
+    const rowKey = params.rowKey ?? '';
+    const winner = verdict === 'REPLACE' ? incomingSource : existingSource;
+    await this.resolveOpenRows(ipoId, tableName, rowKey, fieldName, winner, (row) =>
+      isBehaviourConflict(row) || (verdict === 'REPLACE' && row.resolutionReason === TERMS_DIFFER_SOURCE_ORDER)
+    );
+    if (this.currentShadowMode) return;
+    try {
+      await this.dataConflictsRepository.upsertConflict({
+        ipoId,
+        tableName,
+        rowKey,
+        fieldName,
+        source1: existingSource,
+        value1: serializeFieldValue(existingValue),
+        source2: incomingSource,
+        value2: serializeFieldValue(incomingValue),
+        resolvedSource: winner,
+        resolutionReason: TERMS_DIFFER_SOURCE_ORDER,
+        // A kept band or lot is still an open disagreement, critical as any held band or lot is; a replaced one is settled.
+        severity: verdict === 'REPLACE' ? 'INFO' : 'CRITICAL',
+      });
+    } catch (error) {
+      logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, 'could not record the differing price band or lot');
     }
   }
 
@@ -3409,6 +3529,7 @@ export class DataConsolidationService {
     // payload) date triples, computed once per `consolidateIPOData` call.
     heldDates?: HeldDateSet;
     incomingDates?: IncomingDateSet;
+    band?: BandContext;
     /** Item 3 slice S1b — see `consolidateField`'s `ipoType` doc comment. */
     ipoType?: string;
     /**
@@ -3475,7 +3596,12 @@ export class DataConsolidationService {
     // hold; it is the answer OD-142 waits for.
     const planRankWins = params.planRankWins === true && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
     const ownersWinner = params.ownersWinner;
-    const ordered = this.orderedDateVerdict(params);
+    // The owner's order switch, when it has answered (or a stated notice has), is not asked a second time.
+    const term = params.ownersWinner ? null : this.liveTermVerdict(params);
+    if (term === 'HOLD_UNPROVEN') {
+      return this.holdUnprovenValue({ ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue, tracked: true });
+    }
+    const ordered = this.orderedDateVerdict(params) ?? term;
     if (ordered) {
       chosenSource = ordered === 'REPLACE' ? incomingSource : existingSource;
       chosenValue = ordered === 'REPLACE' ? incomingValue : existingValue;
@@ -3888,7 +4014,8 @@ export class DataConsolidationService {
     // has no refresh right — under its own reason and INFO severity. Every other same-source
     // resolution (a granted refresh, a time-based update) stays out of the table (T-286).
     const selfChange = resolutionReason === SOURCE_CHANGED_OWN_VALUE;
-    if (ordered) await this.recordOrderedDate(params, ordered);
+    if (term) await this.recordLiveTerm(params, term);
+    else if (ordered) await this.recordOrderedDate(params, ordered);
     if (
       !ordered &&
       FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION &&
@@ -4014,9 +4141,11 @@ export class DataConsolidationService {
     incomingValue: unknown;
     /** False when the stored value has no provenance, so `existingSource` is only the incoming one. */
     tracked: boolean;
+    /** The field rule that refused the value; absent for the same-IPO proof. */
+    refusedBy?: string;
   }): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
-    const reason = OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    const reason = params.refusedBy ?? OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
     // W-79: the table refuses a row naming one source twice unless it carries one of these two reasons (OD-75).
     const holder = existingSource === incomingSource ? undefined : existingSource;
     const recordedAs = holder
@@ -4045,7 +4174,8 @@ export class DataConsolidationService {
       hadConflict: true,
       conflictSeverity: 'CRITICAL',
       conflictReason: reason,
-      rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
+      rejectedSources: [{ source: incomingSource, value: incomingValue,
+        reason: params.refusedBy ? OUTCOME_CODE.VALIDATION_FAILED : OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
       // A blank stays blank: nothing here may write it back.
       notAWrite: existingValue === null || existingValue === undefined,
     };
