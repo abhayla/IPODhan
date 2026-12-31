@@ -19,7 +19,7 @@ function chain(): unknown {
 vi.mock('@/lib/db/index', () => ({ db: { select: () => chain(), execute: async () => ({ rows: [] }) } }));
 vi.mock('@/lib/db', async () => {
   const schema = await import('@ipodhan/shared/db/schema');
-  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions, gmpRecords: schema.gmpRecords, fieldSources: schema.fieldSources };
+  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions, gmpRecords: schema.gmpRecords };
 });
 
 const base = {

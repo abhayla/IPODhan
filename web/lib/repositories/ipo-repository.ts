@@ -5,6 +5,7 @@
  * Implements cache-aside pattern with Redis for optimized performance.
  */
 
+import { loadListingExchanges } from './listing-price-exchanges';
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
@@ -1857,6 +1858,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       subscriptionRetail: number | null;
       listingPrice: number | null;
       listingDayClosePrice: number | null;
+      listingPriceExchange?: string | null;
+      listingCloseExchange?: string | null;
       listingDayGainPercent: number | null;
       currentPriceBSE: number | null;
       currentPriceNSE: number | null;
@@ -2054,6 +2057,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               subscriptionMap.set(sub.ipoId, sub);
             }
           });
+          const exchangeOf = await loadListingExchanges(
+            this.db,
+            ipoListings.filter((r) => r.listingPrice || r.listingClosePrice).map((r) => r.id)
+          );
 
           // Combine data
           const now = new Date();
@@ -2105,6 +2112,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
               // Listing price = the opening price on listing day; the close is shown beside it.
               listingPrice: ipo.listingPrice ? Number(ipo.listingPrice) : null,
               listingDayClosePrice: ipo.listingClosePrice ? Number(ipo.listingClosePrice) : null,
+              listingPriceExchange: ipo.listingPrice ? exchangeOf(ipo.id, 'listingPrice') : null,
+              listingCloseExchange: ipo.listingClosePrice ? exchangeOf(ipo.id, 'listingClosePrice') : null,
               listingDayGainPercent: ipo.listingGainPercent
                 ? Number(ipo.listingGainPercent)
                 : null,

@@ -27,6 +27,11 @@ describe('the source line under About', () => {
     expect(container.textContent).not.toMatch(/Chittorgarh/i);
   });
 
+  it('sends no third-party code to the browser', async () => {
+    const got = await readAboutSource(async () => ({ source: 'CHITTORGARH' }), {}, log);
+    expect(JSON.stringify(got)).not.toMatch(/chittorgarh/i);
+  });
+
   it('prints nothing without a record', async () => {
     const { container } = await about(null);
     expect(container.textContent).not.toMatch(/From |Updated/);

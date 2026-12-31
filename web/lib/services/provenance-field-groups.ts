@@ -35,6 +35,8 @@ const SOURCE_WORDS: Readonly<Record<string, string>> = {
   CHITTORGARH: 'From public sources',
   MONEYCONTROL: 'From public sources',
   INVESTORGAIN_GMP: 'From public sources',
+  // What publicSourceCode puts in place of a third-party code before it leaves the server.
+  PUBLIC_SOURCES: 'From public sources',
 };
 
 export function sourceWords(source: string | null | undefined, documentType?: string | null): string | null {

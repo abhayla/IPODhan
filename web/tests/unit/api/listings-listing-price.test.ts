@@ -18,7 +18,7 @@ function chain(): unknown {
 vi.mock('@/lib/db/index', () => ({ db: { select: () => chain(), execute: async () => ({ rows: [] }) } }));
 vi.mock('@/lib/db', async () => {
   const schema = await import('@ipodhan/shared/db/schema');
-  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions, fieldSources: schema.fieldSources };
+  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions };
 });
 vi.mock('@/lib/services/listing-not-confirmed-rows', () => ({ loadListingNotConfirmedIds: async () => new Set() }));
 
