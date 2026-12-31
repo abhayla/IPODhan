@@ -534,7 +534,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
       const source = validated.data!.coverage ? 'NSE' : 'BSE';
       const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true, ...options });
-      if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp);
+      if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp, subscription.fetchTimed === true);
       return id;
     },
     asStored: async (c, fetched) => {
