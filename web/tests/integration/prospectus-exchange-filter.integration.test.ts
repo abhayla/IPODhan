@@ -6,7 +6,8 @@
  * two-exchange row, hidden IPOs and REITs included.
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Pool } from 'pg';
+import type { Pool } from 'pg';
+import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 import { getMainboardProspectusDocuments } from '@/lib/services/mainboard-prospectus-service';
 import { getSMEProspectusDocuments } from '@/lib/services/sme-prospectus-service';
 
@@ -34,7 +35,7 @@ describe.skipIf(!DATABASE_URL)('prospectus exchange filter keeps the IPO-only an
   const cleanup = () => pool.query(`DELETE FROM ipos WHERE slug LIKE 'prospex-probe-%'`);
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: DATABASE_URL, max: 2, options: '-c timezone=UTC' });
+    pool = createUtcPool({ connectionString: DATABASE_URL, max: 2 });
     const { rows } = await pool.query('select current_database() as d');
     if (rows[0].d !== 'ipodhan_test') throw new Error(`Refusing to run against ${rows[0].d}`);
     await cleanup();
