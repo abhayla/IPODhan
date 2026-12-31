@@ -133,6 +133,9 @@ describe('a name not read from its own cell', () => {
     'AXIS MAX LIFE INSURANCE LIMITED A/C ULGF00217/04/06GRATBALANC104 {',
     '- ALLSPRING GLOBAL INVESTMENTS, LLC',
     'INTEGRATED CORE STRATEGIES (ASIA',
+    'SINGAPORE) PTE-ODI)',
+    'ASIA PTE-ODI)',
+    'MORGAN STANLEY ASIA (SINGAPORE) PTE)',
   ])('%s is cut', (name) => expect(isCutName(name)).toBe(true));
 
   it.each([
@@ -142,6 +145,9 @@ describe('a name not read from its own cell', () => {
     'INVESCO INDIA FUND, INC',
     '360 ONE FLEXICAP FUND',
     'INDUSIND GENERAL INSURANCE CO. LTD.',
+    // Sagar Defence row 53: the letter prints a closing bracket after the ODI suffix that nothing opens.
+    'MORGAN STANLEY ASIA (SINGAPORE) PTE-ODI)',
+    'MORGAN STANLEY ASIA (SINGAPORE) PTE - ODI )',
   ])('%s is not cut', (name) => expect(isCutName(name)).toBe(false));
 });
 
@@ -222,6 +228,13 @@ describe('a name read from a verified ruled grid of a scan', () => {
     expect(summary.refusedReason).toBeNull();
     expect(written.map((r) => r.name)).toEqual(names);
     expect(written.some((r) => 'nameFromGrid' in r)).toBe(false);
+  });
+
+  it('saves a name the letter prints with a stray bracket after its ODI suffix', async () => {
+    const name = 'MORGAN STANLEY ASIA (SINGAPORE) PTE-ODI)';
+    const read = asInvestors('swara-baby').slice(0, 1).map(({ nameWhole: _whole, ...r }) => ({ ...r, name, nameFromGrid: true }));
+    const { written } = await persist(read, [{ name, type: 'Unknown', shares: read[0].shares }]);
+    expect(written.map((r) => r.name)).toEqual([name]);
   });
 
   it('still treats a really cut ending as cut', () => {

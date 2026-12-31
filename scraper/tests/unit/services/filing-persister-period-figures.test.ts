@@ -21,20 +21,29 @@ const YEAR = {
 const extraction = (rows: unknown[], more: Record<string, unknown> = {}) =>
   ({ unit: 'MILLION', fields: { period_figures: f(rows), ...more } }) as never;
 
-async function persist(value: never, stored: Record<string, unknown>[] = []) {
-  const upsert = vi.fn(async (row: unknown) => row);
+type Headline = { row: Record<string, unknown>; upsert: ReturnType<typeof vi.fn> };
+
+async function persist(value: never, stored: Record<string, unknown>[] = [], headline?: Headline) {
+  // The statement rows are kept as written, so a later step of the same read sees them.
+  const table = stored.map((r) => ({ ...r }));
+  const upsert = vi.fn(async (row: unknown) => {
+    const next = row as Record<string, unknown>;
+    const at = table.findIndex((r) => r.fiscalYear === next.fiscalYear && r.basis === next.basis);
+    if (at >= 0) table[at] = { ...table[at], ...next };
+    return row;
+  });
   const deps = {
     ipoRepository: {
       findById: vi.fn(async () => ({ id: IPO_ID, companyName: 'Period Fixture Ltd', status: 'OPEN', registrar: null })),
     },
-    financialStatements: { upsert, listByIpo: vi.fn(async () => stored) },
+    financialStatements: { upsert, listByIpo: vi.fn(async () => table.map((r) => ({ ...r }))) },
     ipoValuation: { upsert: vi.fn() },
     promoters: { replacePromoters: vi.fn(), replaceAcquisitionRanges: vi.fn() },
     riskFactors: { replaceForIpo: vi.fn() },
     intermediaries: { replaceForIpo: vi.fn() },
     brlmTrackRecord: { upsert: vi.fn() },
     peerCompanies: { replaceForIpo: vi.fn() },
-    financialData: { upsert: vi.fn() },
+    financialData: { upsert: headline?.upsert ?? vi.fn(), findByIPO: vi.fn(async () => headline?.row ?? null) },
     fieldSources: { findByField: vi.fn(async () => null), trackFieldUpdate: vi.fn() },
     ipoDetailsWriter: { upsert: vi.fn() },
   } as unknown as FilingPersisterDeps;
@@ -101,6 +110,26 @@ describe('period figures', () => {
     const half = { fiscalYear: 2026, periodEnd: '2025-09-30', partYear: true, isConsolidated: null, totalAssets: 91.16 };
     const [row] = await persist(extraction([half]), stored);
     expect(row).toMatchObject({ periodEnd: '2025-09-30', totalAssets: '91.16', roe: null, roce: null, debtToEquity: null });
+  });
+
+  // HRS Aluglaze: the headline figures stamped for the year that turns out to be a half year go too.
+  it('clears the headline ratios stamped for a year whose column turns out to be a part year', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', roe: '20.28', debtToEquity: '1.67' }];
+    const headline = {
+      row: { roe: '20.28', debtToEquity: '1.67', ronw: '34.24', kpiPeriods: { roe: { fy: 2026, v: 20.28 }, debtToEquity: { fy: 2026, v: 1.67 }, ronw: { fy: 2025, v: 34.24 } } },
+      upsert: vi.fn(),
+    };
+    const half = { fiscalYear: 2026, periodEnd: '2025-09-30', partYear: true, isConsolidated: null, totalAssets: 91.16 };
+    await persist(extraction([half]), stored, headline);
+    expect(headline.upsert.mock.calls.map((c) => c[0])).toEqual([{ ipoId: IPO_ID, roe: null, debtToEquity: null }]);
+  });
+
+  it('keeps the headline ratios when the stored year was already a part year', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2025-09-30' }];
+    const headline = { row: { roe: '20.28', kpiPeriods: { roe: { fy: 2026, v: 20.28 } } }, upsert: vi.fn() };
+    const half = { fiscalYear: 2026, periodEnd: '2025-09-30', partYear: true, isConsolidated: null, totalAssets: 91.16 };
+    await persist(extraction([half]), stored, headline);
+    expect(headline.upsert).not.toHaveBeenCalled();
   });
 
   it('writes a negative operating cash flow over a stored one, in the stored row unit', async () => {

@@ -292,7 +292,11 @@ export function isCutName(name: string): boolean {
   const n = (name || '').trim();
   if (!/^[\p{L}\p{N}("']/u.test(n)) return true;
   if (/(?:[-–&/,({[]|\bA\/C|\bAND|\bOF|\bTHE)$/i.test(n)) return true;
-  return n.split('(').length !== n.split(')').length;
+  const unopened = n.split(')').length - n.split('(').length;
+  // Letters print the offshore-derivative suffix with a bracket nothing opens ("… (SINGAPORE) PTE-ODI )"),
+  // after the name's own brackets; with no bracket before it, the start of the name may be missing.
+  if (unopened === 1 && n.includes('(') && /-\s?ODI\s?\)$/i.test(n)) return false;
+  return unopened !== 0;
 }
 
 /** Text that belongs to the page around a table (registration number, address, web or phone line), never to a name. */
