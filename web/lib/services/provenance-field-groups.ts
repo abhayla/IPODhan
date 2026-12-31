@@ -34,7 +34,6 @@ const SOURCE_WORDS: Readonly<Record<string, string>> = {
   BSE: 'From BSE',
   CHITTORGARH: 'From public sources',
   MONEYCONTROL: 'From public sources',
-  INVESTORGAIN_GMP: 'From public sources',
   // What publicSourceCode puts in place of a third-party code before it leaves the server.
   PUBLIC_SOURCES: 'From public sources',
 };
