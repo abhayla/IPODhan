@@ -24,7 +24,7 @@ just before the run; red when its `prod_sha` is not what `/api/version` serves.
 A test that failed only on the candidate in the single run may be proven to fail on both with `--repeat-runs <file>`
 (at least 100 saved runs per version; format and every refusal in `scripts/ci/release-repeat-runs.mjs`).
 
-1. Before taking the test site, also while another release holds it: run the browser lists and `live-value-check.py run
+1. Before taking the test site, also while another release holds it: make the browser lists (below) and run `live-value-check.py run
    --base <live sha> --head <C> --report <lv.json>`, then
    `node scripts/ci/release-brief.mjs --stage 1 --candidate <C> --ref <branch at C> --live-values <lv.json> ... --out <dir>`.
    It runs CI on the version and the pre-flight, reads reviews, size, secrets, rollback and migrations, and asks the test
@@ -36,6 +36,13 @@ A test that failed only on the candidate in the single run may be proven to fail
    Its brief carries stage 1's results; the release review reads it.
 
 A command without `--stage` runs everything in one go: only for a release already under way.
+
+## The two browser-test lists (requirement 14.8)
+
+`gh workflow run test.yml --ref main -f candidate=<C> -f live=<sha live serves>` runs the browser tests of both
+versions on GitHub runners (no test site, no thread, about an hour). Then, in any thread:
+`node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>` writes `<dir>/live.json` (`--tests-prod`) and
+`<dir>/candidate.json` (`--tests-candidate`). A side whose job failed did not finish and is not a pass.
 
 ## Running the check on GitHub (requirement 14.5)
 

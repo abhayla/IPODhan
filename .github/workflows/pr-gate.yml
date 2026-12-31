@@ -163,7 +163,7 @@ jobs:
         run: node --test scripts/tests/opening-day-check.test.mjs scripts/tests/promises.test.mjs
 
       - name: "Review mechanical checks (rule independent-review.md R3)"
-        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
+        run: node --test scripts/ci/tests/review-mechanical.test.mjs scripts/ci/tests/release-overlap.test.mjs scripts/ci/tests/release-brief.test.mjs scripts/ci/tests/release-known-red.test.mjs scripts/ci/tests/release-gaps.test.mjs scripts/ci/tests/release-picks.test.mjs scripts/ci/tests/release-e2e-lists.test.mjs scripts/tests/staging-due.test.mjs scripts/tests/staging-auto.test.mjs
 
       - name: "Live values check (row E-live-values-before-review)"
         run: python3 -m unittest scripts/ci/tests/test_live_value_check.py
@@ -1642,6 +1642,8 @@ jobs:
           tests/integration/merge-unmerge-roundtrip.integration.test.ts
           tests/integration/document-field-receipts.integration.test.ts
           tests/integration/relaunch-clears-admin.integration.test.ts
+          tests/integration/relaunch-clears-admin-by-type.integration.test.ts
+          tests/integration/admin-hold-not-cached.integration.test.ts
           tests/integration/postponed-relaunch-1298.integration.test.ts
           tests/integration/repair-shifted-market-holidays-1380.integration.test.ts
           tests/integration/market-holidays-reconcile.integration.test.ts

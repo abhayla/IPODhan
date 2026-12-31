@@ -315,6 +315,31 @@ _OTHER_MONTHS = (r"(?:January|February|April|June|July|August|September|October|
 _PART_COLUMN = re.compile(
     r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
     r"|\b%s\b" % _OTHER_MONTHS, re.I)
+# A half year named beside its year ("HY 2025-26*", "1H FY26", "Half year 2025-26") is no full year, though the
+# year alone reads as one ending March 31. Only the mark directly before the year counts, on the row that
+# carries the years; a mark on a row of its own is read as before (row E-part-period-stacked-heading).
+_HALF_YEAR = re.compile(
+    r"(?<![A-Za-z0-9])(?:HY|H1|1H|half[\s-]*year(?:ly)?)(?:(?=FY)|(?![A-Za-z]))[\s'’.-]*"
+    r"(?:(?:FY|F\.Y\.|Fiscal)[\s'’-]*(?:20)?\d\d|20\d\d)", re.I)
+
+
+def half_year_mark(text):
+    return bool(_HALF_YEAR.search(text))
+
+
+def _without_half_years(line, dates):
+    """`dates` read off `line`, with None for each column whose year stands behind a half-year mark."""
+    tokens = financial_ratios.period_tokens(line)
+    if [d for d, _l in tokens] != dates:
+        return dates
+    out, at = [], 0
+    for date, label in tokens:
+        end = line.find(label, at) + len(label)
+        out.append(None if half_year_mark(line[at:end]) else date)
+        at = end
+    return out
+
+
 _LONE_STUB = re.compile(r"^\s*(June|September|December)\s+(30|31),\s*$", re.I)
 
 
@@ -371,7 +396,8 @@ def _stubs_then_march(lines, i, top):
 
 
 def _header_columns(lines, row_at, count, reach, issuer):
-    """The `count` period-end dates above `lines[row_at]`, in column order, or None."""
+    """The `count` period-end dates above `lines[row_at]`, in column order, or None. A half-year column
+    that names no end date is None within the list: its figures belong to no period."""
     top = max(0, row_at - reach)
     for i in range(row_at - 1, top - 1, -1):
         line = lines[i]
@@ -441,7 +467,9 @@ def _header_columns(lines, row_at, count, reach, issuer):
                 return None
             descending = all(a > b for a, b in zip(dates, dates[1:]))
             ascending = all(a < b for a, b in zip(dates, dates[1:]))
-            return dates if descending or ascending or _stubs_then_march_years(dates) else None
+            if descending or ascending or _stubs_then_march_years(dates):
+                return _without_half_years(line, dates)
+            return None
     return None
 
 
@@ -668,6 +696,8 @@ def _borrowing_sums(page_texts, issuer):
         (n, first, columns, a, _), (_n, second, _c, b, _) = parts
         basis = _basis_at(lines, n)
         for period, x, y in zip(columns, a, b):
+            if period is None and any(columns):
+                continue
             # A table that deducts the borrowings prints them in brackets; it is no balance sheet column.
             if (x is not None or y is not None) and min(x or 0, y or 0) >= 0:
                 value = ((x or 0) + (y or 0)) * UNIT_CRORE[unit]
@@ -754,7 +784,7 @@ def _confirmed_totals(page_texts, issuer, sums):
                 continue
             basis = _basis_at(lines, n)
             for period, value in zip(columns, values):
-                if value is None:
+                if value is None or period is None:
                     continue
                 value = value * UNIT_CRORE[unit]
                 # A carried heading needs the sheet to name the same date: an undated sheet cannot check it.
@@ -790,7 +820,7 @@ def _sheet_equity(page_texts, issuer):
             values = _borrowing_values(line[m.end():])
             columns = values and _columns(lines, n, len(values), issuer)
             for period, value in zip(columns or (), values or ()):
-                if value is not None:
+                if value is not None and period is not None:
                     yield period, value * UNIT_CRORE[unit]
 
 
@@ -924,7 +954,7 @@ def _rows(page_texts):
             for n, values in _balance_totals(lines):
                 columns = _header_columns(lines, n, len(values), _STATEMENT_LINES, issuer)
                 for period, value in zip(columns or (), values):
-                    if value is not None:
+                    if value is not None and period is not None:
                         if not _pro_forma(lines, n, before):
                             yield "totalAssets", period, value * UNIT_CRORE[unit], basis, page, n, lines[n].strip(), True, False
         for n, line in enumerate(lines):
@@ -952,7 +982,7 @@ def _rows(page_texts):
                 if columns is None:
                     continue
                 for period, value in zip(columns, values):
-                    if value is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), values)):
+                    if value is None or period is None or (key == "opCashFlow" and _unsigned_outflow(m.group(0), values)):
                         continue
                     if money:
                         value = value * UNIT_CRORE[unit]

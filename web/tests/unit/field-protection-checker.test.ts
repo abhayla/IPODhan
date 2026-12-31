@@ -239,26 +239,19 @@ describe('Field Protection Checker', () => {
       expect(result.autoProtected).toBe(true);
     });
 
-    it('should use cache for field protection status', async () => {
+    it('should read the database for a field hold even when a status is cached (W8-04)', async () => {
       // Arrange
-      const cachedStatus: FieldProtectionStatus = {
-        isProtected: true,
-        reason: 'field_protected',
-        ipoLocked: false,
-        fieldProtected: true,
-        autoProtected: false,
-      };
       vi.mocked(mockRedis.get)
         .mockResolvedValueOnce(null) // IPO lock cache miss
-        .mockResolvedValueOnce(JSON.stringify(cachedStatus)); // Field cache hit
-      mockDb.limit.mockResolvedValueOnce([{ scraperLocked: false }]);
+        .mockResolvedValueOnce(JSON.stringify({ isProtected: true })); // stale field entry, never read
+      mockDb.limit.mockResolvedValueOnce([{ scraperLocked: false }]).mockResolvedValueOnce([]);
 
       // Act
       const result = await isFieldProtected('ipo-123', 'ipos', 'lotSize');
 
       // Assert
-      expect(result).toEqual(cachedStatus);
-      expect(mockDb.select).toHaveBeenCalledTimes(1); // Only IPO lock checked
+      expect(result.isProtected).toBe(false);
+      expect(mockDb.select).toHaveBeenCalledTimes(2);
     });
   });
 
