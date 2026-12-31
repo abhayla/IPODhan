@@ -81,6 +81,8 @@ export interface BlankCauseEvidence {
   answersKeptSince: string;
   /** Another site prints a value: we may not claim the document does not. No number is kept. */
   anotherSiteShows?: boolean;
+  /** A site we compare with was not read, so we do not know whether it shows a value. */
+  otherSitesUnread?: boolean;
 }
 
 export interface PickedCause {
@@ -92,9 +94,10 @@ const picked = (cause: BlankCause, proof: Record<string, unknown> = {}): PickedC
 
 export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): PickedCause {
   if (field.notShown) return picked('NOT_SHOWN_BY_US');
-  if (e.notApplicable) return picked('NOT_APPLICABLE');
-  if ((field.needs === 'fresh' && e.saleType === 'OFS_ONLY') || (field.needs === 'ofs' && e.saleType === 'FRESH_ONLY')) {
-    return picked('NOT_APPLICABLE', { saleType: e.saleType });
+  const noSuchLeg = (field.needs === 'fresh' && e.saleType === 'OFS_ONLY') || (field.needs === 'ofs' && e.saleType === 'FRESH_ONLY');
+  if (e.notApplicable || noSuchLeg) {
+    if (absenceContradicted(field, e)) return picked('UNKNOWN');
+    return picked('NOT_APPLICABLE', e.notApplicable ? {} : { saleType: e.saleType });
   }
   if (e.notAnnounced) return picked('NOT_ANNOUNCED_YET');
 
@@ -108,6 +111,15 @@ export function pickBlankCause(field: BlankCauseField, e: BlankCauseEvidence): P
   }
   if (field.inputs && e.blankInputs?.length) return picked('INPUT_MISSING', { inputs: e.blankInputs });
   return picked('UNKNOWN');
+}
+
+/**
+ * "Not applicable" and "not printed" are never claimed while another site shows a value, a site was not read, or
+ * any stored read of any document (old reads included) found one.
+ */
+function absenceContradicted(field: BlankCauseField, e: BlankCauseEvidence): boolean {
+  if (e.anotherSiteShows || e.otherSitesUnread) return true;
+  return e.documents.some((d) => (field.reader ?? []).some((n) => d.answers?.[n]?.s === 'VALUE'));
 }
 
 /** The cause the stored documents prove, or null when they prove none. */
@@ -141,7 +153,7 @@ function pickFromDocuments(field: BlankCauseField, e: BlankCauseEvidence): Picke
   const failed = latestAnswers.some(
     (x) => ['MISSED', 'LOW_CONFIDENCE_OCR', 'REFUSED'].includes(x.s) && !field.optionalReaderNames?.includes(x.name),
   );
-  if (!failed && !e.anotherSiteShows && !answered('VALUE')) {
+  if (!failed && !absenceContradicted(field, e)) {
     const absent = latestAnswers.find((x) => x.s === 'STATED_NOT_PRINTED' && isStatedAbsenceReason(x.r));
     if (absent) {
       const cause = NOTHING_TO_STATE_REASONS.has(absent.r!) ? 'NOT_APPLICABLE' : 'NOT_PRINTED';

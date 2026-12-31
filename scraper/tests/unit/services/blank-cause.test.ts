@@ -250,3 +250,42 @@ describe('causes with no hand-checked real case yet', () => {
     expect(pickBlankCause(RISK, ev({ filingDisagrees: { documentId: 'd', page: 3 } })).cause).toBe('UNKNOWN');
   });
 });
+
+describe('never absent or not applicable while anything says otherwise (review of PR 2603, B1 to B3)', () => {
+  const legs = [
+    ['seller', 'FRESH_ONLY'],
+    ['seller.*.shares', 'FRESH_ONLY'],
+    ['ofs', 'FRESH_ONLY'],
+    ['obj', 'OFS_ONLY'],
+  ] as const;
+
+  it.each(legs)('B1 %s (%s): another site shows a value -> UNKNOWN', (key, saleType) => {
+    expect(pickBlankCause(get(key), ev({ saleType, anotherSiteShows: true })).cause).toBe('UNKNOWN');
+    expect(pickBlankCause(get(key), ev({ notApplicable: true, anotherSiteShows: true })).cause).toBe('UNKNOWN');
+  });
+
+  it.each([
+    ['ofs', 'ofs_shares', { saleType: 'FRESH_ONLY' as const }],
+    ['seller', 'selling_shareholders', { saleType: 'FRESH_ONLY' as const }],
+    ['emp_disc', 'employee_discount', { notApplicable: true }],
+    ['mm_name', 'market_maker_name', { notApplicable: true }],
+  ])('B2 %s: our own current document holds a value -> UNKNOWN', (key, name, over) => {
+    const documents = [rhp({ answers: { [name]: { s: 'VALUE' } } })];
+    expect(pickBlankCause(get(key), ev({ ...over, documents })).cause).toBe('UNKNOWN');
+  });
+
+  it('B3 a site that did not load blocks both claims', () => {
+    const documents = [rhp({ answers: { risk_factors: { s: 'STATED_NOT_PRINTED', r: REASON } } })];
+    expect(pickBlankCause(RISK, ev({ documents, otherSitesUnread: true })).cause).toBe('UNKNOWN');
+    expect(pickBlankCause(RISK, ev({ notApplicable: true, otherSitesUnread: true })).cause).toBe('UNKNOWN');
+    expect(pickBlankCause(get('seller'), ev({ saleType: 'FRESH_ONLY', otherSitesUnread: true })).cause).toBe('UNKNOWN');
+  });
+
+  it('B3 a stored value in a document awaiting a re-read blocks NOT_PRINTED', () => {
+    const documents = [
+      doc('PROSPECTUS', { risk_factors: { s: 'STATED_NOT_PRINTED', r: REASON } }),
+      doc('RHP', { risk_factors: { s: 'VALUE' } }, false),
+    ];
+    expect(pickBlankCause(RISK, ev({ documents })).cause).not.toBe('NOT_PRINTED');
+  });
+});

@@ -20,6 +20,8 @@ export interface CollectInput {
   /** Unresolved field_extraction_failures of this IPO. */
   failures: ReadonlyArray<{ tableName: string; fieldName: string; ruleId: string; cause: string }>;
   answersKeptSince: string;
+  /** How the audit's read of each comparison site ended: 'read', 'no page' or 'unread'. */
+  sites: { chittorgarh?: string; ipowatch?: string };
 }
 
 export interface BlankCauseRow extends PickedCause {
@@ -103,6 +105,9 @@ export function documentEvidence(d: StoredDocument, answersKeptSince: string): B
 export function collectBlankCauses(input: CollectInput): BlankCauseRow[] {
   const blank = new Set(Object.entries(input.fields).filter(([, f]) => isBlank(f)).map(([k]) => k));
   const sale = saleType(input.fields);
+  // Chittorgarh must have been read. ipowatch's address is guessed from our slug, so a missing page there is normal.
+  const { chittorgarh, ipowatch } = input.sites;
+  const otherSitesUnread = chittorgarh !== 'read' || (ipowatch !== 'read' && ipowatch !== 'no page');
   const rows: BlankCauseRow[] = [];
   for (const field of BLANK_CAUSE_FIELDS.values()) {
     const page = field.page61;
@@ -128,6 +133,7 @@ export function collectBlankCauses(input: CollectInput): BlankCauseRow[] {
       blankInputs,
       answersKeptSince: input.answersKeptSince,
       anotherSiteShows,
+      otherSitesUnread,
     });
     rows.push({ fieldKey: field.key, anotherSiteShows, ...picked });
   }

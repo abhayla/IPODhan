@@ -6,7 +6,7 @@ const doc = (type: string, answers: Record<string, { s: string }>) => ({
 });
 const run = (over: Partial<CollectInput>) =>
   Object.fromEntries(
-    collectBlankCauses({ fields: {}, documents: [doc('RHP', {})], failures: [], answersKeptSince: '2026-12-27T00:00:00.000Z', ...over }).map((r) => [r.fieldKey, r]),
+    collectBlankCauses({ fields: {}, documents: [doc('RHP', {})], failures: [], answersKeptSince: '2026-12-27T00:00:00.000Z', sites: { chittorgarh: 'read', ipowatch: 'no page' }, ...over }).map((r) => [r.fieldKey, r]),
   );
 const blank = { class: 'fail_no_proof' };
 
@@ -120,5 +120,15 @@ describe('collectBlankCauses', () => {
     const rule = { class: 'not_applicable', reason: 'mainboard issues have no market maker' };
     expect(run({ fields: { marketMakerName: rule } }).mm_name!.cause).toBe('NOT_APPLICABLE');
     expect(run({ fields: { marketMakerName: blank }, documents: [] }).mm_name!.cause).not.toBe('NOT_APPLICABLE');
+  });
+
+  it.each([
+    [{ chittorgarh: 'unread', ipowatch: 'read' }],
+    [{ chittorgarh: 'no page', ipowatch: 'read' }],
+    [{ chittorgarh: 'read', ipowatch: 'unread' }],
+    [{}],
+  ])('a rule is not trusted when the other sites were not read: %o', (sites) => {
+    const rule = { class: 'not_applicable', reason: 'mainboard issues have no market maker' };
+    expect(run({ fields: { marketMakerName: rule }, sites }).mm_name!.cause).toBe('UNKNOWN');
   });
 });

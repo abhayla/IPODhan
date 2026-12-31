@@ -57,7 +57,7 @@ async function main(): Promise<number> {
   if (!process.env.DATABASE_URL) { console.log('REFUSED: DATABASE_URL not set'); return 2; }
   const audit = JSON.parse(readFileSync(report, 'utf8')) as {
     summary?: { base?: string; date?: string };
-    results: { slug: string; fields?: Record<string, AuditedField> }[];
+    results: { slug: string; chittorgarh?: string; ipowatch?: string; fields?: Record<string, AuditedField> }[];
   };
   const { base, date } = audit.summary ?? {};
   const today = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // IST calendar day, as the audit writes it
@@ -107,6 +107,7 @@ async function main(): Promise<number> {
       )).rows;
       const rows = collectBlankCauses({
         fields: result.fields,
+        sites: { chittorgarh: result.chittorgarh, ipowatch: result.ipowatch },
         documents: docs.map((d) =>
           documentEvidence(
             {
