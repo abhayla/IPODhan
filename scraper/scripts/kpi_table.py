@@ -315,25 +315,21 @@ _OTHER_MONTHS = (r"(?:January|February|April|June|July|August|September|October|
 _PART_COLUMN = re.compile(
     r"\b(?:three|six|nine)[\s-]*months?\b|\bhalf[\s-]*year|\bquarter\b|\bstub\b|\b(?:H[12]|Q[1-4]|9M|6M|3M)\b"
     r"|\b%s\b" % _OTHER_MONTHS, re.I)
-# Part-year marks `_PART_COLUMN` does not name: "HY 2025-26", "1H FY26", "H1FY26", "9MFY26". Read one column at a time.
+# Part-year marks `_PART_COLUMN` does not name: "HY 2025-26", "H.Y.", "1H FY26", "H1FY26", "9MFY26", "6 months". One column at a time.
 _UNNAMED_PART = re.compile(
-    r"(?<![A-Za-z0-9])(?:HY|1H|2H)(?![A-Za-z])|(?<![A-Za-z0-9])(?:H[12]|9M|6M|3M)(?=FY)")
+    r"(?<![A-Za-z0-9])(?:H\.Y\.|HYE|HY|Hy|1H|2H)(?![A-Za-z])|(?<![A-Za-z0-9])(?:H[12]|9M|6M|3M)(?=FY)"
+    r"|(?<![A-Za-z0-9])[369][\s-]*[Mm]onths?(?![A-Za-z])")
 # What may stand between such a mark and the year it belongs to.
-_MARK_TO_YEAR = re.compile(r"[\s'\u2019-]*(?:FY|F\.Y\.|Fiscal)?[\s'\u2019-]*", re.I)
-_YEAR_LABEL = re.compile(r"(?<![A-Za-z])(?:FY|F\.Y\.|Fiscal)(?![A-Za-z])", re.I)
-# What a row of column headings may hold besides its marks and years.
-_HEADING_WORDS = re.compile(r"\b(?:particulars|units?|kpis?|metrics?|as|at|for|the|on)\b", re.I)
+_MARK_TO_YEAR = re.compile(r"[\s'\u2019.-]*(?:FY|F\.Y\.|Fiscal)?[\s'\u2019-]*", re.I)
+# A title or a sentence that mentions a part year is no column heading. "As at and for the HY" is one.
+_SENTENCE = re.compile(
+    r"\b(?:are|is|was|were|below|above|given|shown|following|our|which|has|have|with)\b|\band\b(?!\s+(?:for|as|year)\b)",
+    re.I)
 
 
 def _heads_columns(line):
     """A part-year mark on a row of column headings, not one a title or a sentence merely mentions."""
-    marks = len(_UNNAMED_PART.findall(line))
-    if not marks:
-        return False
-    if marks + len(_YEAR_LABEL.findall(line)) >= 2:
-        return True
-    rest = _HEADING_WORDS.sub("", _YEAR_LABEL.sub("", _UNNAMED_PART.sub("", line)))
-    return not re.search(r"[A-Za-z]", rest)
+    return bool(_UNNAMED_PART.search(line)) and not _SENTENCE.search(line)
 
 
 # A column of a part year: it holds no full year's figure.
@@ -422,7 +418,7 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if _other_company(line, issuer) and not financial_ratios.period_tokens(line):
             return None
         near = " ".join(lines[max(top, i - 4):min(row_at, i + 5)])
-        marked = _part_year_columns(line, count) if _UNNAMED_PART.search(line) else None
+        marked = _part_year_columns(line, count) if _heads_columns(line) else None
         if marked and PART_PERIOD in marked:
             full = [d for d in marked if d is not PART_PERIOD]
             others = lines[max(top, i - 2):i] + lines[i + 1:row_at]

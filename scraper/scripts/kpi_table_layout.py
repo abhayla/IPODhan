@@ -378,6 +378,7 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
     if K._names_a_company(over, issuer):
         return None
     cells = [[] for _ in centres]
+    marked = set()  # columns a part-year mark stands in, from heading rows only
     # "For the financial year ended March 31," over bare years: every column is a March year end.
     whole = " ".join(rows[i].text for i in band)
     months = {m.group("month")[:3].lower() for m in K._MONTH_MARK.finditer(whole)}
@@ -398,10 +399,14 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
                 under = [0]
             for n in under:
                 cells[n].append(text)
+                if K._heads_columns(rows[i].text) and K._UNNAMED_PART.search(text):
+                    marked.add(n)
     dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
     # "HY 2025-26" is left out of its table: its column holds no full year, and the others still read.
-    part_marked = {n for n, c in enumerate(cells)
-                   if K._UNNAMED_PART.search(" ".join(c)) and not K._MONTH_MARK.search(" ".join(c))}
+    part_marked = {n for n in marked if not K._MONTH_MARK.search(" ".join(cells[n]))}
+    # A mark on a heading row that stands over no column: which year is the part year is unknown.
+    if not part_marked and any(K._heads_columns(r.text) for r in rows[max(0, band[0] - 2):row_at]):
+        return None
     for n in part_marked:
         dates[n] = None
     _date_the_comparative(dates, cells)

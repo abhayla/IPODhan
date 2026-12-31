@@ -70,3 +70,58 @@ def test_period_ended_before_fiscal_years_is_the_neighbour_columns_wrap_and_keep
     # Carlsberg, Encube, Atomberg print "period ended Fiscal 2026 Fiscal 2025": Fiscal 2026 is a whole year.
     rows = _rows("Particulars period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\nRoE (%) 20.28 34.24 19.71")
     assert rows["2026-03-31"]["roe"] == 20.28
+
+
+# Both readers together, as the extractor runs them: a text refusal must not be refilled by word position.
+def _both(*heads, columns=("FY 2025-26", "FY 2024-25", "FY 2023-24"), values=("20.28", "34.24", "19.71"),
+          below=(), pages=2):
+    def words(line, x, top):
+        out = []
+        for part in line.split(" "):
+            out.append((x, x + 5 * len(part), top, top + 10, part))
+            x += 5 * len(part) + 3
+        return out
+
+    lines = [(20, "Restated KPIs 2025")] + list(heads)
+    tops = [20 + 12 * n for n in range(len(lines))]
+    ws = [w for (x, text), top in zip(lines, tops) for w in words(text, x, top)]
+    top = tops[-1] + 12
+    ws += words("Particulars", 20, top) + [w for x, c in zip((250, 340, 430), columns) for w in words(c, x, top)]
+    for x, text in below:
+        top += 11
+        ws += words(text, x, top)
+    top += 14
+    ws += words("RoE (%)", 20, top) + [w for x, v in zip((250, 340, 430), values) for w in words(v, x, top)]
+    text = "\n".join(r.text for r in kpi_table_layout.build_rows(ws))
+    rows, _ = kpi_table_layout.period_rows([{"i": n, "words": ws, "text": text} for n in range(1, pages + 1)])
+    return {r["periodEnd"]: r.get("roe") for r in rows if r.get("roe") is not None}
+
+
+FULL = {"2026-03-31": 20.28, "2025-03-31": 34.24, "2024-03-31": 19.71}
+
+
+def test_both_readers_keep_full_years_under_a_sentence_that_mentions_a_half_year():
+    for title in ("The KPIs for HY 2025-26 and FY 2024-25 are given below",
+                  "Restated KPIs of our Company (HY and annual) 2025",
+                  "The ratios for HY 2025-26 and three Fiscals are below"):
+        for x in (20, 250):
+            assert _both((x, title)) == FULL, (title, x)
+
+
+def test_both_readers_never_refill_the_year_under_a_half_year_heading_row():
+    for head in ("Particulars HY", "Ratio HY", "HY ended", "Particulars Unit HY Audited", "As at and for the HY ended"):
+        rows = _both((20, head), columns=("2025-26", "2024-25", "2023-24"))
+        assert "2026-03-31" not in rows, head
+    assert "2026-03-31" not in _both(below=[(250, "(HY)")])
+    assert "2026-03-31" not in _both((20, "Particulars HY"))
+
+
+def test_both_readers_read_hrs_without_its_half_year():
+    rows = _both(columns=("HY 2025-26*", "FY 2024-25", "FY 2023-24"))
+    assert rows == {"2025-03-31": 34.24, "2024-03-31": 19.71}
+
+
+def test_other_spellings_of_a_part_year_are_not_a_full_year():
+    for mark in ("H.Y.", "Hy", "HYE", "6 months", "6-month"):
+        rows = _both(columns=(mark + " FY26", "FY 2024-25", "FY 2023-24"))
+        assert "2026-03-31" not in rows, mark
