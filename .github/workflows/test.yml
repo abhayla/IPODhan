@@ -113,6 +113,9 @@ jobs:
       # A failing test is a result, not a failed run. Whether the run finished is judged by the next step.
       - name: Run the browser tests to the end
         working-directory: app/web
+        # production-verification.spec.ts reads the live site unless told otherwise; here it must read this version.
+        env:
+          PROD_BASE_URL: http://localhost:3000
         run: |
           args=(-c playwright.release.config.ts --project=chromium --project=phone-360 --trace off)
           PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/listing.json" npx playwright test "${args[@]}" --list --reporter=json > /dev/null

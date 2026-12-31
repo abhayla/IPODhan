@@ -1,6 +1,7 @@
 // Requirement 14.8: the two browser-test lists of a release come from a workflow run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildList, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
@@ -85,4 +86,11 @@ test('both lists travel through a job log and come back unchanged; a cut log is 
   lines.splice(2, 1);
   assert.throws(() => unpack(lines.join('\n')), /candidate|live/);
   assert.throws(() => unpack(prefix(pack('live', live))), /no list for candidate/);
+});
+
+// production-verification.spec.ts defaults to https://ipodhan.com, which would judge the live site on both sides.
+test('the release browser job points every browser test at the version it built', () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/test.yml', import.meta.url), 'utf8');
+  const job = workflow.slice(workflow.indexOf('  release-browser:'), workflow.indexOf('\n  lint:'));
+  assert.match(job, /Run the browser tests to the end[\s\S]*PROD_BASE_URL: http:\/\/localhost:3000/);
 });
