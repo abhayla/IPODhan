@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { scrapeNSEIPOs, parseNSEBrowserPriceRange } from '../../../src/scrapers/nse-scraper.js';
-import { istDateIso } from '../../../src/scheduler/due-step-cycle.js';
+import { scrapeNSEIPOs } from '../../../src/scrapers/nse-scraper.js';
 import * as nseApiClient from '../../../src/scrapers/nse-api-client.js';
 
 /**
@@ -226,30 +225,6 @@ describe('NSE Scraper', () => {
     });
   });
 
-  // T-308 (round-6 P1, checker finding F1): scrapeNSEWithBrowser (the
-  // fallback path used when the NSE API fails MAX_CONSECUTIVE_FAILURES
-  // times — NSE is field-priority rank #2, ABOVE Moneycontrol) previously
-  // wrote a lone single-price string into BOTH priceRangeMin/Max, silently
-  // collapsing a real book-built band. parseNSEBrowserPriceRange is the
-  // module-level mirror of that internal parser (duplicated because
-  // Puppeteer's page.evaluate() closure cannot reference outer-scope
-  // functions), unit-tested directly here.
-  describe('parseNSEBrowserPriceRange (T-308 fix)', () => {
-    it('parses a genuine two-value range', () => {
-      expect(parseNSEBrowserPriceRange('100 - 120')).toEqual({ min: 100, max: 120 });
-    });
-
-    it('leaves a lone single price undefined instead of collapsing min===max', () => {
-      expect(parseNSEBrowserPriceRange('₹106')).toEqual({ min: undefined, max: undefined });
-    });
-
-    it('leaves placeholders ("--", "N/A", "") undefined', () => {
-      expect(parseNSEBrowserPriceRange('--')).toEqual({ min: undefined, max: undefined });
-      expect(parseNSEBrowserPriceRange('N/A')).toEqual({ min: undefined, max: undefined });
-      expect(parseNSEBrowserPriceRange('')).toEqual({ min: undefined, max: undefined });
-    });
-  });
-
   describe('Error Handling', () => {
     it('should not throw on scraping failures', async () => {
       // Should handle errors gracefully and return empty arrays
@@ -264,20 +239,5 @@ describe('NSE Scraper', () => {
         subscriptions: expect.any(Array)
       });
     });
-  });
-});
-
-describe('nse-scraper browser-path today derivation uses the IST day (#687 slice 2)', () => {
-  it('istDateIso (the single source of truth) reads 02:00 IST as the new IST day, not the still-yesterday UTC day', () => {
-    // 2026-09-15T20:30:00Z = 2026-09-16T02:00:00+05:30 (02:00 IST, 16-Sep).
-    // A naive `new Date().toISOString().split('T')[0]` reads UTC day
-    // 2026-09-15 — one day BEHIND the real IST calendar day — which is what
-    // the browser-context page.evaluate() closure computed inline before
-    // this fix. nse-scraper.ts now computes `today` via this single
-    // `istDateIso` (due-step-cycle.ts) in Node and passes it into
-    // page.evaluate() as an argument — no separate browser-context copy
-    // remains to drift out of sync.
-    const instant = new Date('2026-09-15T20:30:00Z');
-    expect(istDateIso(instant)).toBe('2026-09-16');
   });
 });

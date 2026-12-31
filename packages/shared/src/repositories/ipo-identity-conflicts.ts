@@ -8,10 +8,20 @@ const EVENT_OF_TYPE: Readonly<Record<string, string>> = {
   RIGHTS: 'RIGHTS',
   BUYBACK: 'BUYBACK_TENDER',
   TENDER: 'BUYBACK_TENDER',
+  // Debt and trust units are their own offerings too: they never enter an IPO or FPO row.
+  NCD: 'DEBT',
+  BONDS: 'DEBT',
+  // REIT and InvIT are one family: aggregators guess which from the name, so it never separates two records.
+  INVITS: 'TRUST',
+  REITS: 'TRUST',
 };
 
+const TRUST_TYPES: ReadonlySet<string> = new Set(['INVITS', 'REITS']);
+
 // No source hands these out as a default, so a record carrying one has stated it.
-const NEVER_ASSUMED: ReadonlySet<string> = new Set(['RIGHTS', 'BUYBACK', 'TENDER']);
+const NEVER_ASSUMED: ReadonlySet<string> = new Set(['RIGHTS', 'BUYBACK', 'TENDER', 'NCD', 'BONDS']);
+
+const trustType = (type: string | null | undefined) => (TRUST_TYPES.has(type ?? '') ? type : undefined);
 
 /** The type to match on: `undefined` when the source only assumed it (the 'IPO' default). */
 export function statedOfferingType(record: {
@@ -27,16 +37,37 @@ export function statedOfferingType(record: {
 /**
  * True when the record and the row are different corporate events (or one is an event and the other
  * is not). IPO<->FPO reclassification keeps resolving to the same row (see
- * `guardSmeOfferingTypeAgainstFpo`). Either side unset means "no information", never a conflict.
+ * `guardSmeOfferingTypeAgainstFpo`). Either side unset means "no information", never a conflict,
+ * except against a debt row: a record read as an IPO or FPO, even only by default, is a new offering.
+ * A record read as a REIT or InvIT is compared by that reading. A trust row keeps taking an unstated IPO
+ * record, because aggregators list REIT and InvIT issues as IPOs.
  */
 export function offeringEventConflict(
   identityOfferingType: string | null | undefined,
-  candidateOfferingType: string | null | undefined
+  candidateOfferingType: string | null | undefined,
+  detectedOfferingType?: string | null
 ): boolean {
-  if (!identityOfferingType || !candidateOfferingType) {
+  const recordType = identityOfferingType || trustType(detectedOfferingType);
+  if (!recordType && EVENT_OF_TYPE[candidateOfferingType ?? ''] === 'DEBT') {
+    return detectedOfferingType === 'IPO' || detectedOfferingType === 'FPO';
+  }
+  if (!recordType || !candidateOfferingType) {
     return false;
   }
-  return (EVENT_OF_TYPE[identityOfferingType] ?? null) !== (EVENT_OF_TYPE[candidateOfferingType] ?? null);
+  return (EVENT_OF_TYPE[recordType] ?? null) !== (EVENT_OF_TYPE[candidateOfferingType] ?? null);
+}
+
+/**
+ * A REIT or InvIT record matching an IPO or FPO row: the row is probably the trust stored under the wrong
+ * type, so the record is held for review rather than given a second page or written over the row.
+ */
+export function trustMeetsIpoRow(
+  identityOfferingType: string | null | undefined,
+  candidateOfferingType: string | null | undefined,
+  detectedOfferingType?: string | null
+): boolean {
+  const recordType = identityOfferingType || trustType(detectedOfferingType);
+  return TRUST_TYPES.has(recordType ?? '') && (candidateOfferingType === 'IPO' || candidateOfferingType === 'FPO');
 }
 
 /**

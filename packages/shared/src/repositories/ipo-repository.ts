@@ -346,6 +346,7 @@ export function isWordBoundaryPrefixMatch(normalizedA: string, normalizedB: stri
 export interface NormalizedNameNarrowing {
   segment?: 'MAINBOARD' | 'SME' | null;
   offeringType?: string | null;
+  detectedOfferingType?: string | null;
   /** The row an ISIN / symbol / alias tier already bound; a stronger signal than the name. */
   keyBoundId?: string | null;
 }
@@ -807,7 +808,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
           if (keyRow) return keyRow;
         } else {
           const narrowed = rawMatches.filter(
-            (m: IPO) => !segmentsConflict(narrowing.segment, m.segment) && !offeringEventConflict(narrowing.offeringType, m.offeringType)
+            (m: IPO) => !segmentsConflict(narrowing.segment, m.segment) && !offeringEventConflict(narrowing.offeringType, m.offeringType, narrowing.detectedOfferingType)
           );
           // Every row separated from the record: return the first so the resolver declines it with
           // its own segment / OFS log lines (identical outcome to a single conflicting row).
