@@ -15,7 +15,7 @@ import {
   pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
-  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, toJudge,
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, snapshotScope, toJudge,
 } from '../lib/release-values.mjs';
 
 const socialWorth = {
@@ -464,4 +464,11 @@ test('the script refuses a missing before snapshot with a plain reason and a non
   } finally {
     server.close();
   }
+});
+
+test('an IPO that was in scope before the deploy stays required, so one the data run removes is never a pass', () => {
+  const before = shot(LIVE, '2027-01-01T04:00:00Z');
+  before['old-ipo'] = { ipo: { status: 'LISTED', closeDate: '2026-12-09' } };
+  assert.deepEqual(snapshotScope(before), boards);
+  assert.deepEqual(snapshotScope(null), []);
 });

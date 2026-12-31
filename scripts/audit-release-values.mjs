@@ -39,7 +39,7 @@ import { pageText } from './lib/page-completeness.mjs';
 import { pageRules } from './lib/page-rules.mjs';
 import { markNotRead, readFilings, zipPdfs } from './lib/release-documents.mjs';
 import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize,
-  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, renderDeploy, toJudge } from './lib/release-values.mjs';
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, renderDeploy, snapshotScope, toJudge } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -274,7 +274,7 @@ if (args['test-before']) {
   if (!args.candidate) { console.error('--test-before needs --candidate <sha>'); process.exit(2); }
   testBefore = existsSync(args['test-before']) ? readJson(args['test-before']) : null;
   const live = await servedVersion(args.prod);
-  const required = [...new Set([...(await scopeSlugs(args.prod)), ...(await scopeSlugs(args.staging))])];
+  const required = [...new Set([...snapshotScope(testBefore), ...(await scopeSlugs(args.prod)), ...(await scopeSlugs(args.staging))])];
   const prodSlugs = (await currentSlugs(args.prod)).map((r) => r.slug);
   before = await snapshot(args.prod, prodSlugs);
   testAfter = await stampedSnapshot(args.staging, [...new Set([...prodSlugs, ...required])]);

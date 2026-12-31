@@ -562,6 +562,14 @@ export function inReleaseScope(row, today) {
   return row.status === 'OPEN' || row.status === 'UPCOMING' || dayOf(row.closeDate) >= cutoff;
 }
 
+/** What was in scope when the snapshot was taken (IST day): still owed afterwards, even if no list names it now. */
+export function snapshotScope(shot) {
+  const { [SNAPSHOT_META]: meta, ...ipos } = shot ?? {};
+  if (!meta?.takenAt) return [];
+  const day = new Date(Date.parse(meta.takenAt) + 330 * 60_000).toISOString().slice(0, 10);
+  return Object.entries(ipos).filter(([, d]) => d?.ipo && inReleaseScope(d.ipo, day)).map(([slug]) => slug);
+}
+
 export const sameSha = (a, b) => !!a && !!b && Math.min(a.length, b.length) >= 7 && (a.startsWith(b) || b.startsWith(a));
 
 /** Why the two readings cannot be compared; none means they can. Every line here makes the run untrusted. */
