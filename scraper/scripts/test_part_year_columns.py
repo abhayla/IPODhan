@@ -51,3 +51,22 @@ def test_position_reader_leaves_only_the_half_year_column_out():
     columns = kpi_table_layout.value_columns(kpi_table_layout.split_row(rows[1])[1], False)
     dates = kpi_table_layout.header_columns(rows, 1, columns, 30, "")
     assert dates == [kpi_table.PART_PERIOD, (2025, 3, 31), (2024, 3, 31)]
+
+
+def test_a_title_that_only_mentions_a_half_year_keeps_the_full_years():
+    rows, _ = kpi_table.period_rows(
+        [(n, "Restated KPIs of our Company (HY and annual) 2025\nParticulars FY 2025-26 FY 2024-25 FY 2023-24\n"
+             "RoE (%) 20.28 34.24 19.71") for n in (1, 2)])
+    assert [r["periodEnd"] for r in rows] == ["2026-03-31", "2025-03-31", "2024-03-31"]
+
+
+def test_a_title_mentioning_the_half_year_does_not_cost_hrs_its_full_years():
+    rows = _rows(HRS.replace("Particulars", "The ratios for HY 2025-26 and three Fiscals are below\nParticulars"))
+    assert "2026-03-31" not in rows
+    assert rows["2025-03-31"]["roe"] == 34.24
+
+
+def test_period_ended_before_fiscal_years_is_the_neighbour_columns_wrap_and_keeps_the_year():
+    # Carlsberg, Encube, Atomberg print "period ended Fiscal 2026 Fiscal 2025": Fiscal 2026 is a whole year.
+    rows = _rows("Particulars period ended Fiscal 2026 Fiscal 2025 Fiscal 2024\nRoE (%) 20.28 34.24 19.71")
+    assert rows["2026-03-31"]["roe"] == 20.28

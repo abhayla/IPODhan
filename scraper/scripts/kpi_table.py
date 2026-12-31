@@ -320,6 +320,22 @@ _UNNAMED_PART = re.compile(
     r"(?<![A-Za-z0-9])(?:HY|1H|2H)(?![A-Za-z])|(?<![A-Za-z0-9])(?:H[12]|9M|6M|3M)(?=FY)")
 # What may stand between such a mark and the year it belongs to.
 _MARK_TO_YEAR = re.compile(r"[\s'\u2019-]*(?:FY|F\.Y\.|Fiscal)?[\s'\u2019-]*", re.I)
+_YEAR_LABEL = re.compile(r"(?<![A-Za-z])(?:FY|F\.Y\.|Fiscal)(?![A-Za-z])", re.I)
+# What a row of column headings may hold besides its marks and years.
+_HEADING_WORDS = re.compile(r"\b(?:particulars|units?|kpis?|metrics?|as|at|for|the|on)\b", re.I)
+
+
+def _heads_columns(line):
+    """A part-year mark on a row of column headings, not one a title or a sentence merely mentions."""
+    marks = len(_UNNAMED_PART.findall(line))
+    if not marks:
+        return False
+    if marks + len(_YEAR_LABEL.findall(line)) >= 2:
+        return True
+    rest = _HEADING_WORDS.sub("", _YEAR_LABEL.sub("", _UNNAMED_PART.sub("", line)))
+    return not re.search(r"[A-Za-z]", rest)
+
+
 # A column of a part year: it holds no full year's figure.
 PART_PERIOD = False
 
@@ -410,7 +426,7 @@ def _header_columns(lines, row_at, count, reach, issuer):
         if marked and PART_PERIOD in marked:
             full = [d for d in marked if d is not PART_PERIOD]
             others = lines[max(top, i - 2):i] + lines[i + 1:row_at]
-            if not full or any(d[1] != 3 for d in full) or _UNNAMED_PART.search(" ".join(others)) \
+            if not full or any(d[1] != 3 for d in full) or any(map(_heads_columns, others)) \
                     or _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])) \
                     or _names_a_company(lines[max(0, i - 6):i + 1], issuer) \
                     or not (all(a > b for a, b in zip(full, full[1:])) or all(a < b for a, b in zip(full, full[1:]))):
@@ -474,7 +490,7 @@ def _header_columns(lines, row_at, count, reach, issuer):
             # cell short (wrapped), or these years head a table above, and every figure would move a column.
             if all(d[1] == 3 for d in dates) and _PART_COLUMN.search(" ".join(lines[max(top, i - 2):row_at])):
                 return None
-            if all(d[1] == 3 for d in dates) and _UNNAMED_PART.search(" ".join(lines[max(top, i - 2):row_at])):
+            if all(d[1] == 3 for d in dates) and any(map(_heads_columns, lines[max(top, i - 2):row_at])):
                 return None
             if _names_a_company(lines[max(0, i - 6):i + 1], issuer):
                 return None
