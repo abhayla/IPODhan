@@ -153,8 +153,12 @@
  *
  * '@2026-12-30a' (the reader release after C39): the advert's holding and market cap with wrapped
  * borrowings rows (2B.14). Anchor letters are not listed: their reader did not change.
+ *
+ * '@2026-12-31a' (reader release E-release-anchor-names): anchor investor names are read from the
+ * row's own cell (2B.11). Only anchor letters are listed; the half-year ratio fix of the same release
+ * is applied to the one affected IPO by a named re-read.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-30a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-31a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -268,6 +272,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-27a': ['RHP', 'DRHP', 'PROSPECTUS', 'PRICE_BAND_AD', 'ANCHOR_ALLOCATION_REPORT'],
   // Advert holding, market cap and wrapped borrowings (PR 2341 put back).
   'extract_filing.py@2026-12-30a': ['RHP', 'PROSPECTUS', 'PRICE_BAND_AD'],
+  // Anchor investor names read whole, or blank (2B.11).
+  'extract_filing.py@2026-12-31a': ['ANCHOR_ALLOCATION_REPORT'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {
