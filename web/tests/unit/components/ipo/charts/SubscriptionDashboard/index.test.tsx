@@ -232,3 +232,31 @@ describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
     expect(screen.queryByText(/not from the exchange/)).not.toBeInTheDocument();
   });
 });
+
+// Oswal Cables and Transline Technologies, closed 30 Dec 2026 (E-final-pass-gaps-30dec): the text each page gives
+// once no mark is taken from Chittorgarh's 17:54 table.
+describe.each([
+  ['Oswal Cables', 5.89],
+  ['Transline Technologies', 12.2],
+])('SubscriptionDashboard: %s after closing', (companyName, total) => {
+  const show = (timestamp: string, finality: { state: 'unconfirmed' } | { state: 'confirmed' }) => {
+    const reading = { id: 's', timestamp, totalSubscription: total };
+    render(<SubscriptionDashboard subscriptions={[reading]} latestSubscription={reading} companyName={companyName} closeDate={new Date('2026-12-30')} status="CLOSED" finality={finality} />);
+  };
+
+  it.each([
+    ['the 18:03 reading', '2026-12-30T12:33:00.000Z', '30 Dec, 6:03 PM IST'],
+    ["the exchange's later answer, seen once", '2026-12-30T13:30:00.000Z', '30 Dec, 7:00 PM IST'],
+  ])('%s: not yet confirmed', (_n, timestamp, time) => {
+    show(timestamp, { state: 'unconfirmed' });
+
+    expect(screen.getByText(/not yet confirmed as final/)).toHaveTextContent(`Reading of ${time}, not yet confirmed as final, for ${companyName}`);
+    expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
+  });
+
+  it('the later answer confirmed: final', () => {
+    show('2026-12-30T13:30:00.000Z', { state: 'confirmed' });
+
+    expect(screen.getByText(/Final subscription data/)).toHaveTextContent(`Final subscription data for ${companyName}`);
+  });
+});

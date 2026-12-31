@@ -154,6 +154,15 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh offer fill on real Postgres', () => 
     expect(await deps.confirmSubscription!(c, reading, { reservation: [], marketMakerShares: null } as never, new Date('2026-12-11T03:00:00Z'))).toBe(confirmed);
   });
 
+  it('never confirms a reading the exchange gave no time for, however late it was stored (E-final-pass-gaps-30dec)', async () => {
+    const [{ id }] = await db.insert(schema.subscriptions).values({ ipoId: IPO_ID, timestamp: new Date('2026-12-11T01:00:00Z'), totalSubscription: '1.06', scope: 'NSE_ONLY' } as never).returning();
+    await markReading(marks(), IPO_ID, 'NSE', id, '2026-12-11T01:00:00.000Z', true);
+    const deps = makeChittorgarhOfferFillDeps({ db: db as never, redis: noRedis, fetchHtml: async () => HTML, logger: silent });
+    const c = { ipoId: IPO_ID, slug: 'd94-offer-test', companyName: NAME, verifierUrl: 'https://www.chittorgarh.com/ipo/x-ipo/1/', status: 'CLOSED', closeDate: '2026-12-10' };
+    const reading = { ipoCompanyName: NAME, totalSubscription: 1.06, timestamp: '2026-12-10T12:23:00.000Z' } as never;
+    expect(await deps.confirmSubscription!(c, reading, { reservation: [], marketMakerShares: null } as never, new Date('2026-12-11T03:00:00Z'))).toBe(false);
+  });
+
   const exchangeReading = (totalSubscription: number) => ({
     ipoCompanyName: NAME, totalSubscription, totalSharesBid: Math.round(totalSubscription * 1000), sharesOffered: 1000,
     timestamp: '2026-12-10T11:30:00.000Z',

@@ -1,4 +1,5 @@
 import type { IPORepository, SubscriptionRepository, FinancialDataRepository, IPOInsert, SubscriptionInsert, FinancialDataInsert, IPO } from '@ipodhan/shared';
+import { ownReadingLineage } from './final-subscription-marks.js';
 import { subscriptionContext, subscriptionRows } from './subscription-new-field.js';
 import { clearableIposSqlColumn } from './filing-clearable-columns.js';
 import { gateWrite, gateNewFieldWrite, gateStoredNewFields, withoutRefused, fieldsToDrop, isDocumentClaim, WriteGateRefusedError, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
@@ -2909,9 +2910,12 @@ export async function createSubscriptionSnapshot(
   if (scrapedSubscription.computedFromBids) {
     // The snapshot is stored either way; a lost note must not fail the write.
     try {
-      await (options.fieldSources ?? getFieldSourcesRepository()).trackFieldUpdate({
+      const marks = options.fieldSources ?? getFieldSourcesRepository();
+      // This note moves the mark to the new snapshot, so it must drop what was said about the earlier one.
+      const prior = await marks.findByField?.(ipoId, 'subscriptions', 'totalSubscription');
+      await marks.trackFieldUpdate({
         ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }, updatedBy: 'BSE_BIDS_COMPUTED',
+        dataLineage: ownReadingLineage(prior, result, { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }) as Record<string, unknown>, updatedBy: 'BSE_BIDS_COMPUTED',
       });
     } catch (error) {
       logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'computed subscription total was stored but not marked as computed');

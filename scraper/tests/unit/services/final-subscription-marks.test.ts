@@ -2,7 +2,7 @@
 // and which time and source the mark keeps.
 import { describe, it, expect } from 'vitest';
 import { subscriptionFinality, SUBSCRIPTION_CONFIRMED_METHOD } from '../../../../packages/shared/src/utils/subscription-finality';
-import { confirmReading, isLaterIstDay, isSettled, isTimedAfterExchangeClose, markReading, type MarkStore } from '../../../src/services/final-subscription-marks.js';
+import { confirmReading, isLaterIstDay, isUntimedReading, isSettled, isTimedAfterExchangeClose, markReading, type MarkStore } from '../../../src/services/final-subscription-marks.js';
 import { buildFinalSubscriptionPassDeps, FINAL_PASS_REASK_DAYS, runFinalSubscriptionPass, type FinalPassDeps } from '../../../src/scheduler/final-subscription-pass.js';
 import { transformActiveCategorySubscription } from '../../../src/scrapers/nse-subscription-parser.js';
 
@@ -138,5 +138,16 @@ describe('the attempt count (W6)', () => {
     } as never);
     await deps.claimAttempt('a');
     expect(ttl).toBeGreaterThan(FINAL_PASS_REASK_DAYS * 86_400);
+  });
+});
+
+describe('isUntimedReading (E-final-pass-gaps-30dec)', () => {
+  it.each([
+    ['this reading, no exchange time', { snapshotId: 's', untimed: true }, true],
+    ['another reading', { snapshotId: 'old', untimed: true }, false],
+    ['this reading, timed', { snapshotId: 's', untimed: null }, false],
+    ['no mark', null, false],
+  ])('%s', (_n, dataLineage, expected) => {
+    expect(isUntimedReading(dataLineage ? { dataLineage } : null, 's')).toBe(expected);
   });
 });

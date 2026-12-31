@@ -21,6 +21,12 @@ export interface MarkStore {
 /** No reading is called final on its own close day (R-PR2171 W2): the book may still be filling. */
 export const isLaterIstDay = (closeDate: string, now: Date): boolean => istDayIso(now) > closeDate.slice(0, 10);
 
+/** The exchange gave this reading no time of its own, so no second site can confirm it. */
+export function isUntimedReading(marker: Marker, snapshotId: string): boolean {
+  const lineage = marker?.dataLineage as { snapshotId?: string; untimed?: boolean } | null | undefined;
+  return lineage?.snapshotId === snapshotId && !!lineage.untimed;
+}
+
 /** Nothing more to ask: recorded final, or a Chittorgarh reading the exchange has agreed with. */
 export const isSettled = (f: SubscriptionFinality): boolean =>
   f.state === 'confirmed' || (f.state === 'chittorgarh' && !!f.exchangeAgreed);

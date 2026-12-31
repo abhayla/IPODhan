@@ -19,7 +19,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import { chittorgarhAgreement, isReadBeforeClose } from './final-subscription-repair.js';
-import { isLaterIstDay, isTimedAfterExchangeClose, ownReadingLineage } from './final-subscription-marks.js';
+import { isLaterIstDay, isTimedAfterExchangeClose, isUntimedReading, ownReadingLineage } from './final-subscription-marks.js';
 import { readChittorgarhIssueStructure, type CgIssueStructure } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import { readChittorgarhIssuerPageName } from '../scrapers/chittorgarh-detail-issuer-contact.js';
 import { readChittorgarhFinalSubscription, readChittorgarhOfferFacts } from '../scrapers/chittorgarh-detail-offer.js';
@@ -261,8 +261,7 @@ export function makeChittorgarhOfferFillDeps(args: {
       const prior = await fieldSources.findByField(c.ipoId, 'subscriptions', 'totalSubscription');
       const finality = subscriptionFinality(prior, latest.id);
       if (finality.state !== 'unconfirmed') return false;
-      const read = prior?.dataLineage as { snapshotId?: string; untimed?: boolean } | null | undefined;
-      if (read?.snapshotId === latest.id && read.untimed) return false;
+      if (isUntimedReading(prior, latest.id)) return false;
       if (!isTimedAfterExchangeClose(c.closeDate, finality.readAt ?? latest.timestamp)) return false;
       const [row] = await rowsOf(sql`select segment::text as segment from ${schema.ipos} where id = ${c.ipoId}::uuid`);
       const basis = chittorgarhAgreement(
