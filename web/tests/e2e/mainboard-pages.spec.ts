@@ -9,10 +9,9 @@
  * 5. Counts match database counts
  */
 
-import { test, expect, Page } from '@playwright/test';
+import { test, expect, Page, APIRequestContext } from '@playwright/test';
 
 // Test configuration
-const BASE_URL = 'http://localhost:3006';
 const DB_HOST = '103.118.16.189';
 const DB_PORT = '5432';
 const DB_NAME = 'ipodhan';
@@ -60,14 +59,6 @@ interface APIRequest {
   queryParams: URLSearchParams;
 }
 
-interface IPOData {
-  id: string;
-  companyName: string;
-  category: string;
-  segment?: string | null;
-  status?: string;
-}
-
 /**
  * Capture all API requests made by the page
  */
@@ -89,51 +80,41 @@ async function captureAPIRequests(page: Page): Promise<APIRequest[]> {
   return requests;
 }
 
+/** Every company name the public list API holds for one segment. */
+async function companyNames(request: APIRequestContext, segment: 'MAINBOARD' | 'SME'): Promise<string[]> {
+  const names: string[] = [];
+  for (let n = 1; n <= 10; n++) {
+    const response = await request.get(`/api/ipos?segment=${segment}&limit=100&page=${n}`);
+    expect(response.status()).toBe(200);
+    const { data } = await response.json();
+    names.push(...data.map((ipo: { companyName: string }) => ipo.companyName));
+    if (data.length < 100) break;
+  }
+  expect(names.length).toBeGreaterThan(0);
+  return names;
+}
+
 /**
- * Extract IPO data from page responses
+ * The pages are server-rendered, so what the reader sees is read from the page itself:
+ * at least one Mainboard company (or the stated empty year) and no SME company.
  */
-async function extractIPOData(page: Page): Promise<IPOData[]> {
-  const ipoData: IPOData[] = [];
-
-  page.on('response', async (response) => {
-    const url = response.url();
-    if (url.includes('/api/') && response.status() === 200) {
-      try {
-        const json = await response.json();
-
-        // Handle different response structures
-        if (json.data && Array.isArray(json.data)) {
-          json.data.forEach((ipo: any) => {
-            if (ipo.id && ipo.companyName) {
-              ipoData.push({
-                id: ipo.id,
-                companyName: ipo.companyName,
-                category: ipo.category,
-                segment: ipo.segment,
-                status: ipo.status,
-              });
-            }
-          });
-        } else if (json.ipos && Array.isArray(json.ipos)) {
-          json.ipos.forEach((ipo: any) => {
-            if (ipo.id && ipo.companyName) {
-              ipoData.push({
-                id: ipo.id,
-                companyName: ipo.companyName,
-                category: ipo.category,
-                segment: ipo.segment,
-                status: ipo.status,
-              });
-            }
-          });
-        }
-      } catch (error) {
-        // Ignore JSON parse errors
-      }
-    }
-  });
-
-  return ipoData;
+async function expectOnlyMainboard(page: Page, request: APIRequestContext) {
+  const main = page.locator('#main-content');
+  const sme = await companyNames(request, 'SME');
+  const mainboard = await companyNames(request, 'MAINBOARD');
+  await expect
+    .poll(async () => {
+      const text = await main.innerText();
+      return mainboard.some((n) => text.includes(n)) || /No Mainboard IPOs listed in \d{4}/.test(text);
+    })
+    .toBe(true);
+  const text = await main.innerText();
+  // "Automobile Enterprises Ltd" (SME) is also the tail of "Digital Automobile Enterprises Ltd"
+  // (Mainboard), so the longer Mainboard names are taken out before looking.
+  const leaked = sme.filter((name) =>
+    mainboard.filter((m) => m.includes(name)).reduce((t, m) => t.split(m).join(''), text).includes(name)
+  );
+  expect(leaked).toEqual([]);
 }
 
 /**
@@ -142,16 +123,14 @@ async function extractIPOData(page: Page): Promise<IPOData[]> {
 for (const pageConfig of MAINBOARD_PAGES) {
   test.describe(`Mainboard Page: ${pageConfig.name}`, () => {
     let requests: APIRequest[] = [];
-    let ipoData: IPOData[] = [];
 
     test.beforeEach(async ({ page }) => {
       // Set up request/response monitoring
       requests = await captureAPIRequests(page);
-      ipoData = await extractIPOData(page);
     });
 
     test('should load page successfully', async ({ page }) => {
-      const response = await page.goto(`${BASE_URL}${pageConfig.url}`);
+      const response = await page.goto(`${pageConfig.url}`);
       expect(response?.status()).toBe(200);
 
       // Wait for page to be fully loaded
@@ -165,7 +144,7 @@ for (const pageConfig of MAINBOARD_PAGES) {
     });
 
     test('should have category=MAINBOARD in API calls', async ({ page }) => {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
 
       // Wait a bit for API calls to complete
@@ -176,60 +155,32 @@ for (const pageConfig of MAINBOARD_PAGES) {
         req.url.includes(pageConfig.expectedApiEndpoint)
       );
 
-      expect(relevantRequests.length).toBeGreaterThan(0);
-
-      // Check each relevant request has category=MAINBOARD
+      // The list is rendered on the server; any browser call for it must still ask for Mainboard.
       for (const request of relevantRequests) {
         const categoryParam = request.queryParams.get('category');
         expect(categoryParam).toBe('MAINBOARD');
       }
+      await expectOnlyMainboard(page, page.request);
     });
 
-    test('should display only MAINBOARD IPOs', async ({ page }) => {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+    test('should display only MAINBOARD IPOs', async ({ page, request }) => {
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
-
-      // Wait for data to load
-      await page.waitForTimeout(3000);
-
-      // Check if page has data display
-      if (!pageConfig.hasDataDisplay) {
-        return;
-      }
-
-      // Verify all IPOs in response are MAINBOARD
-      const smeIPOs = ipoData.filter(ipo => ipo.category === 'SME');
-      expect(smeIPOs.length).toBe(0);
-
-      const mainboardIPOs = ipoData.filter(ipo => ipo.category === 'MAINBOARD');
-      if (mainboardIPOs.length > 0) {
-        expect(mainboardIPOs.length).toBeGreaterThan(0);
-      }
+      await expectOnlyMainboard(page, request);
     });
 
     test('should show correct segment value or N/A', async ({ page }) => {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
-      await page.waitForTimeout(3000);
 
-      // Check segment field handling (should be 'MAINBOARD' or null, displayed as 'N/A')
-      const mainboardIPOs = ipoData.filter(ipo => ipo.category === 'MAINBOARD');
-
-      for (const ipo of mainboardIPOs) {
-        // Segment should be either 'MAINBOARD', 'SME', or null
-        if (ipo.segment !== null) {
-          expect(['MAINBOARD', 'SME']).toContain(ipo.segment);
-        }
-
-        // For MAINBOARD category, segment should typically be 'MAINBOARD' or null
-        if (ipo.category === 'MAINBOARD') {
-          expect(ipo.segment === 'MAINBOARD' || ipo.segment === null).toBeTruthy();
-        }
-      }
+      // A missing value must never reach the reader as a raw code word.
+      const main = page.locator('#main-content');
+      await expect(main.locator('h1').first()).toContainText('Mainboard');
+      expect(await main.innerText()).not.toMatch(/\b(undefined|null|NaN)\b/);
     });
 
     test('should not show any SME indicators in UI', async ({ page }) => {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
@@ -244,11 +195,13 @@ for (const pageConfig of MAINBOARD_PAGES) {
       // SME might appear in navigation, but should not appear in IPO data
       // We'll check that it doesn't appear excessively
       console.log(`SME references found on ${pageConfig.name}: ${smeInBody.length}`);
+      // The menu links to the SME pages; no table on a Mainboard page may say SME.
+      expect((await page.locator('#main-content table').allInnerTexts()).join(' ')).not.toMatch(/\bSME\b/);
     });
 
     test('should handle empty state gracefully', async ({ page }) => {
       // This test checks if the page handles cases where no data is available
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
@@ -261,7 +214,7 @@ for (const pageConfig of MAINBOARD_PAGES) {
     });
 
     test('should have correct page metadata', async ({ page }) => {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
 
       // Check title includes "Mainboard"
@@ -276,7 +229,7 @@ for (const pageConfig of MAINBOARD_PAGES) {
     test('should be responsive on mobile viewport', async ({ page }) => {
       // Test mobile viewport
       await page.setViewportSize({ width: 375, height: 667 });
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
 
       // Take mobile screenshot
@@ -300,7 +253,7 @@ test.describe('Cross-Page Validation', () => {
     const pages = MAINBOARD_PAGES.map(p => p.url);
 
     for (const url of pages) {
-      await page.goto(`${BASE_URL}${url}`);
+      await page.goto(`${url}`);
       await page.waitForLoadState('networkidle');
 
       // Check for navigation to other Mainboard pages
@@ -311,11 +264,11 @@ test.describe('Cross-Page Validation', () => {
 
   test('category filter should persist across navigation', async ({ page }) => {
     // Start from landing page
-    await page.goto(`${BASE_URL}/mainboard-ipos`);
+    await page.goto(`/mainboard-ipos`);
     await page.waitForLoadState('networkidle');
 
     // Navigate to another Mainboard page
-    await page.goto(`${BASE_URL}/mainboard-ipo-calendar`);
+    await page.goto(`/mainboard-ipo-calendar`);
     await page.waitForLoadState('networkidle');
 
     // Verify category is still MAINBOARD
@@ -358,7 +311,7 @@ test.describe('Database Validation', () => {
 
     // For now, just verify that pages load data
     for (const pageConfig of MAINBOARD_PAGES) {
-      await page.goto(`${BASE_URL}${pageConfig.url}`);
+      await page.goto(`${pageConfig.url}`);
       await page.waitForLoadState('networkidle');
       await page.waitForTimeout(2000);
 
