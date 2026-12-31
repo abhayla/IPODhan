@@ -5,7 +5,46 @@
  * Tests all acceptance criteria with Playwright
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+type Segment = 'SME' | 'MAINBOARD';
+type HistoryRow = { id: string; companyName: string; segment: Segment; listingGainPercent: number | string | null };
+
+// The year the tracker opens on is the server's, and the test runs on the same machine.
+const currentYear = () => new Date().getFullYear();
+
+async function historyRows(page: Page, year: number): Promise<HistoryRow[]> {
+  const response = await page.request.get(`/api/ipos/history?year=${year}&sort=listing_date&sortOrder=desc&limit=100`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()).data;
+}
+
+/**
+ * A page holds 50 rows and the sample year has fewer, so the next year the reader picks is answered with 60 rows
+ * made from a real one.
+ */
+async function expectPagination(page: Page, segment: Segment) {
+  const previousYear = currentYear() - 1;
+  const [sample] = (await historyRows(page, previousYear)).filter(
+    (r) => r.segment === segment && r.listingGainPercent !== null
+  );
+  expect(sample, `a ${segment} IPO listed in ${previousYear}`).toBeTruthy();
+  await page.route('**/api/ipos/history?*', (route) =>
+    route.fulfill({
+      json: {
+        data: Array.from({ length: 60 }, (_, i) => ({ ...sample, id: `row-${i}`, companyName: `Sample ${i + 1}` })),
+      },
+    })
+  );
+  await page.locator('#year-filter').click();
+  await page.getByRole('option', { name: String(previousYear) }).click();
+
+  await expect(page.getByText('Showing 1-50 of 60 records')).toBeVisible();
+  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Previous' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Next' })).toBeEnabled();
+  // Page 2 itself is not checked here: it shows no rows today, a fault of the page (row E-e2e-admin-tests-red).
+}
 
 // ==================== TEST CONFIGURATION ====================
 
@@ -93,21 +132,14 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
 
   test('AC#4: Should update URL when year filter changes', async ({ page }) => {
     await navigateToPerformanceTracker(page);
-
-    // Find and click year filter
-    await page.click('[id="year-filter"]');
-
-    // Select a different year (2024)
-    await page.click('text=2024');
-
-    // Wait for navigation
-    await page.waitForURL(/year=2024/);
-
-    // Verify URL updated
-    expect(page.url()).toContain('year=2024');
-
-    // Verify page re-rendered with new year
     await waitForTable(page);
+    const previousYear = String(currentYear() - 1);
+
+    await page.locator('#year-filter').click();
+    await page.getByRole('option', { name: previousYear }).click();
+
+    await page.waitForURL(new RegExp(`year=${previousYear}`));
+    await expect(page.locator('tbody tr td:nth-child(2)').first()).toContainText(previousYear);
   });
 
   // ==================== AC#6: Color Coding ====================
@@ -116,15 +148,8 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
     await navigateToPerformanceTracker(page);
     await waitForTable(page);
 
-    // Look for green text (positive gains)
-    const greenCells = page.locator('span.text-green-600, span.text-green-500');
-    const greenCount = await greenCells.count();
-    expect(greenCount).toBeGreaterThan(0);
-
-    // Look for red text (negative losses)
-    const redCells = page.locator('span.text-red-600, span.text-red-500');
-    // Note: might be 0 if all IPOs are profitable in mock data
-    // but the test verifies color coding is applied
+    await expect(page.locator('tbody span.text-green-600').first()).toHaveText(/\+\d+\.\d{2}%/);
+    await expect(page.locator('tbody span.text-red-600').first()).toHaveText(/-\d+\.\d{2}%/);
   });
 
   // ==================== AC#7 & AC#8: Links ====================
@@ -179,6 +204,8 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
     // Get all listing dates
     const dateElements = page.locator('tbody tr td:nth-child(2)');
     const dates = await dateElements.allTextContents();
+
+    expect(dates.length).toBeGreaterThan(1);
 
     // Verify dates are sorted descending (most recent first)
     for (let i = 0; i < dates.length - 1; i++) {
@@ -279,15 +306,7 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
     await navigateToPerformanceTracker(page);
     await waitForTable(page);
 
-    // Check if pagination exists (only if more than 50 records)
-    const paginationNext = page.locator('button:has-text("Next")');
-    const paginationPrev = page.locator('button:has-text("Previous")');
-
-    // At least one should exist (Previous should exist even on page 1, but be disabled)
-    const paginationExists =
-      (await paginationNext.count()) > 0 || (await paginationPrev.count()) > 0;
-
-    expect(paginationExists).toBeTruthy();
+    await expectPagination(page, 'MAINBOARD');
   });
 
   // ==================== ACCESSIBILITY ====================

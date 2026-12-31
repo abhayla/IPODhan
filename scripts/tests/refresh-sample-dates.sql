@@ -6,10 +6,16 @@
 --
 -- The snapshot is e2e-baseline/seed.dump in the project folder. After restoring and migrating it:
 --   psql -v ON_ERROR_STOP=1 -d ipodhan_test -f scripts/tests/refresh-sample-dates.sql
+--
+-- The performance trackers show only a listed IPO with an exchange open price (OD-274) and open on the current
+-- calendar year. So the sample rows get their open, close and a fresh quote, and each segment's newest listed IPOs
+-- are moved into the current year. A few of the oldest are kept in the year before, for the year filter.
 -- Safe to run again (the shift is measured from ipos.created_at, which moves too).
 DO $$
 DECLARE
   today date := (now() AT TIME ZONE 'Asia/Kolkata')::date;
+  -- The latest listing day the trackers show: they cut off at the UTC day and take the year of a UTC server.
+  last_listing date := (now() AT TIME ZONE 'UTC')::date - 1;
   days integer;
   t record;
   missing text;
@@ -41,6 +47,61 @@ BEGIN
   LOOP
     EXECUTE format('UPDATE %I SET %s', t.table_name, t.assignments);
   END LOOP;
+
+  -- At least 12 listed IPOs of each segment listed this year: move the newest of the older ones, with their open,
+  -- close and allotment dates, so that their order in time stays. On 1 January (UTC) no listing can show yet.
+  CREATE TEMP TABLE e2e_moved ON COMMIT DROP AS
+  SELECT id,
+         last_listing - ((n - 1) % (last_listing - date_trunc('year', last_listing)::date + 1))::int - listing_date AS delta
+  FROM (
+    SELECT i.id, i.listing_date,
+           row_number() OVER (PARTITION BY i.segment ORDER BY i.listing_date DESC, i.slug) AS n,
+           (SELECT count(*) FROM ipos c
+            WHERE c.status = 'LISTED' AND c.segment = i.segment
+              AND c.listing_date BETWEEN date_trunc('year', last_listing)::date AND last_listing) AS have
+    FROM ipos i
+    WHERE i.status = 'LISTED' AND i.listing_date < date_trunc('year', last_listing)::date
+  ) older
+  WHERE n <= 12 - have;
+
+  UPDATE ipos i
+  SET open_date = i.open_date + m.delta, close_date = i.close_date + m.delta,
+      allotment_date = i.allotment_date + m.delta, listing_date = i.listing_date + m.delta
+  FROM e2e_moved m WHERE i.id = m.id;
+  UPDATE listing_performance l SET listing_date = l.listing_date + m.delta
+  FROM e2e_moved m WHERE l.ipo_id = m.id;
+  DROP TABLE e2e_moved;
+
+  -- At least 3 listed IPOs of each segment listed the year before: move the oldest ones, never one of the newest 12.
+  CREATE TEMP TABLE e2e_moved ON COMMIT DROP AS
+  SELECT id, date_trunc('year', last_listing)::date - 30 - (n::int % 3) - listing_date AS delta
+  FROM (
+    SELECT i.id, i.segment, i.listing_date,
+           row_number() OVER (PARTITION BY i.segment ORDER BY i.listing_date, i.slug) AS n,
+           count(*) OVER (PARTITION BY i.segment) AS listed,
+           (SELECT count(*) FROM ipos p
+            WHERE p.status = 'LISTED' AND p.segment = i.segment
+              AND date_trunc('year', p.listing_date) = date_trunc('year', last_listing) - interval '1 year') AS have
+    FROM ipos i
+    WHERE i.status = 'LISTED'
+  ) oldest
+  WHERE have < 3 AND n <= least(3, listed - 12);
+
+  UPDATE ipos i
+  SET open_date = i.open_date + m.delta, close_date = i.close_date + m.delta,
+      allotment_date = i.allotment_date + m.delta, listing_date = i.listing_date + m.delta
+  FROM e2e_moved m WHERE i.id = m.id;
+  UPDATE listing_performance l SET listing_date = l.listing_date + m.delta
+  FROM e2e_moved m WHERE l.ipo_id = m.id;
+  DROP TABLE e2e_moved;
+
+  -- What the exchange files and the price job give a real listed IPO; the snapshot was made before these columns.
+  UPDATE listing_performance
+  SET listing_open_price = listing_price, listing_close_price = round(listing_price * 1.01, 2)
+  WHERE listing_open_price IS NULL;
+  UPDATE listing_performance
+  SET current_price_nse = current_price, current_price_nse_as_of = (now() AT TIME ZONE 'UTC') - interval '1 hour'
+  WHERE current_price IS NOT NULL;
 
   -- The snapshot's open SME IPOs are BSE-only or dual-listed; make one dual-listed one NSE-only.
   UPDATE ipos SET listing_exchanges = '["NSE"]'
