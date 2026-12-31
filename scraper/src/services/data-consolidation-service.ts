@@ -71,7 +71,7 @@ import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { OUTCOME_CODE, outcomeCategoryOf, outcomeCodeNameOf } from './consolidation-outcome-codes.js';
 import { sql } from 'drizzle-orm';
 import { decideHardDate, exchangeOrder, hardDatePlace, type Exchange } from '../utils/hard-date-order.js';
-import { decideLiveTerm, LIVE_TERM_FIELDS, type LiveTermVerdict } from '../utils/live-terms-order.js';
+import { decideLiveTerm, LIVE_TERM_FIELDS, refusedLiveTerms, type LiveTermVerdict } from '../utils/live-terms-order.js';
 import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
@@ -1505,6 +1505,24 @@ export class DataConsolidationService {
         }
       }
 
+      // Ahead of the band guards below and of every ranking: the one place all writers pass, so an
+      // impossible band (a record with no segment passes its own source's check) is judged on the stored row.
+      const refused = input.tableName === 'ipos'
+        ? refusedLiveTerms(input.existingData, input.incomingData, offeringType, input.source)
+        : { fields: [], rule: null };
+      for (const fieldName of refused.fields) {
+        result.fieldsProcessed++;
+        result.fieldResults.push(await this.holdUnprovenValue({
+          ipoId: input.ipoId, fieldName, incomingSource: input.source, incomingValue: input.incomingData[fieldName],
+          existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
+          existingValue: input.existingData?.[fieldName] ?? null,
+          tracked: existingSourceMap.has(fieldName),
+          refusedBy: `MERGED_RECORD_VALIDATION:${refused.rule}`,
+        }));
+        result.conflictsDetected++;
+        result.conflictsBySeverity.CRITICAL++;
+      }
+
       // T-276 no-narrowing guard: a DEGENERATE incoming band (min === max) must
       // never overwrite a stored real range. NSE/BSE report a single `issuePrice`
       // before the band is announced and `parsePriceRange` widens that into a
@@ -1518,6 +1536,7 @@ export class DataConsolidationService {
         input.existingData
       );
       for (const fieldName of degenerateBandFields) {
+        if (refused.fields.includes(fieldName)) continue;
         result.fieldsProcessed++;
         const trackedField = existingSourceMap.get(fieldName);
         // T-281: the field may have a real value in `ipos` with no tracked
@@ -1550,6 +1569,7 @@ export class DataConsolidationService {
         input.existingData
       );
       for (const fieldName of widenBandFields) {
+        if (refused.fields.includes(fieldName)) continue;
         result.fieldsProcessed++;
         const existingField = existingSourceMap.get(fieldName);
         await this.trackFieldSource({
@@ -1791,7 +1811,7 @@ export class DataConsolidationService {
       for (const [fieldName, incomingValue] of Object.entries(
         input.incomingData
       )) {
-        if (contextFields.has(fieldName)) continue;
+        if (contextFields.has(fieldName) || refused.fields.includes(fieldName)) continue;
         if (degenerateBandFields.has(fieldName)) continue;
         if (widenBandFields.has(fieldName)) continue;
         if (implausibleIssueSize.fields.has(fieldName)) continue;
@@ -4121,9 +4141,11 @@ export class DataConsolidationService {
     incomingValue: unknown;
     /** False when the stored value has no provenance, so `existingSource` is only the incoming one. */
     tracked: boolean;
+    /** The field rule that refused the value; absent for the same-IPO proof. */
+    refusedBy?: string;
   }): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
-    const reason = OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    const reason = params.refusedBy ?? OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
     // W-79: the table refuses a row naming one source twice unless it carries one of these two reasons (OD-75).
     const holder = existingSource === incomingSource ? undefined : existingSource;
     const recordedAs = holder
@@ -4152,7 +4174,8 @@ export class DataConsolidationService {
       hadConflict: true,
       conflictSeverity: 'CRITICAL',
       conflictReason: reason,
-      rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
+      rejectedSources: [{ source: incomingSource, value: incomingValue,
+        reason: params.refusedBy ? OUTCOME_CODE.VALIDATION_FAILED : OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
       // A blank stays blank: nothing here may write it back.
       notAWrite: existingValue === null || existingValue === undefined,
     };

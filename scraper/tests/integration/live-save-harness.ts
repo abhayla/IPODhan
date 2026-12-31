@@ -92,14 +92,15 @@ async function runOrchestrator(Ctor: new () => any, rec: unknown) {
 }
 
 /** NSE: raw API row -> real transformIPOData -> real NSE orchestrator. */
-export async function nseSource(env: Env, ipo: Ipo, v: Partial<Vals>) {
+export async function nseSource(env: Env, ipo: Ipo, v: Partial<Vals>, offeringType?: string) {
   const b = { ...base(ipo.type, ipo.phase), ...v };
   const raw = {
     companyName: ipo.name, symbol: ipo.symbol, series: ipo.type === 'MB' ? 'EQ' : 'SME', platform: ipo.type === 'MB' ? 'MAINBOARD' : 'SME',
     issuePrice: `Rs.${b.floor} to Rs.${b.cap}`, issueStartDate: nseDate(b.open), issueEndDate: b.close ? nseDate(b.close) : undefined, issueType: v.issueType, status: ipo.phase === 'CLOSED' ? 'Closed' : ipo.phase === 'UPCOMING' ? 'Forthcoming' : 'Active',
     noOfSharesOffered: String(b.shares), lotSize: String(b.lot), faceValue: '10',
   };
-  return runOrchestrator(env.nseO.NSEScraperOrchestratorV2 as never, env.nse.transformIPOData(raw, 'ipo'));
+  const rec = env.nse.transformIPOData(raw, 'ipo');
+  return runOrchestrator(env.nseO.NSEScraperOrchestratorV2 as never, offeringType ? { ...rec, offeringType } : rec);
 }
 
 /** BSE: raw list + detail rows -> real mapBSEToScrapedIPO -> real BSE orchestrator. */

@@ -5,6 +5,7 @@
  * (`hard-date-order.ts`), with the same-IPO proof of rulings 1, 2 and W4 (28 Dec 2026) on top.
  */
 import { hardDatePlace, type Exchange } from './hard-date-order.js';
+import { validateIPOData } from './data-validation.js';
 
 export const LIVE_TERM_FIELDS: ReadonlySet<string> = new Set(['priceRangeMin', 'priceRangeMax', 'lotSize']);
 
@@ -39,4 +40,44 @@ export function decideLiveTerm(input: {
   if (hardDatePlace(incoming, ownExchange, listed) >= holderPlace) return 'KEEP';
   // One exchange over the other needs the proof; a value kept from an exchange that does not list the IPO does not.
   return isExchange(incoming) && isExchange(existing) && holderPlace !== UNLISTED && !proven ? 'HOLD_UNPROVEN' : 'REPLACE';
+}
+
+const num = (v: unknown): number | null => {
+  const n = v === null || v === undefined || v === '' ? NaN : Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The band and lot a record may not write, whoever sends it and by whatever door: the band it would leave
+ * stored fails the field rules (`PRICE_BAND_*`), or the record is not an IPO record and a value is held.
+ * The three move together, so a refused record changes none of them.
+ */
+export function refusedLiveTerms(
+  stored: Record<string, unknown> | null | undefined,
+  incoming: Record<string, unknown>,
+  offeringType: unknown,
+  source: string
+): { fields: string[]; rule: string | null } {
+  const none = { fields: [], rule: null };
+  const changed = [...LIVE_TERM_FIELDS].filter((f) => num(incoming[f]) !== null && num(incoming[f]) !== num(stored?.[f]));
+  if (source === 'ADMIN' || changed.length === 0) return none;
+  if (
+    offeringType && offeringType !== 'IPO' && stored?.offeringType === 'IPO' &&
+    [...LIVE_TERM_FIELDS].some((f) => num(stored[f]) !== null)
+  ) {
+    return { fields: changed, rule: 'NOT_AN_IPO_RECORD' };
+  }
+  if (!changed.some((f) => f !== 'lotSize')) return none;
+  // Numbers, never the stored strings: "95" > "114" as text.
+  const after = (f: string) => num(incoming[f]) ?? num(stored?.[f]) ?? undefined;
+  const broken = validateIPOData(
+    {
+      companyName: String(stored?.companyName ?? incoming.companyName ?? ''),
+      segment: (stored?.segment ?? incoming.segment ?? null) as never,
+      priceRangeMin: after('priceRangeMin'),
+      priceRangeMax: after('priceRangeMax'),
+    },
+    source
+  ).errors.find((e) => e.rule.startsWith('PRICE_BAND_'));
+  return broken ? { fields: changed, rule: broken.rule } : none;
 }

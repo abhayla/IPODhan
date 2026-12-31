@@ -182,3 +182,64 @@ describe('mainboard, one exchange over the other', () => {
     expect(await stored(ipo)).toBe(text(newTerms('MB', 1)));
   });
 });
+
+// Case C: a band the field rules refuse (over 20% wide on mainboard, 40% on SME) moves neither end and no lot,
+// whichever writer states it. A BSE record carries no segment, so only the stored row can judge it.
+const IMPOSSIBLE = [[231, 343], [231, 2430], [23, 243], [231, 24300]] as const;
+
+describe('an impossible band is stored by no writer', () => {
+  for (const type of ['MB', 'NSE', 'BSE'] as H.Type[]) {
+    const own = ORDER[type][0] as 'NSE' | 'BSE';
+    const writers = ORDER[type].filter((s) => s !== 'CG');
+    for (const phase of ['UPCOMING', 'OPEN'] as const) {
+      it.each((['DOC', own, 'CG'] as const).flatMap((holder) => writers.map((writer) => ({ holder, writer }))))(
+        `${type} ${phase}: $holder holds, $writer says an impossible band`,
+        async ({ holder, writer }) => {
+          for (const [floor, cap] of IMPOSSIBLE) {
+            await env.db.execute(sql`truncate table ipos cascade`);
+            const ipo = await seed(type, phase, holder, oldTerms(type));
+            await says(writer, ipo, { floor, cap, lot: type === 'MB' ? 61 : 560 });
+            expect(await stored(ipo), `${floor}-${cap}`).toBe(text(oldTerms(type)));
+          }
+        }
+      );
+    }
+  }
+
+  it('the refusal is listed for the admin with the rule that refused it', async () => {
+    const ipo = await seed('BSE', 'OPEN', 'DOC', oldTerms('BSE'));
+    await says('BSE', ipo, { floor: 231, cap: 24300, lot: 560 });
+    const rows = await listed(ipo);
+    expect(rows.map((r) => `${r.field_name}:${r.reason}`)).toEqual(
+      FIELDS.map((f) => `${f}:MERGED_RECORD_VALIDATION:PRICE_BAND_TOO_WIDE_SME`)
+    );
+  });
+
+  // Storable exactly at the SEBI limit.
+  it.each([
+    { type: 'MB', floor: 100, cap: 120, lot: 120 },
+    { type: 'BSE', floor: 100, cap: 140, lot: 1000 },
+  ] as const)('$type $floor-$cap from the exchange is still stored', async ({ type, floor, cap, lot }) => {
+    const ipo = await seed(type, 'OPEN', 'DOC', oldTerms(type));
+    await says(ORDER[type][0], ipo, { floor, cap, lot });
+    expect(await stored(ipo)).toBe(text({ floor, cap, lot }));
+  });
+
+  // A fixed price is one number, not a band of zero width.
+  it('a fixed price from the exchange fills a blank band', async () => {
+    const ipo = await seed('BSE', 'OPEN', null, oldTerms('BSE'));
+    await says('BSE', ipo, { floor: 110, cap: 110, lot: 1200 });
+    expect(await stored(ipo)).toBe(text({ floor: 110, cap: 110, lot: 1200 }));
+  });
+});
+
+// F2: a record of another offering that bound to the IPO row states nothing about the IPO's terms.
+describe('only an IPO record replaces a held band or lot', () => {
+  for (const type of ['MB', 'NSE'] as const) {
+    it.each(['NCD', 'IPP', 'FPO'])(`${type}: a %s record does not move a Chittorgarh band or lot`, async (offeringType) => {
+      const ipo = await seed(type, 'OPEN', 'CG', oldTerms(type));
+      await H.nseSource(env, ipo, newTerms(type, 1), offeringType);
+      expect(await stored(ipo)).toBe(text(oldTerms(type)));
+    });
+  }
+});
