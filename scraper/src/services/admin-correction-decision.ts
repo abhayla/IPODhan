@@ -1,8 +1,9 @@
 import { ipoStatusEnum } from '@ipodhan/shared/db/schema';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 
 /**
- * The rules of the manual correction workflow (row E-price-band-face-value-maruti): which fields a person may
- * correct without server access, what proof is needed, and when a new value is impossible. Pure; the write is the
+ * The rules of the manual correction workflow (row E-price-band-face-value-maruti): when one IPO may be corrected
+ * by hand (requirement 13.1, D186), what proof is needed, and when a new value is impossible. Pure; the write is the
  * admin field write (`applyCorrection`).
  */
 export interface StoredIpo {
@@ -39,6 +40,12 @@ export interface CorrectionRequest {
   shares?: string;
   /** Needed with `blank`. */
   reason?: string;
+  /** Tracker row of the cause, for example E-c21 or W13-04. */
+  causeRow?: string;
+  /** Why no fix of the cause will be live in time (D186). */
+  noFixReason?: string;
+  /** The coordinator's written exception: opens a field or IPO outside the rule, nothing else. */
+  exception?: string;
 }
 
 export interface CorrectionWrite {
@@ -72,6 +79,66 @@ const SIZE_TOLERANCE = 0.005;
 const MAX_CAP_TO_FLOOR = 1.2;
 /** A non-zero offer split below this is a crore figure typed where rupees belong. */
 const MIN_SPLIT_RUPEES = 100_000;
+
+/** The values people act on before bidding (D186); any other field needs the written exception. */
+const ACTED_ON_FIELDS: readonly string[] = ['status', ...Object.keys(DATE_FIELDS), ...Object.keys(DETAIL_DATE_FIELDS),
+  'price_band', 'price_min', 'price_max', 'issue_price', 'lot_size', 'issue_size'];
+const OPENS_WITHIN_DAYS = 2;
+/** A tracker row id: A7, B4b, C39, W13-04, E-correct-field-more-fields. */
+const CAUSE_ROW = /^([A-E]\d+[a-z]?|[A-Z]\d*-[A-Za-z0-9]+(-[A-Za-z0-9]+)*)$/;
+/** A written reason or exception is a sentence, not a tick. */
+const isWritten = (v: string | undefined) => (v?.trim().split(/\s+/).filter(Boolean).length ?? 0) >= 3;
+/** No IPO is this small in rupees: below it, a crore or lakh figure was typed. */
+const MIN_ISSUE_SIZE_RUPEES = 10_000_000;
+/** The money one lot costs, in rupees. Outside this a lot or price is in the wrong unit (paise, an amount, lots). */
+const LOT_VALUE_RUPEES = { min: 5_000, max: 1_000_000 };
+/** With no sound lot to check against, a price above this is taken as paise or an amount (IPO prices stay well below). */
+const MAX_UNCHECKED_PRICE = 5_000;
+/** An extension is filed by the close day, so a date correction cannot reopen an issue closed longer ago. */
+const REOPEN_DAYS = 7;
+/** Rs crore: at or above this a rupee figure was typed. */
+const MAX_CRORE = 10_000_000;
+
+const addDays = (day: string, days: number) => new Date(Date.parse(`${day}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+
+/** Open for bidding today, or opening within the next two days. Judged by the dates: the status may be what is wrong. */
+function isOpenOrOpensSoon(row: StoredIpo, today: string): boolean {
+  const { openDate, closeDate } = row;
+  if (openDate === null) return false;
+  if (openDate >= today) return openDate <= addDays(today, OPENS_WITHIN_DAYS);
+  return closeDate !== null && closeDate >= today;
+}
+
+function lotValue(row: StoredIpo, priceField: 'issuePrice' | 'priceRangeMax' | 'priceRangeMin'): number | null {
+  const price = priceField === 'priceRangeMax' ? row.priceRangeMax ?? row.issuePrice : row[priceField];
+  return price === null || row.lotSize === null ? null : price * row.lotSize;
+}
+const outsideLot = (v: number | null) => v !== null && (v < LOT_VALUE_RUPEES.min || v > LOT_VALUE_RUPEES.max);
+
+/** A typed lot is always judged; a price is judged by the stored lot, or by an absolute limit when that lot cannot. */
+function unitProblem(stored: StoredIpo, next: StoredIpo, changed: ReadonlySet<keyof StoredIpo>): string | null {
+  if (changed.has('issueSize') && next.issueSize !== null && next.issueSize < MIN_ISSUE_SIZE_RUPEES) {
+    return `issue size is written in rupees; ${next.issueSize} looks like a crore or lakh figure`;
+  }
+  const prices = (['priceRangeMin', 'priceRangeMax', 'issuePrice'] as const).filter((f) => changed.has(f));
+  if (!changed.has('lotSize') && prices.length === 0) return null;
+  // A band with only its floor has no cap to judge by: a new floor is judged by itself.
+  const loneFloor = !changed.has('lotSize') && changed.has('priceRangeMin') && next.priceRangeMax === null;
+  const priceField = changed.has('issuePrice') ? 'issuePrice' : loneFloor ? 'priceRangeMin' : 'priceRangeMax';
+  const value = lotValue(next, priceField);
+  const outside = () => `one lot would cost ${value} rupees (expected ${LOT_VALUE_RUPEES.min} to ${LOT_VALUE_RUPEES.max}): check the unit of the lot (shares) and the price (rupees)`;
+  if (changed.has('lotSize')) {
+    if (next.lotSize === null) return null;
+    if (value === null) return 'there is no stored price to check the lot against: correct the price first';
+    return outsideLot(value) ? outside() : null;
+  }
+  const before = lotValue(stored, priceField);
+  if (value === null || outsideLot(before)) {
+    const high = prices.map((f) => next[f]).find((p) => p !== null && p !== undefined && p > MAX_UNCHECKED_PRICE);
+    return high ? `${high} is not a price in rupees that can be checked here (above ${MAX_UNCHECKED_PRICE}): check the unit` : null;
+  }
+  return outsideLot(value) ? outside() : null;
+}
 
 const no = (reason: string): CorrectionPlan => ({ ok: false, reason });
 
@@ -145,9 +212,15 @@ function splitProblem(next: StoredIpo): string | null {
   return null;
 }
 
-export function planCorrection(req: CorrectionRequest, stored: StoredIpo): CorrectionPlan {
+export function planCorrection(req: CorrectionRequest, stored: StoredIpo, today: string = istDayIso()): CorrectionPlan {
   if (!CORRECTABLE_FIELDS.includes(req.field)) return no(`field must be one of ${CORRECTABLE_FIELDS.join(', ')}`);
-  if (!isOfficialEvidence(req.evidence)) return no('evidence must be an https link on bseindia.com, nseindia.com or sebi.gov.in');
+  if (!isOfficialEvidence(req.evidence)) return no('a proof link is needed: an https page on bseindia.com, nseindia.com or sebi.gov.in');
+  if (!CAUSE_ROW.test(req.causeRow?.trim() ?? '')) return no('name the tracker row of the cause (cause_row), for example E-c21 or W13-04');
+  if (!isWritten(req.noFixReason)) return no('write why no fix of the cause will be live in time (no_fix_reason, at least three words)');
+  const excepted = isWritten(req.exception);
+  if (!excepted && !ACTED_ON_FIELDS.includes(req.field)) {
+    return no(`${req.field} is not a value people act on (status, dates, price, lot, issue size): fix the cause, or give the coordinator's written exception`);
+  }
   const expected = req.expected.trim();
   const value = req.value.trim();
   const blank = value === 'blank';
@@ -206,10 +279,22 @@ export function planCorrection(req: CorrectionRequest, stored: StoredIpo): Corre
   if (changes.length === 0) return no('nothing to change: the value is already stored');
   const next = { ...stored, ...Object.fromEntries(changes.map((c) => [c.fieldName, c.value])) } as StoredIpo;
   const changed = new Set(changes.map((c) => c.fieldName));
+  if (!excepted && (stored.status === 'LISTED' || stored.status === 'DELISTED' || (stored.listingDate !== null && stored.listingDate <= today))) {
+    return no("this IPO is listed, so it is not open: fix the cause, or give the coordinator's written exception");
+  }
+  // A date correction counts by the stored dates or the corrected ones: an extended issue reads closed until corrected.
+  const reopens = (stored.closeDate === null || stored.closeDate >= addDays(today, -REOPEN_DAYS)) && isOpenOrOpensSoon(next, today);
+  if (!excepted && !isOpenOrOpensSoon(stored, today) && !reopens) {
+    return no(`this IPO is not open and does not open within ${OPENS_WITHIN_DAYS} days (open ${show(stored.openDate)}, close ${show(stored.closeDate)}, today ${today}): fix the cause, or give the coordinator's written exception`);
+  }
 
   const band = bandProblem(next, changed);
   if (band) return no(band);
+  const unit = unitProblem(stored, next, changed);
+  if (unit) return no(unit);
   if (req.field in YEAR_FIELDS) {
+    const figure = next[YEAR_FIELDS[req.field]] as number | null;
+    if (figure !== null && Math.abs(figure) >= MAX_CRORE) return no(`${figure} is not a Rs crore figure: it looks like rupees`);
     const year = yearProblem(next, YEAR_FIELDS[req.field]);
     if (year) return no(year);
   }
