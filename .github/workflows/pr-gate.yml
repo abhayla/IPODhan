@@ -1612,6 +1612,7 @@ jobs:
           tests/integration/ipo-field-plan-row-key-unique.integration.test.ts
           tests/integration/ipo-field-plan-repository.integration.test.ts
           tests/integration/field-plan-listing-date-unanswered.integration.test.ts
+          tests/integration/listing-date-exchange-agrees.integration.test.ts
           tests/integration/live-slot-miss-monitor.integration.test.ts
           tests/integration/field-source-overrides-repository.integration.test.ts
           tests/integration/field-plan-walk-resume.integration.test.ts

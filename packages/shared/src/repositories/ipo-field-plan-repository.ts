@@ -929,7 +929,8 @@ export class IpoFieldPlanRepository extends BaseRepository {
    * query at all, so a permanently-broken field cannot churn through every
    * slot forever. This is a claim-time FILTER, never a state transition —
    * the row is not moved to EXHAUSTED (that is `recordOutcome`'s job and
-   * out of scope here).
+   * out of scope here). One exception (requirement 9.4, OD-399): an unanswered
+   * `listing_date` row, see `listingDateUnansweredSql`.
    *
    * Trigger 2 (NOT_AVAILABLE_YET) is deliberately left WITHOUT an attempts
    * cap (review round 1, MAJOR-4). A "not available yet" field is, by
