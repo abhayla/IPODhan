@@ -221,6 +221,16 @@ test('D180: documents, tests and CI files are not fixes; a group PR counts its m
   assert.equal(size([...fixes(10, 101), group], [...fixes(10, 101).map((p) => pr(p.pr)), pr(30, 'Group members: #101, #999')]).ok, false);
 });
 
+test('D180: the two Lighthouse settings files are not a fix beside a reader change; any other web/ file is', () => {
+  const speed = part(2571, '.github/workflows/ci.yml', 'web/lighthouserc.js', 'web/lighthouserc.json');
+  assert.equal(size([part(2578, READER), speed]).ok, true);
+  for (const other of ['web/app/page.tsx', 'web/lighthouserc.cjs', 'web/next.config.js', 'web/lighthouserc.js.bak', 'web/app/lighthouserc.js']) {
+    const got = size([part(2578, READER), part(2, 'web/lighthouserc.js', other)]);
+    assert.equal(got.ok, false, other);
+    assert.match(got.lines.join('\n'), /reader changes #2578 ship with other fixes #2/);
+  }
+});
+
 test('D180: what cannot be read is counted, and a change that is no longer in the release is not', () => {
   assert.equal(size(fixes(10), [...fixes(11).map((p) => pr(p.pr))]).ok, false);
   assert.equal(size([...fixes(10), { pr: null, files: ['web/app/direct.tsx'], sha: 'c'.repeat(40), commits: ['c'.repeat(40)] }], fixes(10).map((p) => pr(p.pr))).ok, false);
