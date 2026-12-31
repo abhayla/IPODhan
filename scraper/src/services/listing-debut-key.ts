@@ -12,7 +12,7 @@ import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { fetchDailyFile } from '../scrapers/exchange-daily-file.js';
 import {
-  SAME_NAME, cutNameProof, isShortened, listsOn, sharedCutNames, type CutNameProof, type DailyFileRead, type DailyRow, type ListingDayIpo,
+  BSE_NAME_WIDTH, SAME_NAME, cutNameProof, isShortened, listsOn, sharedCutNames, type CutNameProof, type DailyFileRead, type DailyRow, type ListingDayIpo,
 } from './listing-day-price.js';
 import { writeExchangeKeys, nseListUrl, type KeyFillResult, type KeyRowLite, type KeyScrip } from './identity-daily.js';
 import { sqlRows, type IdentityDb } from './identity-db.js';
@@ -65,6 +65,9 @@ function cutNameDoubt(row: DebutIpo, hit: DailyRow, name: string, files: Record<
 const firstDayEquities = (day: string, rows: readonly DailyRow[]) =>
   rows.filter((r) => r.exchange === 'BSE' && r.date === day && r.prevClose === 0 && isEquityIsin(r.isin));
 
+// BSE cuts at 30 characters, so a longer name is printed whole with or without "Limited" (the scrip master).
+const isCut = (r: DailyRow, name: string): boolean => name.length <= BSE_NAME_WIDTH && isShortened({ ...r, name });
+
 /**
  * The one equity whose first BSE trading day (previous close 0) is this listing date and whose name, as BSE's scrip
  * master or the daily file prints it, is this company. No candidate or more than one writes nothing.
@@ -82,9 +85,9 @@ export function bseDebutScrip(
   const hits = firstDayEquities(row.listingDate, file.rows).filter((r) => {
     const all = names(r);
     // A name printed whole (usually the scrip master's) outranks a shortened one of the same ISIN.
-    const whole = all.filter((n) => !isShortened({ ...r, name: n }));
+    const whole = all.filter((n) => !isCut(r, n));
     if (whole.some((n) => sameName(row.name, n))) return true;
-    const found = all.filter((n) => isShortened({ ...r, name: n })).map((n) => cutNameDoubt(row, r, n, files)).filter((d) => d !== 'other');
+    const found = all.filter((n) => isCut(r, n)).map((n) => cutNameDoubt(row, r, n, files)).filter((d) => d !== 'other');
     if (found.length === 0) return false;
     if (whole.length > 0) {
       doubts.add('shortened name, but BSE also prints a whole name that is not this company');
@@ -172,7 +175,7 @@ export async function runListingDebutKeyFill(
       continue;
     }
     // NSE's file is the second proof of a shortened name, so it is read only when the day has one.
-    const cut = firstDayEquities(row.listingDate, file.rows).some((r) => [master.byIsin.get(r.isin)?.name, r.name].some((n) => !!n && isShortened({ ...r, name: n })));
+    const cut = firstDayEquities(row.listingDate, file.rows).some((r) => [master.byIsin.get(r.isin)?.name, r.name].some((n) => !!n && isCut(r, n)));
     const nse: DailyFileRead = cut ? await fetchFile('NSE', row.listingDate) : { state: 'absent' };
     const why: string[] = [];
     const scrip = bseDebutScrip({ ...row, cutNameShared: shared.has(row.id) }, file, master, nse, why);

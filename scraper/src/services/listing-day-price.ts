@@ -72,7 +72,7 @@ const NOT_THE_MARKET = new Set(['BL', 'IL']);
 /** As the identity fill: an exchange name proves a key only when it is the same name. */
 export const SAME_NAME = 0.97;
 /** BSE prints at most this many characters of a security's name. */
-const BSE_NAME_WIDTH = 30;
+export const BSE_NAME_WIDTH = 30;
 const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
 
 /** "31-Dec-21" (BSE) and "31-DEC-2021" (NSE) of the old files, as an ISO day. */

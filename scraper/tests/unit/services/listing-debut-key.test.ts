@@ -162,6 +162,13 @@ describe('a BSE name shortened at 30 characters', () => {
     }
   });
 
+  // The line is cut at 30, so a longer name is a whole one even when it does not end in Ltd (review W3).
+  it.each([['BSE'], ['NSE', 'BSE']])('a contradicting scrip-master name over 30 letters without Ltd refuses (%s)', (...listingExchanges) => {
+    const other = indexBseScrips([{ scripCode: '545064', name: 'Juliet Speciality Chemical Worldwide', isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
+    const row = { ...ours, name: 'Juliet Speciality Chemical Works Limited', listingExchanges };
+    expect(bseDebutScrip(row, bse, other, nse(102))).toBeNull();
+  });
+
   it('an NSE-only IPO held on a failed NSE read is not retried for it', async () => {
     const rows = [{ id: 'a', slug: 'juliet', name, companyName: name, listingDate: day, listingExchanges: ['NSE'] }];
     const db = { execute: async () => ({ rows }) } as never;
