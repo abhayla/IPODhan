@@ -1,4 +1,8 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { activeHold, freeHold, guard, recordStage1, stage1Refusal, stagingDue, PROOF_WORKFLOWS, STAGE1_LABEL } from '../deploy/staging-due.mjs';
 
@@ -168,4 +172,37 @@ test('after GO or a release given up, main takes the test site; until then the c
   assert.match(due(candidate).why, /release candidate/);
   assert.equal(due({ ...candidate, released: true }).due, true);
   assert.equal(due({ ...candidate, released: true, holds: [hold(9, '')] }).due, false, 'an open hold still wins');
+});
+
+test('the ref is looked up once: the check and the deploy get the same full id, whatever moves in between', () => {
+  const yml = readFileSync(new URL('../../.github/workflows/deploy-linux.yml', import.meta.url), 'utf8');
+  const script = /- name: Look the ref up once[\s\S]*?run: \|\n((?: {10}.*\n)+)/.exec(yml)?.[1];
+  assert.ok(script, 'the lookup step is there');
+  const checks = "DEPLOY_REF: ${{ (inputs.ref != '' && inputs.ref != 'main') && steps.target.outputs.sha || inputs.ref }}";
+  assert.equal(yml.split(checks).length - 1, 2, 'the stage 1 check and the hold read the looked-up id');
+  assert.ok(yml.includes('DEPLOY_REF: ${{ needs.decide.outputs.target_sha || inputs.ref }}'), 'the deploy reads it too');
+  assert.ok(yml.includes('target_sha: ${{ steps.target.outputs.sha }}'));
+
+  const dir = mkdtempSync(join(tmpdir(), 'ref-once-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { encoding: 'utf8' }).trim();
+    const commit = (msg) => (git('commit', '-q', '--allow-empty', '-m', msg), git('rev-parse', 'HEAD'));
+    git('init', '-q');
+    const stale = commit('a stale local branch');
+    git('branch', 'rel', stale);
+    const pushed = commit('what the branch is now');
+    git('update-ref', 'refs/remotes/origin/rel', pushed);
+    const look = (REF) => {
+      const out = join(dir, 'out');
+      rmSync(out, { force: true });
+      execFileSync('bash', ['-c', script], { cwd: dir, env: { ...process.env, REF, GITHUB_SHA: stale, GITHUB_OUTPUT: out } });
+      return /^sha=(\w+)$/m.exec(readFileSync(out, 'utf8'))[1];
+    };
+    assert.equal(look('rel'), pushed, 'the pushed branch, not the stale local one');
+    assert.equal(look(stale), stale, 'a full id is itself');
+    assert.equal(look(''), stale, 'no ref: the commit the run started on');
+    assert.throws(() => look('no-such-ref'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
