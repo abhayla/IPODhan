@@ -188,7 +188,7 @@ export function windowsContradict(
  * With no close date on the page, `windowsContradict` cannot see an earlier offering; an open date far from the row's
  * (the score's `open_far`, over 3 days) is then the only sign, and it holds the link.
  */
-function farOpenWithoutClose(row: Pick<StoredRow, 'openDate'>, page: Pick<ReportPage, 'openDate' | 'closeDate'>): boolean {
+function farOpenWithoutClose(row: Pick<StoredRow, 'openDate'>, page: { openDate?: string | null; closeDate?: string | null }): boolean {
   const days = daysBetweenIso(row.openDate, page.openDate);
   return !page.closeDate && days !== null && Math.abs(days) > 3;
 }
