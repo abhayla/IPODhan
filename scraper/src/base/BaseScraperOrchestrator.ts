@@ -88,7 +88,7 @@ export interface ScraperResult {
   conflictsDetected?: number;
   fieldsConsolidated?: number;
   avgConsolidationTimeMs?: number;
-  /** E-aggregator-quiet-week: a status-restricted run that read rows but had none in scope (a quiet week); not a dead source. */
+  /** A run with nothing to do that is not a dead source: no row in scope (E-aggregator-quiet-week) or a confirmed empty list. */
   healthyEmptyRead?: boolean;
 }
 
@@ -101,6 +101,8 @@ export interface ScrapedData<TIPO, TSubscription = any> {
   subscriptions: TSubscription[];
   /** Source reads that failed this run. Rows that arrived are still written. */
   readFailures?: string[];
+  /** The source answered with an empty list and our record agrees there is nothing to list. */
+  confirmedEmpty?: boolean;
 }
 
 /**
@@ -344,7 +346,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
           logger.warn({ scraperName, error: error instanceof Error ? error.message : String(error) }, 'In-scope IPO count failed (non-fatal): run is not counted as a healthy empty read');
         }
       }
-      result.healthyEmptyRead = isHealthyEmptyRead({
+      result.healthyEmptyRead = scrapedData.confirmedEmpty === true || isHealthyEmptyRead({
         statusRestricted: !!this.allowedStatuses,
         inScopeDbCount,
         scrapedRows: scrapedData.ipos.length,

@@ -75,6 +75,10 @@ export function mostRecentDiscoverySlotLabel(now: Date): string {
   return formatIstSlot(slotOfDay);
 }
 
+export function istMinutesOfDay(now: Date): number {
+  return toIstClock(now).minutesOfDay;
+}
+
 /** Weekday market hours: Mon-Fri (IST weekday 1-5), 10:00-17:00 IST inclusive-start/exclusive-end. */
 export function isMarketHoursIST(now: Date): boolean {
   const { weekday, minutesOfDay } = toIstClock(now);

@@ -967,6 +967,13 @@ export function extractDemandGraphData(
   return entries;
 }
 
+/** A list whose rows all fail to map is a changed form, never an empty list. */
+function assertSomeRowsMapped(endpoint: string, listed: number, mapped: number): void {
+  if (listed > 0 && mapped === 0) {
+    throw new Error(`NSE API answered ${endpoint} with ${listed} rows, none of which could be read`);
+  }
+}
+
 /**
  * Fetch current/active IPOs from NSE API with detailed subscription data
  * Enhanced for Story 11.3 - prioritizes /api/ipo-current-issue endpoint (AC4)
@@ -999,6 +1006,7 @@ export async function fetchCurrentIPOs(): Promise<NSEAPIResult> {
           logger.warn({ item, error }, 'Failed to transform IPO data from current issues');
         }
       }
+      assertSomeRowsMapped(ENDPOINTS.CURRENT_IPOS, currentData.length, ipos.length);
     }
 
     const duration = Date.now() - startTime;
@@ -1199,6 +1207,7 @@ export async function fetchAllIPOs(category: 'ipo' | 'ofs' | 'rights' | 'tender'
           logger.warn({ item, error: error instanceof Error ? error.message : String(error) }, 'Failed to transform IPO data');
         }
       }
+      assertSomeRowsMapped(ENDPOINTS.ALL_IPOS, data.length, ipos.length);
     }
 
     const duration = Date.now() - startTime;
