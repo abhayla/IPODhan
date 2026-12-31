@@ -2124,6 +2124,16 @@ export function buildAutoPersistDeps(
             .where(eq(documentsTable.id, documentId))
             .returning({ ipoId: documentsTable.ipoId });
       const ipoId = rows[0]?.ipoId;
+      if (ipoId) {
+        try {
+          await documentRepository.invalidateForIpo(ipoId);
+        } catch (cacheError) {
+          logger.warn(
+            { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
+            'Could not invalidate documents cache after a status write (non-fatal)'
+          );
+        }
+      }
       // Requirement 8.4: after the commit and non-fatal, so a suggestion failure never loses the read.
       if (ipoId && withReceipt) {
         try {
@@ -2134,16 +2144,6 @@ export function buildAutoPersistDeps(
           logger.error(
             { documentId, ipoId, error: suggestionError instanceof Error ? suggestionError.message : String(suggestionError), cause: (suggestionError as { cause?: { message?: string } })?.cause?.message },
             'Could not record admin suggestions for a document read (non-fatal; the walk retries held fields)'
-          );
-        }
-      }
-      if (ipoId) {
-        try {
-          await documentRepository.invalidateForIpo(ipoId);
-        } catch (cacheError) {
-          logger.warn(
-            { documentId, ipoId, error: cacheError instanceof Error ? cacheError.message : String(cacheError) },
-            'Could not invalidate documents cache after a status write (non-fatal)'
           );
         }
       }
