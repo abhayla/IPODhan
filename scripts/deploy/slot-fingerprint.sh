@@ -8,6 +8,7 @@ set -uo pipefail
 SLOT="${1:?usage: slot-fingerprint.sh <slot> [root]}"
 ROOT="${2:-/var/www/ipodhan}"
 ENV_DIR="$ROOT/shared/env/$SLOT"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [ -r "$ENV_DIR/web.env.local" ] && [ -r "$ENV_DIR/scraper.env" ] || { echo "REFUSED: env files under $ENV_DIR missing or unreadable" >&2; exit 1; }
 {
   set -a; . "$ENV_DIR/web.env.local" || exit 1; set +a
@@ -19,10 +20,7 @@ ENV_DIR="$ROOT/shared/env/$SLOT"
   echo '## ledger'
   psql "$DATABASE_URL" -Atc 'select hash, created_at from drizzle.__drizzle_migrations order by created_at, hash' || exit 1
   echo '## flags'
-  # Both files the sites read, every switch spelling effective-flags.mjs compares. Hashed only, never printed.
-  for f in web.env.local scraper.env; do
-    echo "# $f"
-    grep -E '^(export +)?(ENABLE|ENABLED|DISABLE|FEATURE|WRITE_GATE)_|^(export +)?[A-Z0-9_]+_(ENABLED|DISABLED|ENFORCE|PERCENTAGE|ONLY|MODE)=' "$ENV_DIR/$f" | sort || true
-  done
+  # The switch lines of both files the sites read, as effective-flags.mjs defines a switch. Hashed, never printed.
+  node "$HERE/effective-flags.mjs" --switch-hash "$HERE/../.." "$ENV_DIR" || exit 1
 } | sha256sum | cut -d' ' -f1
 exit "${PIPESTATUS[0]}"

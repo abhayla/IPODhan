@@ -14,6 +14,7 @@
 // Not seen: a value set outside these two files (pm2 daemon or shell environment).
 import fs from 'node:fs';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
 const TRUTHY = new Set(['true', '1', 'yes', 'on']);
@@ -150,6 +151,22 @@ function state(name, sw, raw, slot, proven) {
   return raw === undefined || raw === '' ? 'unset' : 'set';
 }
 
+/**
+ * sha256 of the lines in the two env files that set a switch this check would compare, for slot-fingerprint.sh:
+ * one definition of "switch", so a change to any of them voids a pre-flight pass. Values are never printed.
+ */
+export function switchHash(files, env) {
+  const { found } = readSwitches(files);
+  const hash = createHash('sha256');
+  for (const site of SITES) {
+    const set = parseEnv(env[site]);
+    for (const name of Object.keys(set).sort()) {
+      if (found.has(name) || (SWITCH_NAME.test(name) && !NOT_SWITCHES.test(name))) hash.update(`${site} ${name}=${set[name]}\n`);
+    }
+  }
+  return hash.digest('hex');
+}
+
 /** `env` = { staging: { web, scraper }, prod: { web, scraper } }, each the text of that env file. */
 export function compareSites(files, env) {
   const { found, proven } = readSwitches(files);
@@ -185,13 +202,22 @@ export function compareSites(files, env) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const readEnv = (dir) => Object.fromEntries(SITES.map((site) => [site, fs.readFileSync(path.join(dir, ENV_FILE[site]), 'utf8')]));
+  if (process.argv[2] === '--switch-hash') {
+    try {
+      console.log(switchHash(readSources(process.argv[3]), readEnv(process.argv[4])));
+    } catch (e) {
+      console.error(`SWITCH_CHECK_CANNOT_RUN ${e.message}`);
+      process.exit(2);
+    }
+    process.exit(0);
+  }
   const [root, stg, prod, accepted] = process.argv.slice(2);
   if (!root || !stg || !prod) { console.error('usage: effective-flags.mjs <repo root> <staging env dir> <prod env dir> [accepted.json]'); process.exit(2); }
   let diffs, unknown;
   try {
     const files = readSources(root);
-    const read = (dir) => Object.fromEntries(SITES.map((site) => [site, fs.readFileSync(path.join(dir, ENV_FILE[site]), 'utf8')]));
-    diffs = compareSites(files, { staging: read(stg), prod: read(prod) });
+    diffs = compareSites(files, { staging: readEnv(stg), prod: readEnv(prod) });
     unknown = unknownSwitchFiles(files);
   } catch (e) {
     console.error(`SWITCH_CHECK_CANNOT_RUN ${e.message}`);
