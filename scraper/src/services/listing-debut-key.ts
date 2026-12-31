@@ -1,7 +1,7 @@
 /**
  * OD-393: the exchange code or ISIN of a just-listed IPO that has neither, proven by the exchange's own list on two
  * facts together: the company's name and the listing date. A name alone still joins nothing (OD-69). Older listings
- * are left as they are (D113).
+ * are left as they are (D113). A name BSE shortened proves no code by itself: the IPO waits for a whole name.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -10,7 +10,7 @@ import { scraperWriteBlockedRaw, scraperWriteBlockSqlColumns } from '@ipodhan/sh
 import type { BseScripMaster } from '../scrapers/bse-scrip-master.js';
 import type { NseMasterRow } from '../scrapers/nse-equity-master.js';
 import { fetchDailyFile } from '../scrapers/exchange-daily-file.js';
-import { SAME_NAME, type DailyRow } from './listing-day-price.js';
+import { BSE_NAME_WIDTH, SAME_NAME, isShortened, type DailyRow } from './listing-day-price.js';
 import { writeExchangeKeys, nseListUrl, type KeyFillResult, type KeyRowLite, type KeyScrip } from './identity-daily.js';
 import { sqlRows, type IdentityDb } from './identity-db.js';
 import { isEquityIsin } from './filing-isin.js';
@@ -30,6 +30,9 @@ export function nseListedScrip(row: { name: string; listingDate: string }, nseRo
   return hits.length === 1 ? { scripCode: '', name: hits[0].name, isin: hits[0].isin, sourceUrl: nseListUrl(hits[0].board), exchange: 'NSE', od: 'OD-393' } : null;
 }
 
+// BSE cuts at 30 characters, so a longer name is printed whole with or without "Limited" (the scrip master).
+const isCut = (r: DailyRow, name: string): boolean => name.length <= BSE_NAME_WIDTH && isShortened({ ...r, name });
+
 // BSE prints a rights entitlement, a preference share or a debenture under the company's own name on its first day.
 /**
  * The one equity whose first BSE trading day (previous close 0) is this listing date and whose name, as BSE's scrip
@@ -41,10 +44,11 @@ export function bseDebutScrip(
   master: Pick<BseScripMaster, 'byIsin'>
 ): KeyScrip | null {
   const names = (r: DailyRow) => [master.byIsin.get(r.isin)?.name, r.name].filter((n): n is string => !!n);
-  const hits = file.rows.filter((r) =>
+  const lookAlikes = file.rows.filter((r) =>
     r.exchange === 'BSE' && r.date === row.listingDate && r.prevClose === 0 && isEquityIsin(r.isin) && names(r).some((n) => sameName(row.name, n)));
-  if (hits.length !== 1) return null;
-  const [hit] = hits;
+  // A shortened look-alike proves nothing, yet still makes the name ambiguous.
+  const [hit, second] = lookAlikes;
+  if (!hit || second || !names(hit).some((n) => !isCut(hit, n) && sameName(row.name, n))) return null;
   return { scripCode: hit.scripCode, name: names(hit)[0], isin: hit.isin, sourceUrl: file.url, od: 'OD-393' };
 }
 
