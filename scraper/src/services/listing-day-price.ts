@@ -142,6 +142,10 @@ export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'l
   return own === 'NSE' ? ['NSE', 'BSE'] : ['BSE', 'NSE'];
 }
 
+/** Nothing stored means it may be on either exchange. */
+const listsOn = (ipo: Pick<ListingDayIpo, 'listingExchanges'>, exchange: Exchange): boolean =>
+  !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(exchange);
+
 /** This security's rows of a file: by ISIN, or by scrip code on BSE. */
 export function isSecurity(row: DailyRow, isin: string, bseScripCode: string | null): boolean {
   return (isin !== '' && row.isin === isin) || (row.exchange === 'BSE' && !!bseScripCode && row.scripCode === bseScripCode.trim());
@@ -163,7 +167,9 @@ function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, Da
   if (row.exchange !== 'BSE' || !row.name || ipo.cutNameShared) return false;
   if (cutName(ipo.companyName ?? '').trim() !== flatName(row.name)) return false;
   if (upper(ipo.symbol) && upper(ipo.symbol) !== upper(row.symbol)) return false;
-  const nse = files.NSE.state === 'ok' ? findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows) : undefined;
+  // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
+  if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
+  const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
   const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
   return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
 }
@@ -242,12 +248,11 @@ export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, Dai
   const issue = statedIssuePrice(ipo, isin, files) ?? (ipo.issuePrice && ipo.issuePrice > 0 ? ipo.issuePrice : null);
   const [own, other] = exchangeOrder(ipo);
   // A failed or missing read of an exchange the IPO lists on is unknown, never "not traded there" (OD-145).
-  const listsOn = (e: Exchange) => !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(e);
   let reason: ListingDayNone = 'no-row';
   for (const exchange of [own, other]) {
     const file = files[exchange];
     if (file.state !== 'ok') {
-      if (exchange === own && listsOn(exchange)) return none('own-file-unread');
+      if (exchange === own && listsOn(ipo, exchange)) return none('own-file-unread');
       continue;
     }
     const row = findRow(ipo, isin, file.rows);

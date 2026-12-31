@@ -88,3 +88,35 @@ describe('a listing whose name both exchanges shorten', () => {
     expect(decideListingDay({ ...bseOnly, symbol: null, cutNameShared: true }, { BSE: ok('BSE', BSE), NSE: absent })).toEqual(blank);
   });
 });
+
+/** Row E-cut-name-band-check-skipped: a cut name is checked against the band with NSE's row, so an unread NSE file holds it. */
+describe('a cut name while the NSE file is not read', () => {
+  const unread: DailyFileRead = { state: 'failed', reason: 'HTTP 503' };
+  const cases: Array<[string, DailyFileRead]> = [['late (not published)', absent], ['failed', unread]];
+  it.each(cases)('mainboard, NSE file %s: blank', (_label, nse) => {
+    expect(decideListingDay(sagar, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
+    expect(decideListingDay({ ...sagar, symbol: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
+  });
+  it.each(cases)('exchanges not stored, NSE file %s: blank', (_label, nse) => {
+    expect(decideListingDay({ ...sagar, listingExchanges: null }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual(blank);
+  });
+  it.each(cases)('BSE SME, NSE file %s: still priced, it has no NSE row', (_label, nse) => {
+    expect(decideListingDay(bseOnly, { BSE: ok('BSE', BSE), NSE: nse })).toMatchObject({ kind: 'price', open: 104.9, close: 97.11 });
+  });
+  it.each(cases)('NSE SME, own file %s: blank', (_label, nse) => {
+    expect(decideListingDay({ ...sagar, listingExchanges: ['NSE'] }, { BSE: ok('BSE', BSE), NSE: nse })).toEqual({ kind: 'none', reason: 'own-file-unread' });
+  });
+  it.each(cases)('a full name needs no band check, NSE file %s', (_label, nse) => {
+    const header = BSE.split('\n')[0];
+    const row = BSE.split('\n').find((l) => l.includes('INE0H1W01021'))!;
+    const full = `${header}\n${row.replace(/SAGAR DEFENCE ENGINEERING LIMI[^,]*/i, 'SAGAR DEFENCE ENGINEERING LIMITED')}`;
+    expect(decideListingDay(sagar, { BSE: ok('BSE', full), NSE: nse })).toMatchObject({ kind: 'price', open: 104.9 });
+  });
+  it.each(cases)('mainboard: tried again, priced once the NSE file arrives (first %s)', async (_label, nse) => {
+    const first = await step({}, { BSE: ok('BSE', BSE), NSE: nse });
+    expect(first.written).toEqual([]);
+    expect(first.summary.moved).toEqual([]);
+    const second = await step({}, both);
+    expect(second.written).toMatchObject([{ exchange: 'BSE', open: 104.9, close: 97.11, issuePrice: 98 }]);
+  });
+});
