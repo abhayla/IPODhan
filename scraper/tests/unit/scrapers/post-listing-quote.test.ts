@@ -440,3 +440,95 @@ describe('2A.4: readBsePrice marks a request BSE did not answer apart from an an
     expect((q as { noAnswer?: boolean }).noAnswer).toBeUndefined();
   });
 });
+
+/**
+ * Row E-sme-current-price-none (req 1.12, 10.7): a share that moves between NSE's two series
+ * (SME ST -> SM after its first ten sessions, mainboard EQ <-> BE) while the job still asks the
+ * cached one first. NSE answers the old series with something other than "no such series", so
+ * without a second read the price stops on the last day of the old series (7 NSE SME IPOs on
+ * 31 Dec 2026). Bodies are the real VINOD ST answer with only price, time and status changed.
+ */
+describe('NSE series change (E-sme-current-price-none)', () => {
+  const NOW = new Date('2026-12-31T06:00:00.000Z'); // 31 Dec, 11:30 IST
+  const body = (series: string, at: string, price: number, suspended?: string) => {
+    const parsed = JSON.parse(LIVE['nse-VINOD-ST-200']);
+    const row = parsed.equityResponse[0];
+    row.lastUpdateTime = at;
+    row.tradeInfo.lastPrice = price;
+    row.orderBook.lastPrice = price;
+    row.metaData.series = series;
+    if (suspended) row.secInfo.isSuspended = suspended;
+    return { status: 200, body: JSON.stringify(parsed) };
+  };
+  const NO_SERIES = { status: 404, body: LIVE['nse-VINOD-SM-404'] };
+  const serveSeries = (answers: Record<string, { status: number; body: string }>) => {
+    const seen: string[] = [];
+    const fetchRaw = async (_s: string, series: string) => {
+      seen.push(series);
+      return answers[series] ?? NO_SERIES;
+    };
+    return { seen, fetchRaw };
+  };
+  const read = (segment: string, cachedSeries: string, h: { fetchRaw: (s: string, series: string) => Promise<{ status: number; body: string }> }) =>
+    readNsePrice('X', segment, { cachedSeries, fetchRaw: h.fetchRaw, now: NOW });
+
+  const OLD_ST = body('ST', '28-Dec-2026 15:31:00', 48.7);
+  const TODAY_SM = body('SM', '31-Dec-2026 11:29:00', 39.5);
+
+  it('SME cached ST, ST answers an old price, SM traded today: the SM price wins', async () => {
+    const h = serveSeries({ ST: OLD_ST, SM: TODAY_SM });
+    const q = await read('SME', 'ST', h);
+    expect(q).toMatchObject({ kind: 'price', series: 'SM', price: 39.5, calls: 2 });
+    expect(h.seen).toEqual(['ST', 'SM']);
+  });
+
+  it('mainboard cached EQ, moved to BE: the BE price wins', async () => {
+    const h = serveSeries({ EQ: body('EQ', '28-Dec-2026 15:31:00', 100), BE: body('BE', '31-Dec-2026 11:29:00', 95) });
+    expect(await read('MAINBOARD', 'EQ', h)).toMatchObject({ kind: 'price', series: 'BE', price: 95 });
+  });
+
+  it('cached series traded today: 1 call, no second read', async () => {
+    const h = serveSeries({ SM: TODAY_SM, ST: OLD_ST });
+    expect(await read('SME', 'SM', h)).toMatchObject({ kind: 'price', series: 'SM', calls: 1 });
+    expect(h.seen).toEqual(['SM']);
+  });
+
+  it('not traded today: its own newer price and date stay, the older series does not replace it', async () => {
+    const h = serveSeries({ SM: body('SM', '30-Dec-2026 15:20:00', 43.85), ST: OLD_ST });
+    const q = await read('SME', 'SM', h);
+    expect(q).toMatchObject({ kind: 'price', series: 'SM', price: 43.85, asOfText: '30-Dec-2026 15:20:00', calls: 2 });
+  });
+
+  it('old price and the other series has no quote or an outage: the old price is returned as before', async () => {
+    for (const other of [NO_SERIES, { status: 503, body: 'Service Unavailable' }]) {
+      const h = serveSeries({ ST: OLD_ST, SM: other });
+      expect(await read('SME', 'ST', h)).toMatchObject({ kind: 'price', series: 'ST', price: 48.7, calls: 2 });
+    }
+  });
+
+  it('cached series answers an unusable or suspended row and the other traded today: the other wins', async () => {
+    for (const dead of [body('ST', '28-Dec-2026 15:31:00', 0), body('ST', '28-Dec-2026 15:31:00', 48.7, 'Suspended')]) {
+      const h = serveSeries({ ST: dead, SM: TODAY_SM });
+      expect(await read('SME', 'ST', h)).toMatchObject({ kind: 'price', series: 'SM', price: 39.5 });
+    }
+  });
+
+  it('old series reports a permanent suspension and the other traded today: a price, not a delisting report', async () => {
+    const dead = JSON.parse(body('ST', '28-Dec-2026 15:31:00', 0).body);
+    dead.equityResponse[0].secInfo.secStatus = 'Permanent Suspended';
+    const h = serveSeries({ ST: { status: 200, body: JSON.stringify(dead) }, SM: TODAY_SM });
+    expect(await read('SME', 'ST', h)).toMatchObject({ kind: 'price', series: 'SM' });
+  });
+
+  it('a suspended share whose other series only has an old price stays refused', async () => {
+    const h = serveSeries({ SM: body('SM', '31-Dec-2026 11:00:00', 40, 'Suspended'), ST: OLD_ST });
+    expect(await read('SME', 'SM', h)).toMatchObject({ kind: 'refused', calls: 2 });
+  });
+
+  it('an outage or empty answer on the cached series: refused, no second read', async () => {
+    for (const bad of [{ status: 503, body: 'x' }, { status: 200, body: '' }, { status: 200, body: '{}' }]) {
+      const h = serveSeries({ ST: bad, SM: TODAY_SM });
+      expect(await read('SME', 'ST', h)).toMatchObject({ kind: 'refused', calls: 1 });
+    }
+  });
+});
