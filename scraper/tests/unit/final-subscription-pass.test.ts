@@ -20,9 +20,9 @@ const ENCUBE: FinalPassCandidate = { id: 'ipo-encube', companyName: 'Encube Ethi
 const sub = (total: number): ScrapedSubscription =>
   ({ ipoCompanyName: 'Encube Ethicals Ltd', qibSubscription: 1, niiSubscription: 1, retailSubscription: 1, totalSubscription: total, coverage: 'CONSOLIDATED', totalSharesBid: 100, timestamp: '2026-12-07T13:00:00.000Z', exchangeTimed: true }) as ScrapedSubscription;
 
-// IST instants as UTC: 18:35 IST = 13:05Z, 18:30 IST = 13:00Z.
-const closeDayAt1835 = new Date('2026-12-07T13:05:00Z');
-const closeDayAt1830 = new Date('2026-12-07T13:00:00Z');
+// IST instants as UTC: 20:05 IST = 14:35Z, 19:35 IST = 14:05Z (still the 19:30 scan, D297).
+const closeDayAt2005 = new Date('2026-12-07T14:35:00Z');
+const closeDayAt1935 = new Date('2026-12-07T14:05:00Z');
 const nextMorning = new Date('2026-12-08T03:30:00Z'); // 09:00 IST
 const threeDaysLater = new Date('2026-12-10T05:00:00Z');
 
@@ -53,11 +53,11 @@ function makeDeps(over: Partial<FinalPassDeps> = {}) {
 }
 
 describe('isFinalFigureDue', () => {
-  it('is not due during the bidding window on the close day (18:30 belongs to the live job)', () => {
-    expect(isFinalFigureDue(closeDayAt1830, '2026-12-07')).toBe(false);
+  it('is not due during the bidding window on the close day (the 19:30 scan belongs to the live job)', () => {
+    expect(isFinalFigureDue(closeDayAt1935, '2026-12-07')).toBe(false);
   });
-  it('is due on the close day after 18:30 IST', () => {
-    expect(isFinalFigureDue(closeDayAt1835, '2026-12-07')).toBe(true);
+  it('is due on the close day the 19:30 scan', () => {
+    expect(isFinalFigureDue(closeDayAt2005, '2026-12-07')).toBe(true);
   });
   it('is due the next morning and until two days after, not later', () => {
     expect(isFinalFigureDue(nextMorning, '2026-12-07')).toBe(true);
@@ -65,14 +65,14 @@ describe('isFinalFigureDue', () => {
     expect(isFinalFigureDue(threeDaysLater, '2026-12-07')).toBe(false);
   });
   it('is never due before the close day', () => {
-    expect(isFinalFigureDue(closeDayAt1835, '2026-12-08')).toBe(false);
+    expect(isFinalFigureDue(closeDayAt2005, '2026-12-08')).toBe(false);
   });
 });
 
 describe('runFinalSubscriptionPass', () => {
   it('writes the exchange final figure over the stale live one (Encube 81.75 -> 85.96)', async () => {
     const { deps, done } = makeDeps();
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(deps.persist).toHaveBeenCalledWith('ipo-encube', expect.objectContaining({ totalSubscription: 85.96 }));
     expect(r.items).toEqual([expect.objectContaining({ outcome: 'WRITTEN', previousTotal: 81.75, finalTotal: 85.96, companyName: 'Encube Ethicals Ltd' })]);
     expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
@@ -81,7 +81,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('close-day read is not final: the same evening reads once, and the next morning reads again and then stops', async () => {
     const { deps, done } = makeDeps();
-    await runFinalSubscriptionPass(deps, closeDayAt1835);
+    await runFinalSubscriptionPass(deps, closeDayAt2005);
     await runFinalSubscriptionPass(deps, new Date('2026-12-07T15:00:00Z'));
     expect(deps.fetchFinal).toHaveBeenCalledTimes(1);
     expect([...done]).toEqual(['close-day:ipo-encube']);
@@ -102,7 +102,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('skips silently when the attempt spacing has not elapsed', async () => {
     const { deps } = makeDeps({ claimAttempt: vi.fn().mockResolvedValue(0) });
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(deps.fetchFinal).not.toHaveBeenCalled();
     expect(r.items).toEqual([]);
     expect(r.errors).toEqual([]);
@@ -110,7 +110,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('writes nothing and makes no exchange call before the window opens', async () => {
     const { deps } = makeDeps();
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1830);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt1935);
     expect(deps.fetchFinal).not.toHaveBeenCalled();
     expect(r.items[0].outcome).toBe('NOT_DUE');
   });
@@ -125,7 +125,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('retries a missing exchange answer on later wakes, then gives up with a named error on the last attempt', async () => {
     const { deps } = makeDeps({ fetchFinal: vi.fn().mockResolvedValue(null) });
-    let last = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    let last = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(last.errors).toEqual([]);
     for (let i = 1; i < FINAL_PASS_MAX_ATTEMPTS; i++) last = await runFinalSubscriptionPass(deps, nextMorning);
     expect(last.errors).toHaveLength(1);
@@ -139,7 +139,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('never writes over an admin-protected IPO and does not retry it', async () => {
     const { deps, done } = makeDeps({ isProtected: vi.fn().mockResolvedValue(true) });
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(deps.fetchFinal).not.toHaveBeenCalled();
     expect(r.items[0].outcome).toBe('PROTECTED');
     expect([...done].some((k) => k.endsWith(':ipo-encube'))).toBe(true);
@@ -161,7 +161,7 @@ describe('runFinalSubscriptionPass', () => {
 
   it('reports a declined write (snapshot guard) without marking done, and names the figures on the last attempt', async () => {
     const { deps, done } = makeDeps({ persist: vi.fn().mockResolvedValue(null) });
-    let r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    let r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(r.items[0].outcome).toBe('SUPPRESSED');
     expect(done.size).toBe(0);
     for (let i = 1; i < FINAL_PASS_MAX_ATTEMPTS; i++) r = await runFinalSubscriptionPass(deps, nextMorning);
@@ -174,14 +174,14 @@ describe('runFinalSubscriptionPass', () => {
       .mockRejectedValueOnce(new Error('fetch failed', { cause: 'ECONNRESET' }))
       .mockResolvedValueOnce(sub(85.96));
     const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([ENCUBE, other]), fetchFinal });
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(r.items.map((i) => i.outcome)).toEqual(['ERROR', 'WRITTEN']);
     expect(r.errors[0]).toContain('ECONNRESET');
   });
 
   it('asks the loader only for the window that can be due (close day back two days)', async () => {
     const { deps } = makeDeps();
-    await runFinalSubscriptionPass(deps, closeDayAt1835);
+    await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(deps.loadCandidates).toHaveBeenCalledWith('2026-11-07', '2026-12-07');
   });
 });
@@ -225,7 +225,7 @@ describe('final pass for SME and BSE-only IPOs', () => {
 
   it('fetches by BSE issue number, compares with the BSE figure and writes it', async () => {
     const { deps } = makeDeps({ loadCandidates: vi.fn().mockResolvedValue([BSE_ONE]) });
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(deps.fetchFinal).toHaveBeenCalledWith(BSE_ONE);
     expect(deps.latest).toHaveBeenCalledWith(BSE_ONE);
     expect(r.items[0].outcome).toBe('WRITTEN');
@@ -327,7 +327,7 @@ describe('buildFinalSubscriptionPassDeps once-only state', () => {
     const redis = fakeRedis();
     redis.get.mockRejectedValue(new Error('redis down'));
     const deps = { ...buildFinalSubscriptionPassDeps(ports(redis)), loadCandidates: vi.fn().mockResolvedValue([ENCUBE]) };
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(r.items[0].outcome).toBe('ERROR');
     expect(r.errors[0]).toContain('redis down');
   });
@@ -361,7 +361,7 @@ describe('which reading may be kept as final', () => {
 
   it('two readings the same evening do not record the figure as confirmed', async () => {
     const { deps } = makeDeps({ latest: vi.fn().mockResolvedValue(after(85.96)) });
-    const r = await runFinalSubscriptionPass(deps, closeDayAt1835);
+    const r = await runFinalSubscriptionPass(deps, closeDayAt2005);
     expect(r.items[0].outcome).toBe('ALREADY_FINAL');
     expect(deps.confirm).not.toHaveBeenCalled();
   });

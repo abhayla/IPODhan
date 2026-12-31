@@ -94,27 +94,35 @@ describe('isMarketHoursIST — weekday 10:00-17:00 IST', () => {
 });
 
 /**
- * Item 7 S1 (OD-28, spec 2.1 job table): subscription and the demand graph run
- * "every 30 minutes, 10:00-18:30" only while bidding is on. The 18:30 end is the
- * spec's number (the exchanges keep publishing the day's final bid figures after
- * 17:00), which the older 17:00 market-hours window cut off.
+ * D297 (requirement 1.32): every 30 minutes, 10:00 to the 19:30 scan. The wake is a cron line at :05/:35
+ * (prod) and :20/:50 (staging), so the 19:30 scan is any wake of the 19:30 half hour.
  */
-describe('isBiddingHoursIST — 10:00-18:30 IST inclusive, any day (spec 2.1 live-figures row)', () => {
-  it('is true from 10:00 up to and including 18:30', () => {
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 10, 0))).toBe(true); // Thursday
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 17, 30))).toBe(true);
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 18, 30))).toBe(true); // spec "10:00–18:30": the 18:30 wake reads the final figure
+describe('isBiddingHoursIST — 10:00 to the 19:30 scan, any day (D297)', () => {
+  it.each([
+    [10, 0], [17, 30], [18, 30], [18, 35], [19, 0], [19, 5], [19, 20], [19, 30], [19, 35], [19, 50], [19, 59],
+  ])('%i:%i IST is a scan wake', (h, m) => {
+    expect(isBiddingHoursIST(istDate(2026, 9, 3, h, m))).toBe(true);
   });
 
-  it('is false before 10:00 and after 18:30', () => {
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 9, 59))).toBe(false);
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 18, 31))).toBe(false);
-    expect(isBiddingHoursIST(istDate(2026, 9, 3, 22, 0))).toBe(false);
+  it('a wake that starts a few seconds after 19:30 is the 19:30 scan', () => {
+    expect(isBiddingHoursIST(new Date('2026-09-03T19:30:07+05:30'))).toBe(true);
   });
 
-  it('is true on a Saturday and a Sunday: the spec gates on "a day when at least one IPO is OPEN", not on the weekday', () => {
+  it.each([[9, 59], [20, 0], [20, 5], [22, 0]])('%i:%i IST is not', (h, m) => {
+    expect(isBiddingHoursIST(istDate(2026, 9, 3, h, m))).toBe(false);
+  });
+
+  // The real cron wakes around the window end: live site :05/:35, test site :20/:50.
+  it.each([
+    ['live 18:35', '18:35', true], ['live 19:05', '19:05', true], ['live 19:35', '19:35', true], ['live 20:05', '20:05', false],
+    ['test 19:50', '19:50', true], ['test 20:20', '20:20', false],
+  ])('%s wake', (_slot, time, scans) => {
+    expect(isBiddingHoursIST(new Date(`2026-09-03T${time}:00+05:30`))).toBe(scans);
+  });
+
+  it('has no weekday filter', () => {
     expect(isBiddingHoursIST(istDate(2026, 9, 5, 12, 0))).toBe(true);
-    expect(isBiddingHoursIST(istDate(2026, 9, 6, 18, 30))).toBe(true);
+    expect(isBiddingHoursIST(istDate(2026, 9, 6, 19, 30))).toBe(true);
     expect(isBiddingHoursIST(istDate(2026, 9, 6, 9, 59))).toBe(false);
   });
 });

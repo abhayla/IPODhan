@@ -6,8 +6,8 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
  * live-metrics batch to the few open IPOs instead of the whole year's list.
  *
  * Days are IST market dates (the web process runs TZ=UTC). An IPO stays live to the END of its
- * close IST day on purpose: the final subscription read runs after the bidding cut-off (until
- * 18:30 IST), so the live figures must still be fetched then (OD-220 keeps stored OPEN to the
+ * close IST day on purpose: the final subscription read runs after the bidding cut-off (after
+ * the 19:30 scan has run, D297), so the live figures must still be fetched then (OD-220 keeps stored OPEN to the
  * end of the day for the same reason).
  *
  * Call it as `isLiveIPO(ipo)`, never as a bare `.filter(isLiveIPO)`: filter would pass the index as `now`.

@@ -350,7 +350,7 @@ try {
   var cadenceMissing = [];
   var JOBS = [
     ['Data job', /\*\*Data job\*\*[^\n]*00:00, 08:00, 14:00/],
-    ['Live-figures job', /\*\*Live-figures job\*\*[^\n]*every 30 minutes, 10:00.18:30/],
+    ['Live-figures job', /\*\*Live-figures job\*\*[^\n]*every 30 minutes, 10:00 to the 19:30 scan/],
     ['Closed-IPO job', /\*\*Closed-IPO job\*\*[^\n]*22:00/],
     ['no-kill rule', /no job ever kills a running cycle/i],
     ['exchanges before websites', /exchanges first[^.]{0,60}NSE[^.]{0,40}BSE|exchanges? (first|before)[^.]{0,60}websites/i],

@@ -23,6 +23,7 @@ import { validateIPOData } from '../utils/data-validation.js';
 import { guardLotEconomics } from './lot-economics-guard.js';
 import { resolveOfferingTypeKeepingClassification, guardSmeOfferingTypeAgainstFpo } from '../utils/detect-offering-type.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import { isAuthoritativeForHardDatesOnCreate, hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import type { ScraperSource } from './types.js';
 import type { ScrapedFinancialData } from '../scrapers/financial-data-scraper.js';
@@ -2680,6 +2681,30 @@ async function isStandInRow(
 }
 
 /**
+ * Requirements 1.28 and 1.32: after the cut-off of the closing day one lower reading changes nothing.
+ * Returns the stored total that holds against `candidateTotal`, or null when nothing holds it.
+ * A BSE-only reading is compared with the last BSE-only row, any other with the row the page shows.
+ */
+async function closingEveningFloor(
+  subscriptionRepository: SubscriptionRepository,
+  store: Partial<Pick<FieldSourcesRepository, 'findByField'>> | undefined,
+  ipoId: string,
+  closeDate: string | null | undefined,
+  scope: ReturnType<typeof resolveSubscriptionScope>,
+  candidateTotal: number,
+): Promise<number | null> {
+  const now = new Date();
+  if (!closeDate || istDayIso(now) !== closeDate.slice(0, 10) || now.getTime() < biddingCutoffMs(closeDate)) return null;
+  const row = scope === 'BSE_ONLY'
+    ? await subscriptionRepository.findLatest(ipoId, { scope })
+    : await subscriptionRepository.findShown(ipoId);
+  const total = row?.totalSubscription != null ? parseFloat(row.totalSubscription) : NaN;
+  if (!row || !(Math.round(candidateTotal * 100) < Math.round(total * 100))) return null;
+  if (row.scope == null && scope && (await isStandInRow(subscriptionRepository, store, ipoId, row.id))) return null;
+  return total;
+}
+
+/**
  * Create subscription snapshot with retry logic and validation
  * Enhanced for Story 11.3 - validates subscription data before persistence (AC4, AC6)
  * @param subscriptionRepository - Subscription repository instance
@@ -2747,7 +2772,26 @@ export async function createSubscriptionSnapshot(
     normalizedPersistedTotal = null;
   }
 
-  const allowed = shouldPersistSubscriptionSnapshot(
+  // The final pass, its repeated-lower rule and the early-reading repair decide a lower total themselves.
+  const heldTotal =
+    options.mustBeShown || options.replacesEarlyReading || options.lowerRepeatedAfterClose
+      ? null
+      : await closingEveningFloor(
+          subscriptionRepository,
+          options.fieldSources,
+          ipoId,
+          context?.closeDate,
+          resolveSubscriptionScope(scrapedSubscription, options),
+          scrapedSubscription.totalSubscription
+        );
+  if (heldTotal !== null) {
+    logger.warn(
+      { ipoId, companyName: scrapedSubscription.ipoCompanyName, source: options.source, persistedTotal: heldTotal, candidateTotal: scrapedSubscription.totalSubscription },
+      'subscription snapshot held: lower total after the closing cut-off, the final pass rules on it'
+    );
+  }
+
+  const allowed = heldTotal === null && shouldPersistSubscriptionSnapshot(
     ipoId,
     scrapedSubscription.coverage,
     {
@@ -2768,7 +2812,7 @@ export async function createSubscriptionSnapshot(
   // alert (see non-fatal-side-effects.md) — never delays or blocks the write.
   void recordSuppressionOutcome(options.redis, ipoId, !allowed && !lowerRuledByFinalPass, {
     companyName: scrapedSubscription.ipoCompanyName,
-    persistedTotal: normalizedPersistedTotal,
+    persistedTotal: heldTotal ?? normalizedPersistedTotal,
     candidateTotal: scrapedSubscription.totalSubscription,
   }).catch(() => {
     // recordSuppressionOutcome already catches internally; this is a final backstop.

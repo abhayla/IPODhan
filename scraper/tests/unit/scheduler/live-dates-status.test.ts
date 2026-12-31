@@ -335,7 +335,7 @@ describe('T-328: the first exchange reading already differs from the stored date
 
 describe('when the step runs and whom it believes', () => {
   it.each([
-    ['09:59', false], ['10:00', true], ['18:30', true], ['18:35', true], ['18:59', true], ['19:00', false], ['23:35', false],
+    ['09:59', false], ['10:00', true], ['18:30', true], ['18:35', true], ['19:00', true], ['19:35', true], ['19:59', true], ['20:00', false], ['23:35', false],
   ])('%s IST -> %s', (time, expected) => {
     expect(isLiveDatesWindowIST(new Date(`2026-09-25T${time}:00+05:30`))).toBe(expected);
   });
