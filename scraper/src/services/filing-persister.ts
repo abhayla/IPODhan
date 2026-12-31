@@ -4366,6 +4366,9 @@ export async function persistFilingExtraction(
   // 2B.15: a newer advert printed one of these figures differently, so this read says nothing about the range.
   let olderAdvert = false;
   let holdingProven = false;
+  let holdingMarkSettled = false;
+  const holdingAdminHeld = async () =>
+    (await adminHeld('ipo_valuation', ['holdingPostPctAtFloor', 'holdingPostPctAtCap'])).size > 0;
   if (Object.keys(valuation).length > 0) {
     const pricingEvent: 'PRICE_BAND_AD' | 'PROSPECTUS' =
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
@@ -4504,27 +4507,39 @@ export async function persistFilingExtraction(
           return column in w && read?.check?.name === 'advert_holding_is_count_over_post_issue_capital' &&
             Number(w[column]) === Number(read.value);
         });
-      await trackField('ipo_valuation', pricingEvent, holdingProven
-        ? { advertHoldingPost: { floor: Number(w.holdingPostPctAtFloor), cap: Number(w.holdingPostPctAtCap) } }
-        : {});
+      // Provenance merges, so an unproven read must write the mark as null. An admin's figures keep theirs.
+      let holdingMark: Record<string, unknown> = {};
+      if (holdingProven) {
+        holdingMark = { advertHoldingPost: { floor: Number(w.holdingPostPctAtFloor), cap: Number(w.holdingPostPctAtCap) } };
+      } else if (pricingEvent === 'PRICE_BAND_AD' && !olderAdvert && !(await holdingAdminHeld())) {
+        holdingMark = { advertHoldingPost: null };
+      }
+      await trackField('ipo_valuation', pricingEvent, holdingMark);
+      holdingMarkSettled = true;
       for (const col of Object.keys(w)) valuationWritten.add(`${ipoValuationRowKey(pricingEvent)}.${col}`);
       }
     }
     bump(written, 'ipo_valuation', 1);
   }
-  // 2B.15: provenance merges, so an earlier advert's mark survives a read that proves nothing unless it is
-  // cleared here, including a read that writes no valuation figure. An admin's figures are never touched.
-  if (apply && options.docType === 'PRICE_BAND_AD' && !olderAdvert && !holdingProven) {
-    const stored = await deps.fieldSources.findByField(ipoId, 'ipo_valuation', 'PRICE_BAND_AD');
-    if (
-      (stored?.dataLineage as { advertHoldingPost?: unknown } | null | undefined)?.advertHoldingPost &&
-      stored?.source !== 'ADMIN' &&
-      (await adminHeld('ipo_valuation', ['holdingPostPctAtFloor', 'holdingPostPctAtCap'])).size === 0
-    ) {
-      await deps.fieldSources.mergeLineage({
-        ipoId, tableName: 'ipo_valuation', fieldName: 'PRICE_BAND_AD',
-        patch: { advertHoldingPost: null }, sourceIfNew: source, updatedBy: 'FILING_PERSISTER',
-      });
+  // 2B.15: a read that writes no valuation figure must still clear an earlier advert's mark.
+  if (apply && options.docType === 'PRICE_BAND_AD' && !olderAdvert && !holdingMarkSettled) {
+    try {
+      const stored = await deps.fieldSources.findByField(ipoId, 'ipo_valuation', 'PRICE_BAND_AD');
+      if (
+        (stored?.dataLineage as { advertHoldingPost?: unknown } | null | undefined)?.advertHoldingPost &&
+        stored?.source !== 'ADMIN' &&
+        !(await holdingAdminHeld())
+      ) {
+        await deps.fieldSources.mergeLineage({
+          ipoId, tableName: 'ipo_valuation', fieldName: 'PRICE_BAND_AD',
+          patch: { advertHoldingPost: null }, sourceIfNew: source, updatedBy: 'FILING_PERSISTER',
+        });
+      }
+    } catch (error) {
+      logger.error(
+        { ipoId, cause: error instanceof Error ? error.message : String(error) },
+        '[FilingPersister] could not clear the advert holding mark'
+      );
     }
   }
 

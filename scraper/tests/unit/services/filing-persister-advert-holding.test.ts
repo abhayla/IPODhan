@@ -56,10 +56,9 @@ describe('the mark the page needs before it shows the range (2B.15)', () => {
     expect(out.lineage).toMatchObject({ advertHoldingPost: { floor: 74.45, cap: 75.03 } });
   });
 
-  it('records no mark for figures read under the older check', async () => {
+  it('clears the mark for figures read under the older check', async () => {
     const out = await persistAdvert(null);
-    expect(out.lineage).toBeDefined();
-    expect(out.lineage).not.toHaveProperty('advertHoldingPost');
+    expect(out.lineage).toHaveProperty('advertHoldingPost', null);
   });
 });
 

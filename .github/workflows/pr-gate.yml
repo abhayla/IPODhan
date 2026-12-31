@@ -1755,6 +1755,7 @@ jobs:
           tests/integration/hide-row-scraper-writes.integration.test.ts
           tests/integration/exchange-override-od106.integration.test.ts
           tests/integration/field-plan-walk-held-upcoming-date.integration.test.ts
+          tests/integration/filing-persister-advert-holding-two-reads.integration.test.ts
           tests/integration/filing-persister-kpi-stamp.integration.test.ts
           tests/integration/listing-date-first-trading-day.integration.test.ts
           tests/integration/listing-price-admin-hold.integration.test.ts
