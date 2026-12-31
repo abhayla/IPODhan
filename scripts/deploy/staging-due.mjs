@@ -18,7 +18,9 @@ export const HOLD_LABEL = 'staging-hold';
 // Workflows that read staging for a release: while one is queued or running, the sha it reads must not move.
 export const PROOF_WORKFLOWS = ['release-brief.yml', 'release-preflight.yml', 'reference-diff-guard.yml', 'audit-readings.yml', 'scraper-run-now.yml'];
 // Row E-testsite-hold-enforced (requirement 14.3). GitHub cannot read the tracker, so a stage 1 pass is one closed
-// issue with this label. Only people with write access can label an issue, so an outsider cannot make one.
+// issue with this label. The repository is public, so it counts only when its author also has write access: an outsider's
+// issue is refused even if it somehow carries the label.
+const WRITERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 export const STAGE1_LABEL = 'release-stage1';
 const BUSY = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
@@ -43,7 +45,7 @@ export function activeHold(issues, now) {
 export const autoSha = (issue) => /^auto-sha:\s*([0-9a-f]{40})\s*$/m.exec(issue.body ?? '')?.[1] ?? null;
 
 const stage1Line = (sha) => `sha: ${sha}`;
-const passedFor = (issues, sha) => issues.some((i) => new RegExp(`^${stage1Line(sha)}\\s*$`, 'm').test(i.body ?? ''));
+const passedFor = (issues, sha) => issues.some((i) => WRITERS.has(i.author_association) && new RegExp(`^${stage1Line(sha)}\\s*$`, 'm').test(i.body ?? ''));
 const readStage1 = (call) => call(`issues?state=all&labels=${STAGE1_LABEL}&per_page=100`);
 
 /** Why this version may not take the test site, or null. A record that cannot be read refuses. */

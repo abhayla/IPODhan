@@ -110,10 +110,10 @@ test('every workflow a release proof runs is on the watch list', () => {
 
 const CAND = 'c'.repeat(40);
 // The GitHub API as far as the records go: an issue list per label.
-function github(issues = []) {
+function github(issues = [], author = 'OWNER') {
   const call = async (path, { method = 'GET', body } = {}) => {
     if (method === 'POST' && path === 'issues') {
-      issues.push({ number: issues.length + 1, state: 'open', ...body });
+      issues.push({ number: issues.length + 1, state: 'open', author_association: author, ...body });
       return issues.at(-1);
     }
     if (method === 'PATCH') return Object.assign(issues[Number(path.split('/')[1]) - 1], body);
@@ -134,6 +134,15 @@ test('the test site refuses a version with no stage 1 pass, another version\'s p
   assert.match(await stage1Refusal(async () => ({ message: 'no' }), CAND), /cannot be read/);
   await recordStage1(gh.call, CAND);
   assert.equal(await stage1Refusal(gh.call, CAND), null);
+});
+
+test('a stage 1 record counts only from an account with write access, for exactly this version', async () => {
+  const record = (author_association, body) => github([{ number: 1, state: 'closed', labels: [STAGE1_LABEL], author_association, body }]).call;
+  for (const stranger of ['NONE', 'CONTRIBUTOR', 'FIRST_TIME_CONTRIBUTOR', undefined]) {
+    assert.match(await stage1Refusal(record(stranger, `sha: ${CAND}`), CAND), /no finished stage 1 pass/, String(stranger));
+  }
+  for (const writer of ['OWNER', 'MEMBER', 'COLLABORATOR']) assert.equal(await stage1Refusal(record(writer, `sha: ${CAND}`), CAND), null, writer);
+  assert.match(await stage1Refusal(record('OWNER', `sha: ${CAND.slice(0, 12)}`), CAND), /no finished stage 1 pass/, 'a short sha');
 });
 
 test('a stage 1 pass is one closed issue, written once, with no tracker text', async () => {
