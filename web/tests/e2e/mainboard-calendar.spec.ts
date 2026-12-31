@@ -209,8 +209,8 @@ test.describe('Mainboard IPO Calendar Page', () => {
   });
 
   test('should show empty state when no events found', async ({ page }) => {
-    // Navigate to far future month unlikely to have events
-    await page.goto(`${CALENDAR_URL}?month=12&year=2030`);
+    // Before any sample data. A far-future year is out of the page's range and falls back to the current year.
+    await page.goto(`${CALENDAR_URL}?month=1&year=2020`);
 
     // Empty state message should be visible
     await expect(page.locator('text=No Mainboard IPO events found')).toBeVisible();
