@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 // Relative imports, not the `@ipodhan/shared` alias (see rhp-promoters-peers-persist.integration.test.ts).
 import * as schema from '../../../packages/shared/src/db/schema';
-import { makePromoterHoldingCheckDeps, pendingHoldingColumns } from '../../src/services/promoter-holding-check.js';
+import { makePromoterHoldingCheckDeps, pendingHoldingColumns, runPromoterHoldingCheck } from '../../src/services/promoter-holding-check.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -61,4 +61,39 @@ describe.skipIf(!process.env.DATABASE_URL)('promoter holding check on real Postg
     expect([post.source, post.confidence]).toEqual(['API_FALLBACK', 0]);
     expect(pendingHoldingColumns(await candidate())).toEqual([]);
   });
+
+  it.each([['MAINBOARD', 'NSE'], ['SME', 'NSE'], ['SME', 'BSE']])(
+    '2A.5: a page refused three times leaves the holding unmarked and records the refusals (%s, %s)',
+    async (segment, exchange) => {
+      await db.update(schema.ipos).set({ segment, exchange, status: 'OPEN', verifierUrl: 'https://www.chittorgarh.com/ipo/holding-check/1/' } as never).where(eq(schema.ipos.id, IPO_ID));
+      const page = `<script>"company_name":"Holding Check Limited","address_1":"1 Road"</script>`;
+      const table = `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>50%</td><td>40%</td></tr></table>`;
+      const KNOWN = 'https://www.chittorgarh.com/ipo/known/9/';
+      // A compared page that still reads, so a page truly not found would be counted in each cycle.
+      const known = {
+        ipoId: 'known', slug: 'known', companyName: 'Holding Check Limited', verifierUrl: null, openDate: '2026-12-01',
+        columns: {
+          promoterHoldingPreIssue: { value: '50', source: 'DRHP', lineage: { holdingCheck: { verdict: 'AGREES', value: '50', tries: 1, compared: 50 } } },
+          promoterHoldingPostIssue: { value: null, source: null, lineage: null },
+        },
+      };
+      for (let cycle = 0; cycle < 3; cycle++) {
+        const real = deps();
+        await runPromoterHoldingCheck({
+          ...real,
+          loadCandidates: async () => [await candidate(), known],
+          listedUrl: async (c) => (c.slug === 'known' ? KNOWN : null),
+          fetchHtml: async () => page + table,
+          pageIsOwn: async (_id, url) => url === KNOWN,
+        });
+      }
+      const after = await candidate();
+      expect(pendingHoldingColumns(after)).toEqual(['promoterHoldingPreIssue', 'promoterHoldingPostIssue']);
+      for (const row of await sources()) {
+        expect(row.dataLineage).not.toHaveProperty('holdingCheck');
+        expect(row.dataLineage).toMatchObject({ holdingRefusal: { times: 3 } });
+      }
+      expect((await sources()).find((r) => r.fieldName === 'promoterHoldingPreIssue')).toMatchObject({ source: 'DRHP', confidence: 90 });
+    }
+  );
 });
