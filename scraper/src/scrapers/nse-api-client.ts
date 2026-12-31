@@ -22,8 +22,7 @@ import { nseIssueKeyValue } from '@ipodhan/shared/repositories';
 import { offeringEventConflict } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import logger from '../utils/logger.js';
 import { nseFetch } from './nse-host-guard.js';
-import { canonicalNseSeries } from '../utils/nse-series.js';
-import { nseListRowType } from '../utils/detect-offering-type.js';
+import { canonicalNseSeries, nseListRowType } from '../utils/nse-series.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeSecurityTypeFromWebsite, batchScrapeSecurityTypes } from './nse-security-type-scraper.js';
 import {
