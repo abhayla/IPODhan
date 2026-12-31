@@ -523,6 +523,8 @@ export const subscriptions = pgTable(
     niiSharesBid: bigint('nii_shares_bid', { mode: 'number' }),
     bNiiSharesBid: bigint('b_nii_shares_bid', { mode: 'number' }),
     sNiiSharesBid: bigint('s_nii_shares_bid', { mode: 'number' }),
+    // OD-397: the NII and bNII bids of this reading may include the market maker's bid (requirement 1.31).
+    niiMayIncludeMarketMaker: boolean('nii_may_include_market_maker').notNull().default(false),
     retailSharesBid: bigint('retail_shares_bid', { mode: 'number' }),
     employeeSharesBid: bigint('employee_shares_bid', { mode: 'number' }),
     // E-sub-detail: per-category shares offered of the same reading (total: shares_offered).

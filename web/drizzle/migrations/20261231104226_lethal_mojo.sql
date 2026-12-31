@@ -1,0 +1,1 @@
+ALTER TABLE "subscriptions" ADD COLUMN "nii_may_include_market_maker" boolean DEFAULT false NOT NULL;

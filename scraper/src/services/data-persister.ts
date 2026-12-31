@@ -2861,6 +2861,7 @@ export async function createSubscriptionSnapshot(
         bNiiSharesBid: scrapedSubscription.bNiiSharesBid,
         sNiiSharesOffered: scrapedSubscription.sNiiSharesOffered,
         sNiiSharesBid: scrapedSubscription.sNiiSharesBid,
+        niiMayIncludeMarketMaker: scrapedSubscription.niiMayIncludeMarketMaker ?? false,
         retailSharesOffered: scrapedSubscription.retailSharesOffered,
         retailSharesBid: scrapedSubscription.retailSharesBid,
         employeeSharesOffered: scrapedSubscription.employeeSharesOffered,
