@@ -12,7 +12,8 @@ const OSWAL = {
   promoter_group_holding_post_pct_at_cap: field(75.03),
 };
 
-async function persistAdvert(ownerDocType: string | null) {
+async function persistAdvert(ownerDocType: string | null, fields: Record<string, unknown> = OSWAL) {
+  const track = vi.fn(async (_row: any) => undefined);
   const upsert = vi.fn(async (_row: any) => undefined);
   const valuation = vi.fn(async (_row: any) => undefined);
   const owner = ownerDocType ? { source: 'DRHP', dataLineage: { docType: ownerDocType } } : null;
@@ -25,11 +26,11 @@ async function persistAdvert(ownerDocType: string | null) {
     brlmTrackRecord: { upsert: vi.fn() },
     peerCompanies: { replaceForIpo: vi.fn() },
     financialData: { upsert },
-    fieldSources: { findByField: vi.fn(async () => owner), trackFieldUpdate: vi.fn(async () => undefined) },
+    fieldSources: { findByField: vi.fn(async () => owner), trackFieldUpdate: track },
     ipoDetailsWriter: { upsert: vi.fn() },
   } as unknown as FilingPersisterDeps;
-  await persistFilingExtraction(IPO_ID, { unit: 'MILLION', fields: OSWAL } as never, { apply: true, docType: 'PRICE_BAND_AD' } as never, deps);
-  return { financial: upsert.mock.calls.map((c) => c[0]), valuation: valuation.mock.calls.map((c) => c[0]) };
+  await persistFilingExtraction(IPO_ID, { unit: 'MILLION', fields } as never, { apply: true, docType: 'PRICE_BAND_AD' } as never, deps);
+  return { lineage: track.mock.calls.map((c) => c[0]).find((c) => c.tableName === 'ipo_valuation')?.dataLineage, financial: upsert.mock.calls.map((c) => c[0]), valuation: valuation.mock.calls.map((c) => c[0]) };
 }
 
 describe('a price band advert gives the promoter and group holding', () => {
@@ -43,6 +44,21 @@ describe('a price band advert gives the promoter and group holding', () => {
   it('leaves the offer document figure in place', async () => {
     const out = await persistAdvert('RHP');
     for (const row of out.financial) expect(row.promoterHoldingPreIssue).toBeUndefined();
+  });
+});
+
+describe('the mark the page needs before it shows the range (2B.15)', () => {
+  const proven = (value: number) => ({ value, check: { passed: true, name: 'advert_holding_is_count_over_post_issue_capital' } });
+
+  it('records both ends when the reader proved them over the post-issue capital', async () => {
+    const out = await persistAdvert(null, { ...OSWAL,
+      promoter_group_holding_post_pct_at_floor: proven(74.45), promoter_group_holding_post_pct_at_cap: proven(75.03) });
+    expect(out.lineage).toMatchObject({ advertHoldingPost: { floor: 74.45, cap: 75.03 } });
+  });
+
+  it('clears the mark for figures read under the older check', async () => {
+    const out = await persistAdvert(null);
+    expect(out.lineage).toHaveProperty('advertHoldingPost', null);
   });
 });
 

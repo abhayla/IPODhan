@@ -32,6 +32,8 @@ interface PromoterHoldingSectionProps {
   fixedPrice?: boolean;
   promoterHoldingPreIssue: number | null;
   promoterHoldingPostIssue: number | null;
+  /** Promoter and group holding after the issue at both ends of the price band; used while there is no single figure. */
+  postIssueRange?: { floorPct: number; capPct: number } | null;
   /** True only where the documents prove the figure is promoter plus promoter group (OD-308). */
   preIssueProven?: boolean;
   postIssueProven?: boolean;
@@ -76,6 +78,7 @@ function rupees(v: string | number | null | undefined): string {
 export function PromoterHoldingSection({
   promoterHoldingPreIssue,
   promoterHoldingPostIssue,
+  postIssueRange = null,
   preIssueProven = false,
   postIssueProven = false,
   postIssueExpected = false,
@@ -94,6 +97,7 @@ export function PromoterHoldingSection({
   if (
     promoterHoldingPreIssue === null &&
     promoterHoldingPostIssue === null &&
+    !postIssueRange &&
     !hasPromoterRows &&
     !hasRanges
   ) {
@@ -120,6 +124,9 @@ export function PromoterHoldingSection({
   // implausible inputs so a bad-unit row can never render an absurd value like "2152%"
   // (blind-QA finding, #89).
   const dilution = computeEquityDilution(promoterHoldingPreIssue, promoterHoldingPostIssue);
+  const range = promoterHoldingPostIssue === null ? postIssueRange : null;
+  const low = range ? Math.min(range.floorPct, range.capPct).toFixed(2) : null;
+  const high = range ? Math.max(range.floorPct, range.capPct).toFixed(2) : null;
 
   return (
     <Card>
@@ -132,7 +139,7 @@ export function PromoterHoldingSection({
       <CardContent>
         <div className="space-y-6">
           {/* Pre-Issue and Post-Issue Holdings */}
-          {(promoterHoldingPreIssue !== null || promoterHoldingPostIssue !== null) && (
+          {(promoterHoldingPreIssue !== null || promoterHoldingPostIssue !== null || range) && (
           <div className="grid gap-4 md:grid-cols-2">
             {/* Pre-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
@@ -153,12 +160,21 @@ export function PromoterHoldingSection({
             {/* Post-Issue Holding */}
             <div className="space-y-2 p-4 rounded-lg bg-muted/50">
               <p className="text-sm font-medium text-muted-foreground">
-                {postIssueProven ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Post Issue{postIssueExpected ? ' (expected)' : ''}
+                {postIssueProven || range ? 'Promoter and Promoter Group' : 'Promoter Holding'}, Post Issue{postIssueExpected ? ' (expected)' : ''}
               </p>
               {promoterHoldingPostIssue !== null ? (
                 <p className="text-2xl font-bold text-foreground">
                   {promoterHoldingPostIssue.toFixed(2)}%
                 </p>
+              ) : range ? (
+                <>
+                  <p className="text-2xl font-bold text-foreground" data-testid="post-issue-range">
+                    {low === high ? `${low}%` : `${low}% to ${high}%`}
+                  </p>
+                  {low !== high && (
+                    <p className="text-xs text-muted-foreground">Range across the price band</p>
+                  )}
+                </>
               ) : (
                 <p className="text-sm text-muted-foreground italic">
                   Post-IPO data not available yet
@@ -321,7 +337,7 @@ export function PromoterHoldingSection({
           <div className="text-xs text-muted-foreground border-t pt-4">
             <p>
               <strong>Note:</strong> Promoter holding data is sourced from the
-              company&apos;s DRHP/RHP documents. Post-issue percentages reflect the
+              company&apos;s DRHP/RHP documents{range ? ' and the price band advertisement' : ''}. Post-issue percentages reflect the
               shareholding after dilution from the public offering.
             </p>
           </div>

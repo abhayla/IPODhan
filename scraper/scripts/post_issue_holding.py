@@ -344,10 +344,27 @@ def advert_table(page_texts):
         # The lower price sells more fresh shares, so the capital at the floor is never the smaller one.
         if bases[1] < bases[2] * 0.999 or not _ad_proven(rows, whole):
             continue
-        found.append({"promoters": rows[0], "group": rows[1], "page": index})
+        found.append({"promoters": rows[0], "group": rows[1], "whole": whole, "page": index})
     if not found or any(f["promoters"] != found[0]["promoters"] or f["group"] != found[0]["group"] for f in found):
         return None
     return found[0]
+
+
+def advert_post_proven(table, fresh_floor, fresh_cap):
+    """True when every (A) and (B) figure, before and after the issue, is its count over that column's known
+    capital. ``_ad_proven`` only asks that some capital fits, so where the grand total is under 100% a figure
+    misread by 0.01 passes it. The capital after the issue is the grand total itself when it says 100%, else
+    the shares before the issue plus the advert's fresh shares at that end."""
+    a, b, whole = table["promoters"], table["group"], table["whole"]
+    before = whole[0][0]
+    capitals = [before]
+    for column, fresh in ((1, fresh_floor), (2, fresh_cap)):
+        shares, pct = whole[column]
+        if pct != 100.0 and not fresh:
+            return False
+        capitals.append(shares if pct == 100.0 else before + int(fresh))
+    return any(all(_ad_column_fits([a[i], b[i]], capital, 100.0, below, above) for i, capital in enumerate(capitals))
+               for below, above in _AD_CONVENTIONS)
 
 
 def advert_group_pct(table, column):
