@@ -1,13 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { planCorrection, type StoredIpo } from '../../../src/services/admin-correction-decision';
+import { planCorrection, type CorrectionRequest, type StoredIpo } from '../../../src/services/admin-correction-decision';
 
 const maruti: StoredIpo = {
   priceRangeMin: 10, priceRangeMax: 10, issuePrice: 55, lotSize: 1000, faceValue: 10, issueSize: 453000000,
   openDate: '2022-02-03', closeDate: '2022-02-08', allotmentDate: null, listingDate: '2022-02-16',
 };
 const ev = 'https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page=20220215-34';
+// The value rules below use old rows, so they run under a written exception; the who-may-be-corrected rule has its own block.
+const allowed = { causeRow: 'E-c21', noFixReason: 'the fix is not built yet', exception: 'coordinator allows this old row' };
 const ask = (field: string, expected: string, value: string, extra: Record<string, string> = {}, stored = maruti) =>
-  planCorrection({ field, expected, value, evidence: ev, ...extra }, stored);
+  planCorrection({ field, expected, value, evidence: ev, ...allowed, ...extra }, stored);
 const refused = (r: ReturnType<typeof ask>) => (r.ok ? null : r.reason);
 
 describe('planCorrection', () => {
@@ -30,9 +32,9 @@ describe('planCorrection', () => {
 
   it('refuses evidence that is not an official https page', () => {
     for (const bad of ['https://www.chittorgarh.com/x', 'http://www.bseindia.com/x', 'https://bseindia.com.evil.in/x', 'not a url']) {
-      expect(refused(planCorrection({ field: 'lot_size', expected: '1000', value: '2000', evidence: bad }, maruti))).toMatch(/evidence/);
+      expect(refused(ask('lot_size', '1000', '2000', { evidence: bad }))).toMatch(/proof link/);
     }
-    expect(planCorrection({ field: 'lot_size', expected: '1000', value: '2000', evidence: 'https://nsearchives.nseindia.com/a.pdf' }, maruti).ok).toBe(true);
+    expect(ask('lot_size', '1000', '2000', { evidence: 'https://nsearchives.nseindia.com/a.pdf' }).ok).toBe(true);
   });
 
   it('refuses a field outside the list', () => {
@@ -106,7 +108,7 @@ describe('status, detail dates, offer split (row E-correct-field-more-fields)', 
     creditOfSharesDate: '2027-01-01', freshIssue: 6700500000, ofsIssue: 2517600000,
   };
   const plan = (field: string, expected: string, value: string, stored: StoredIpo = row, reason?: string) =>
-    planCorrection({ field, expected, value, evidence, reason }, stored);
+    planCorrection({ field, expected, value, evidence, reason, ...allowed }, stored);
 
   it('sets a postponed or withdrawn status, with the undo that reverses it', () => {
     expect(plan('status', 'UPCOMING', 'POSTPONED')).toEqual({
@@ -157,5 +159,101 @@ describe('status, detail dates, offer split (row E-correct-field-more-fields)', 
       const out = plan(field, '20.28', '34.24');
       expect(out.ok === false && out.reason, field).toMatch(/field must be one of/);
     }
+  });
+});
+
+describe('one IPO is corrected only when the rule allows it (requirement 13.1, D186)', () => {
+  const today = '2026-12-31';
+  const evidence = 'https://www.nseindia.com/notice';
+  const base: StoredIpo = {
+    priceRangeMin: 100, priceRangeMax: 105, issuePrice: null, lotSize: 140, faceValue: 10, issueSize: 1050000000,
+    openDate: '2026-12-30', closeDate: '2027-01-01', allotmentDate: null, listingDate: null, status: 'OPEN',
+    revenueFy2024: 40, totalIncomeFy2024: 41,
+  };
+  const on = (openDate: string | null, closeDate: string | null, more: Partial<StoredIpo> = {}): StoredIpo => ({ ...base, openDate, closeDate, ...more });
+  const req = (extra: Partial<CorrectionRequest> = {}) =>
+    ({ field: 'lot_size', expected: '140', value: '142', evidence, causeRow: 'E-c21', noFixReason: 'the fix ships after the issue closes', ...extra });
+  const run = (extra: Partial<CorrectionRequest> = {}, stored: StoredIpo = base) => planCorrection(req(extra), stored, today);
+  const why = (r: ReturnType<typeof run>) => (r.ok ? 'ALLOWED' : r.reason);
+
+  it('allows an open IPO, its first and last bidding day, and one opening in 1 or 2 days', () => {
+    expect(why(run())).toBe('ALLOWED');
+    for (const [open, close] of [['2026-12-31', '2027-01-04'], ['2026-12-28', '2026-12-31'], ['2027-01-01', '2027-01-05'], ['2027-01-02', '2027-01-06']]) {
+      expect(why(run({}, on(open, close, { status: 'UPCOMING' }))), `${open}..${close}`).toBe('ALLOWED');
+    }
+    expect(why(run({}, on('2027-01-02', null, { status: 'UPCOMING' })))).toBe('ALLOWED');
+  });
+
+  it('refuses one opening in 3 days, a closed one, a listed one and one with no dates, saying why', () => {
+    expect(why(run({}, on('2027-01-03', '2027-01-07')))).toMatch(/not open and does not open within 2 days.*2027-01-03/);
+    expect(why(run({}, on('2026-12-24', '2026-12-30', { status: 'CLOSED' })))).toMatch(/not open/);
+    expect(why(run({}, on('2022-02-03', '2022-02-08', { listingDate: '2022-02-16', status: 'LISTED' })))).toMatch(/not open/);
+    expect(why(run({}, on(null, null, { status: 'UPCOMING' })))).toMatch(/not open/);
+    expect(why(run({}, on('2026-12-30', null)))).toMatch(/not open/);
+  });
+
+  it('allows the status of a current IPO to be set to postponed or withdrawn, and back', () => {
+    expect(why(run({ field: 'status', expected: 'OPEN', value: 'POSTPONED' }))).toBe('ALLOWED');
+    expect(why(run({ field: 'status', expected: 'POSTPONED', value: 'OPEN' }, { ...base, status: 'POSTPONED' }))).toBe('ALLOWED');
+  });
+
+  it('judges a date correction by the stored dates or the corrected ones', () => {
+    const extended = on('2026-12-24', '2026-12-29', { status: 'CLOSED' });
+    expect(why(run({ field: 'close_date', expected: '2026-12-29', value: '2027-01-01' }, extended))).toBe('ALLOWED');
+    const late = on('2027-01-06', '2027-01-08', { status: 'UPCOMING' });
+    expect(why(run({ field: 'open_date', expected: '2027-01-06', value: '2027-01-01' }, late))).toBe('ALLOWED');
+    expect(why(run({ field: 'open_date', expected: '2027-01-06', value: '2027-01-05' }, late))).toMatch(/not open/);
+  });
+
+  it('refuses a field nobody bids on: yearly figures, face value, the offer split', () => {
+    expect(why(run({ field: 'profit_fy2024', expected: 'blank', value: '4' }))).toMatch(/profit_fy2024 is not a value people act on/);
+    expect(why(run({ field: 'revenue_fy2024', expected: '40', value: '39' }))).toMatch(/not a value people act on/);
+    expect(why(run({ field: 'face_value', expected: '10', value: '5' }))).toMatch(/not a value people act on/);
+    expect(why(run({ field: 'ofs_issue', expected: 'blank', value: '100000000' }, { ...base, ofsIssue: null }))).toMatch(/not a value people act on/);
+  });
+
+  it('allows every field people act on', () => {
+    for (const [field, expected, value] of [
+      ['price_band', '100-105', '101-106'], ['price_min', '100', '101'], ['price_max', '105', '106'], ['issue_price', 'blank', '105'],
+      ['lot_size', '140', '142'], ['open_date', '2026-12-30', '2026-12-29'], ['close_date', '2027-01-01', '2027-01-04'],
+      ['allotment_date', 'blank', '2027-01-05'], ['listing_date', 'blank', '2027-01-07'], ['refund_date', 'blank', '2027-01-06'],
+      ['basis_of_allotment_date', 'blank', '2027-01-05'], ['credit_date', 'blank', '2027-01-06'], ['status', 'OPEN', 'WITHDRAWN'],
+    ]) expect(why(run({ field, expected, value })), field).toBe('ALLOWED');
+    expect(why(run({ field: 'issue_size', expected: '1050000000', value: '1102500000', shares: '10500000' }))).toBe('ALLOWED');
+  });
+
+  it('refuses a run without a cause row, with something that is not a row id, or without the reason no fix is in time', () => {
+    for (const causeRow of [undefined, '', 'none', 'see chat']) expect(why(run({ causeRow })), String(causeRow)).toMatch(/tracker row of the cause/);
+    for (const causeRow of ['A7', 'B4b', 'C39', 'W13-04', 'W1-23', 'E-correct-field-more-fields']) expect(why(run({ causeRow })), causeRow).toBe('ALLOWED');
+    for (const noFixReason of [undefined, '', 'urgent']) expect(why(run({ noFixReason })), String(noFixReason)).toMatch(/why no fix of the cause will be live in time/);
+  });
+
+  it('refuses a run without a proof link', () => {
+    expect(why(run({ evidence: '' }))).toMatch(/proof link/);
+  });
+
+  it('lets the coordinator\'s written exception open the field and IPO limits, and nothing else', () => {
+    const exception = 'coordinator 31 Dec: correct the closed page';
+    const closed = on('2026-12-20', '2026-12-23', { status: 'CLOSED' });
+    expect(why(run({ exception }, closed))).toBe('ALLOWED');
+    expect(why(run({ field: 'profit_fy2024', expected: 'blank', value: '4', exception }, closed))).toBe('ALLOWED');
+    expect(why(run({ exception: 'ok' }, closed))).toMatch(/not open/);
+    expect(why(run({ exception, causeRow: '' }, closed))).toMatch(/cause/);
+    expect(why(run({ exception, noFixReason: '' }, closed))).toMatch(/no fix/);
+    expect(why(run({ exception, evidence: 'https://www.chittorgarh.com/x' }, closed))).toMatch(/proof link/);
+  });
+
+  it('refuses a figure typed in the wrong unit, exception or not', () => {
+    const exception = 'coordinator 31 Dec: correct the closed page';
+    expect(why(run({ field: 'issue_size', expected: '1050000000', value: '105', shares: '10000000' }))).toMatch(/rupees.*105/);
+    expect(why(run({ field: 'ofs_issue', expected: 'blank', value: '251.81', exception }, { ...base, ofsIssue: null }))).toMatch(/rupees/);
+    expect(why(run({ field: 'lot_size', expected: '140', value: '14700', exception }))).toMatch(/unit/);
+    expect(why(run({ field: 'lot_size', expected: '140', value: '2' }))).toMatch(/unit/);
+    expect(why(run({ field: 'price_band', expected: '100-105', value: '10000-10500' }))).toMatch(/unit/);
+    expect(why(run({ field: 'profit_fy2024', expected: 'blank', value: '40000000', exception }))).toMatch(/crore/);
+  });
+
+  it('still corrects a band when the stored lot is the wrong-unit figure', () => {
+    expect(why(run({ field: 'price_band', expected: '100-105', value: '101-106' }, { ...base, lotSize: 14700 }))).toBe('ALLOWED');
   });
 });

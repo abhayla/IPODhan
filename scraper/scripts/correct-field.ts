@@ -2,7 +2,7 @@
  * Manual correction of one field of one IPO, with proof (row E-price-band-face-value-maruti). Rules:
  * `planCorrection`; write: the admin field write. Inputs come from the environment so no value is read by a shell.
  *   CORRECT_SLUG, CORRECT_FIELD, CORRECT_EXPECTED, CORRECT_VALUE, CORRECT_EVIDENCE, CORRECT_SHARES, CORRECT_REASON,
- *   CORRECT_ACTOR (the account that asked)
+ *   CORRECT_CAUSE_ROW, CORRECT_NO_FIX_REASON, CORRECT_EXCEPTION, CORRECT_ACTOR (the account that asked)
  *
  * DRY-RUN by default. `--apply` needs `--expect-db <name>`; production also needs `--allow-prod`.
  * Exit codes: 0 done or dry run complete; 1 refused or failed; 2 usage or guard refusal.
@@ -31,6 +31,7 @@ async function main(): Promise<number> {
   const outcome = await runCorrection(db, {
     slug: env('SLUG'), field: env('FIELD'), expected: env('EXPECTED'), value: env('VALUE'), evidence: env('EVIDENCE'),
     shares: env('SHARES') || undefined, reason: env('REASON') || undefined,
+    causeRow: env('CAUSE_ROW'), noFixReason: env('NO_FIX_REASON'), exception: env('EXCEPTION') || undefined,
     actor: { name: `github:${env('ACTOR')}`, adminId: `github:${env('ACTOR')}` },
   }, apply);
   if (outcome.kind === 'REFUSED') {
@@ -41,6 +42,7 @@ async function main(): Promise<number> {
     console.log(`${env('SLUG')} ${w.tableName}.${w.fieldName} before=${outcome.before[w.fieldName] ?? 'blank'} after=${w.value ?? 'blank'}`);
   }
   console.log(`undo: field=${outcome.undo.field} expected=${outcome.undo.expected} value=${outcome.undo.value}`);
+  console.log(`cause_row=${env('CAUSE_ROW')} no_fix_reason=${env('NO_FIX_REASON')}${env('EXCEPTION') ? ` exception=${env('EXCEPTION')}` : ''}`);
   console.log(`db=${dbName} ${outcome.kind} evidence=${env('EVIDENCE')}`);
   if (outcome.kind === 'WRITTEN') await invalidateIPOCaches(getRedisClient(), outcome.ipoId, env('SLUG'));
   return 0;

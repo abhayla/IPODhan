@@ -5,6 +5,8 @@ name: Correct one IPO field with proof (manual)
 #
 # apply=false (default) is a dry run: prints before and after, writes nothing. apply=true needs expect_db to equal
 # current_database(). For slot=prod, apply=true is refused unless this run is on a release/prod-* branch.
+# Who may be corrected (requirement 13.1, D186): an IPO open or opening within 2 days, a value people act on, with a
+# proof link, the tracker row of the cause and why no fix is in time. Anything else needs the coordinator's exception.
 on:
   workflow_dispatch:
     inputs:
@@ -36,6 +38,19 @@ on:
         required: true
       note:
         description: 'issue_size: shares=<number>. blank: the reason'
+        type: string
+        required: false
+        default: ''
+      cause_row:
+        description: 'Tracker row of the cause, for example E-c21 or W13-04'
+        type: string
+        required: true
+      no_fix_reason:
+        description: 'Why no fix of the cause will be live in time'
+        type: string
+        required: true
+      exception:
+        description: "Coordinator's written exception (only for another field or an IPO not open within 2 days)"
         type: string
         required: false
         default: ''
@@ -86,6 +101,9 @@ jobs:
           CORRECT_VALUE: ${{ inputs.value }}
           CORRECT_EVIDENCE: ${{ inputs.evidence }}
           NOTE: ${{ inputs.note }}
+          CORRECT_CAUSE_ROW: ${{ inputs.cause_row }}
+          CORRECT_NO_FIX_REASON: ${{ inputs.no_fix_reason }}
+          CORRECT_EXCEPTION: ${{ inputs.exception }}
           CORRECT_ACTOR: ${{ github.actor }}
         run: |
           set -euo pipefail
@@ -93,6 +111,8 @@ jobs:
           RELEASE="$(readlink -f "$LINK")"
           [ -f "$RELEASE/scraper/scripts/correct-field.ts" ] \
             || { echo "REFUSED: served release has no correct-field.ts (deploy it to this slot first)"; exit 1; }
+          grep -q CORRECT_CAUSE_ROW "$RELEASE/scraper/scripts/correct-field.ts" \
+            || { echo "REFUSED: served release has the old correction rule (deploy this one to the slot first)"; exit 1; }
           ENV_FILE="$RELEASE/web/.env.local"
           [ -r "$ENV_FILE" ] || { echo "REFUSED: $ENV_FILE missing or unreadable"; exit 1; }
           export CORRECT_SHARES="" CORRECT_REASON=""

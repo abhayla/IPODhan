@@ -3,6 +3,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { sql } from 'drizzle-orm';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { runCorrection, type Correction } from '../../src/services/admin-correction-apply';
 
 /**
@@ -18,7 +19,9 @@ async function seed(slug: string) {
     VALUES (${slug}, ${slug}, 'LISTED', 'IPO', 'SME', 10, 10, 10, 1000, 453000000)`);
 }
 const ask = (slug: string, field: string, expected: string, value: string, extra: Partial<Correction> = {}): Correction => ({
-  slug, field, expected, value, evidence: 'https://www.bseindia.com/notice', actor: { name: 'github:tester', adminId: 'github:tester' }, ...extra,
+  slug, field, expected, value, evidence: 'https://www.bseindia.com/notice', actor: { name: 'github:tester', adminId: 'github:tester' },
+  // The seeded rows are old listed ones, so the write tests run under the written exception.
+  causeRow: 'E-c21', noFixReason: 'the fix is not built yet', exception: 'coordinator allows this old row', ...extra,
 });
 const stored = (slug: string) => q(sql`SELECT price_range_min::int AS min, price_range_max::int AS max, issue_size AS size FROM ipos WHERE slug = ${slug}`);
 const trail = (slug: string) => q(sql`SELECT f.field_name AS field, f.source::text AS source, f.previous_value AS previous
@@ -120,6 +123,38 @@ describe.skipIf(!process.env.DATABASE_URL)('manual field correction on real Post
     }
     expect(await q(sql`SELECT ofs_issue AS ofs, fresh_issue AS fresh FROM ipo_details WHERE ipo_id = ${id}`))
       .toEqual([{ ofs: '100000000.00', fresh: '353000000.00' }]);
+  });
+
+  it.each([['mainboard', 'MAINBOARD', 'NSE'], ['nse-sme', 'SME', 'NSE'], ['bse-sme', 'SME', 'BSE']])(
+    'corrects an open %s IPO with a cause row, keeps proof and row on the audit list, and refuses the rest',
+    async (type, segment, exchange) => {
+      const slug = `xcf-open-${type}`;
+      const today = istDayIso();
+      await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, segment, listing_exchanges, price_range_min, price_range_max, face_value, lot_size, issue_size, open_date, close_date)
+        VALUES (${slug}, ${slug}, 'OPEN', 'IPO', ${segment}, ${JSON.stringify([exchange])}::jsonb, 100, 105, 10, 140, 1050000000, ${today}::date, ${today}::date + 2)`);
+      const open = ask(slug, 'lot_size', '140', '142', { exception: undefined });
+
+      expect(await runCorrection(db as never, { ...open, causeRow: '' }, false)).toMatchObject({ kind: 'REFUSED', reason: expect.stringMatching(/cause/) });
+      expect(await runCorrection(db as never, { ...open, causeRow: '' }, true)).toMatchObject({ kind: 'REFUSED', reason: expect.stringMatching(/cause/) });
+      expect(await runCorrection(db as never, ask(slug, 'profit_fy2024', 'blank', '4', { exception: undefined }), true))
+        .toMatchObject({ kind: 'REFUSED', reason: expect.stringMatching(/not a value people act on/) });
+      expect(await trail(slug)).toEqual([]);
+
+      expect(await runCorrection(db as never, open, true)).toMatchObject({ kind: 'WRITTEN' });
+      expect(await q(sql`SELECT a.old_value AS old, a.new_value AS new, a.details->>'evidence' AS evidence, a.details->>'causeRow' AS row,
+          a.details->>'noFixReason' AS why, a.details->>'exception' AS exception
+        FROM audit_logs a JOIN ipos i ON i.id = a.ipo_id WHERE i.slug = ${slug}`)).toEqual([
+        { old: '140', new: '142', evidence: 'https://www.bseindia.com/notice', row: 'E-c21', why: 'the fix is not built yet', exception: null },
+      ]);
+    },
+  );
+
+  it('refuses a listed IPO without the written exception and writes nothing', async () => {
+    await seed('xcf-listed');
+    await q(sql`UPDATE ipos SET open_date = '2022-02-03', close_date = '2022-02-08', listing_date = '2022-02-16' WHERE slug = 'xcf-listed'`);
+    expect(await runCorrection(db as never, ask('xcf-listed', 'lot_size', '1000', '2000', { exception: undefined }), true))
+      .toMatchObject({ kind: 'REFUSED', reason: expect.stringMatching(/not open/) });
+    expect(await trail('xcf-listed')).toEqual([]);
   });
 
   // The VPS databases carry a hand-made check from before the migrations; a freshly migrated database does not.

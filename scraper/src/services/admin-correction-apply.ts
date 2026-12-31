@@ -75,7 +75,14 @@ export async function runCorrection(database: typeof db, c: Correction, apply: b
             expectedVersion: version.version,
             actor: c.actor,
             entryPoint: CORRECTION_TOOL,
-            detail: { evidence: c.evidence, ...(c.reason ? { reason: c.reason } : {}) },
+            // Shown in the admin audit list (requirement 13.1).
+            detail: {
+              evidence: c.evidence,
+              causeRow: c.causeRow!.trim(),
+              noFixReason: c.noFixReason!.trim(),
+              ...(c.exception?.trim() ? { exception: c.exception.trim() } : {}),
+              ...(c.reason ? { reason: c.reason } : {}),
+            },
           },
           undefined,
           { planManifest: loadFieldManifest() as unknown as PlanManifest },

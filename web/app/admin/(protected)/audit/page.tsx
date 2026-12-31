@@ -19,7 +19,16 @@ interface AuditLog {
   ipAddress: string | null;
   success: boolean;
   errorMessage: string | null;
+  details?: Record<string, unknown> | null;
 }
+
+/** What a hand correction records (requirement 13.1); older entries have none of these. */
+const CORRECTION_DETAILS = [
+  ['evidence', 'Proof:'],
+  ['causeRow', 'Cause row:'],
+  ['noFixReason', 'No fix in time:'],
+  ['exception', 'Exception:'],
+] as const;
 
 interface Filters {
   startDate: string;
@@ -406,13 +415,34 @@ export default function AuditLogPage() {
                               <span className="text-gray-400">Field:</span>{' '}
                               <span className="font-mono">{log.fieldName}</span>
                             </div>
-                            {log.oldValue !== null && log.newValue !== null && (
+                            {(log.oldValue !== null || log.newValue !== null) && (
                               <div className="text-xs">
-                                <span className="text-red-400">{log.oldValue}</span>
+                                <span className="text-red-400">{log.oldValue || 'blank'}</span>
                                 {' → '}
-                                <span className="text-green-400">{log.newValue}</span>
+                                <span className="text-green-400">{log.newValue || 'blank'}</span>
                               </div>
                             )}
+                            {CORRECTION_DETAILS.map(([key, label]) => {
+                              const value = log.details?.[key];
+                              if (typeof value !== 'string' || !value) return null;
+                              return (
+                                <div key={key} className="text-xs min-w-[14rem] max-w-md break-all">
+                                  <span className="text-gray-400">{label}</span>{' '}
+                                  {key === 'evidence' && value.startsWith('https://') ? (
+                                    <a
+                                      href={value}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center min-h-[44px] text-blue-400 hover:underline"
+                                    >
+                                      {value}
+                                    </a>
+                                  ) : (
+                                    <span>{value}</span>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                         {log.errorMessage && (
