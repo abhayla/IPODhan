@@ -39,6 +39,7 @@ import { ChartContainer } from '../ChartContainer';
 import { cn } from '@/lib/utils';
 import { formatInIst } from '@/lib/utils/date-formatter';
 import { isReadingAfterClose } from '@/lib/utils/subscription-final';
+import { isShownAsFinal } from '@ipodhan/shared/utils/subscription-finality';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
 import {
   ChevronDown,
@@ -105,10 +106,10 @@ export function SubscriptionDashboard({
   const isStillBidding = status !== 'CLOSED' && status !== 'LISTED';
   const readingAt = latestSubscription?.timestamp;
   const afterClose = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
-  // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's final table.
+  // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's table timed 19:00 IST or later.
   const fromChittorgarh = finality.state === 'chittorgarh';
   const agreedOnSameShares = finality.state === 'confirmed' && 'agreedWithChittorgarh' in finality && finality.agreedWithChittorgarh === 'SAME';
-  const isFinal = afterClose && finality.state !== 'unconfirmed';
+  const isFinal = afterClose && isShownAsFinal(finality, closeDate);
   const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
   const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
@@ -167,7 +168,7 @@ export function SubscriptionDashboard({
                       : `Reading of ${readingTime}, before bidding closed,`}{' '}
                 for {companyName}
               </p>
-              {fromChittorgarh && finality.state === 'chittorgarh' && (
+              {isFinal && finality.state === 'chittorgarh' && (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
                 </p>

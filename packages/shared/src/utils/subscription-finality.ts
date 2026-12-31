@@ -33,3 +33,32 @@ export function subscriptionFinality(
     ? { state: 'chittorgarh', asOn: lineage.asOn ?? null, ...(lineage.exchangeAgreed ? { exchangeAgreed: true } : {}), ...at }
     : { state: 'unconfirmed', ...at };
 }
+
+/**
+ * A second site's table is final only when timed 19:00 IST on the close day or later (OD-176, 31 Dec 2026):
+ * bidding ends at 17:00 but the exchange's figure can still move until then.
+ */
+export const isTimedAfterExchangeClose = (closeDate: string | Date, readAt: string | Date): boolean => {
+  const day = (closeDate instanceof Date ? closeDate.toISOString() : closeDate).slice(0, 10);
+  return (readAt instanceof Date ? readAt.getTime() : Date.parse(readAt)) >= Date.parse(`${day}T19:00:00+05:30`);
+};
+
+/** Whether a page may call the figure final. A figure only Chittorgarh gave needs a table of its own that late. */
+export function isShownAsFinal(finality: SubscriptionFinality, closeDate: string | Date | null | undefined): boolean {
+  if (finality.state === 'confirmed') return true;
+  if (finality.state !== 'chittorgarh') return false;
+  return !!finality.exchangeAgreed || (!!finality.asOn && !!closeDate && isTimedAfterExchangeClose(closeDate, finality.asOn));
+}
+
+/** What a mark says about one reading. */
+const READING_KEYS = ['method', 'readAt', 'asOn', 'basis', 'agreedWith', 'exchangeAgreed', 'computedFromBids', 'url', 'fetchedAt', 'untimed'];
+
+/**
+ * The repository merges a new lineage into the stored one, so a mark for another reading must blank what it does
+ * not say itself; otherwise the new reading inherits the old one's agreement with Chittorgarh and its time.
+ */
+export function ownReadingLineage(prior: { dataLineage?: unknown } | null | undefined, snapshotId: string, lineage: object): object {
+  const held = prior?.dataLineage as Record<string, unknown> | null | undefined;
+  if (!held || held.snapshotId === snapshotId) return lineage;
+  return { ...Object.fromEntries(READING_KEYS.filter((k) => held[k] != null).map((k) => [k, null])), ...lineage };
+}

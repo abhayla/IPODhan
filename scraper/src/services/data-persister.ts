@@ -6,7 +6,7 @@ import { filterPatchUnderHold, type HoldExecutor } from '@ipodhan/shared/service
 import { recordListSuggestion } from '@ipodhan/shared/services/admin-list-hold';
 import { stampBrlmRowSources, syncBrlmChildRows } from '@ipodhan/shared/services/brlm-child-row-sync';
 import { normalizeCompanyUrl, isVerifierUrl } from './company-host-source.js';
-import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import { ownReadingLineage, subscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 import logger from '../utils/logger.js';
 import { sql as sqlOp } from 'drizzle-orm';
 import { config } from '../config.js';
@@ -2909,9 +2909,12 @@ export async function createSubscriptionSnapshot(
   if (scrapedSubscription.computedFromBids) {
     // The snapshot is stored either way; a lost note must not fail the write.
     try {
-      await (options.fieldSources ?? getFieldSourcesRepository()).trackFieldUpdate({
+      const marks = options.fieldSources ?? getFieldSourcesRepository();
+      // This note moves the mark to the new snapshot, so it must drop what was said about the earlier one.
+      const prior = await marks.findByField?.(ipoId, 'subscriptions', 'totalSubscription');
+      await marks.trackFieldUpdate({
         ipoId, tableName: 'subscriptions', rowKey: '', fieldName: 'totalSubscription', source: 'BSE', confidence: 100,
-        dataLineage: { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }, updatedBy: 'BSE_BIDS_COMPUTED',
+        dataLineage: ownReadingLineage(prior, result, { method: SUBSCRIPTION_COMPUTED_METHOD, computedFromBids: true, snapshotId: result }) as Record<string, unknown>, updatedBy: 'BSE_BIDS_COMPUTED',
       });
     } catch (error) {
       logger.warn({ ipoId, snapshotId: result, error: error instanceof Error ? error.message : String(error) }, 'computed subscription total was stored but not marked as computed');
