@@ -7,6 +7,7 @@ vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: vi.fn() }));
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 
 import { saveAdminFieldValue, adminWriteResponse, TABLE_CACHE_KEYS, type AdminFieldSaveDeps } from '@/lib/admin/admin-field-save';
+import { getIntermediariesKey } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 import { getAdminQueueCountsKey, getAdminQueueSetupKey } from '@/lib/cache/cache-keys';
 import { ADMIN_WRITABLE_TABLES, ADMIN_ROW_TABLES, type AdminFieldWriteInput, type AdminFieldWriteResult } from '@ipodhan/shared/services/admin-field-write';
 
@@ -88,6 +89,10 @@ describe('saveAdminFieldValue — F-171 cache drop after commit', () => {
 
   it('M3: every admin-writable table has a cache-key entry', () => {
     for (const t of [...ADMIN_WRITABLE_TABLES, ...ADMIN_ROW_TABLES]) expect(Object.keys(TABLE_CACHE_KEYS)).toContain(t);
+  });
+
+  it('8.5: an intermediaries list save drops the key the page reads the list from', () => {
+    expect(TABLE_CACHE_KEYS.ipo_intermediaries('ipo-1')).toEqual([getIntermediariesKey('ipo-1')]);
   });
 
   it('drops nothing when the write refused', async () => {
