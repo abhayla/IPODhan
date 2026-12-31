@@ -1,8 +1,11 @@
 // Requirement 14.8: the two browser-test lists of a release come from a workflow run.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { buildList, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildList, fetchLists, incomplete, pack, requireOnBranch, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
 const OLD = 'a'.repeat(40);
@@ -93,4 +96,130 @@ test('the release browser job points every browser test at the version it built'
   const workflow = readFileSync(new URL('../../../.github/workflows/test.yml', import.meta.url), 'utf8');
   const job = workflow.slice(workflow.indexOf('  release-browser:'), workflow.indexOf('\n  lint:'));
   assert.match(job, /Run the browser tests to the end[\s\S]*PROD_BASE_URL: http:\/\/localhost:3000/);
+});
+
+const releaseJob = () => {
+  const workflow = readFileSync(new URL('../../../.github/workflows/test.yml', import.meta.url), 'utf8');
+  return workflow.slice(workflow.indexOf('  release-browser:'), workflow.indexOf('\n  lint:'));
+};
+
+// W2 of review 20261231-R-2569-1: the job runs the code of the sha it is given.
+test('only a commit on a branch of this repository may be tested', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'onbranch-'));
+  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  const commit = (message) => (git('commit', '-q', '--allow-empty', '-m', message), git('rev-parse', 'HEAD'));
+  git('init', '-q', '-b', 'main');
+  const older = commit('older');
+  const onMain = commit('on main');
+  git('update-ref', 'refs/remotes/origin/main', onMain);
+  git('checkout', '-q', '-b', 'rel');
+  const onRelease = commit('on a release branch');
+  git('update-ref', 'refs/remotes/origin/release/prod-2026-12-31', onRelease);
+  git('checkout', '-q', '--detach', onMain);
+  const fork = commit('head of a pull request from a fork');
+  git('update-ref', 'refs/pull/1/head', fork);
+  git('tag', 'v-fork', fork);
+  for (const sha of [older, onMain, onRelease]) assert.doesNotThrow(() => requireOnBranch(sha, dir));
+  assert.throws(() => requireOnBranch(fork, dir), /not on a branch/);
+  assert.throws(() => requireOnBranch('c'.repeat(40), dir), /not on a branch/);
+  assert.throws(() => requireOnBranch('--all', dir), /40-character/);
+});
+
+test('the release browser job checks the branch before it takes the code, writes no shared cache and only reads', () => {
+  const job = releaseJob();
+  const check = job.indexOf('release-e2e-lists.mjs on-branch --sha "$SHA" --repo tools');
+  assert.ok(check > 0 && check < job.indexOf('- name: Checkout the version to test'));
+  assert.match(job.slice(0, check), /path: tools\s+fetch-depth: 0/);
+  assert.doesNotMatch(job, /^\s*cache(-dependency-path)?:|actions\/cache/m);
+  assert.match(job, /permissions:\s+contents: read\n(?! {6}\S)/);
+});
+
+// W1: what `fetch` accepts. The GitHub answers are stubbed; the logs are what a job log really looks like.
+const UNSTABLE = 'desktop | a.spec.ts > Group > t2';
+const failureReport = (title) => `  1) [chromium] › tests/e2e/a.spec.ts:5:7 › Group › ${title} ──────
+
+    Error: expect(received).toBe(expected)
+
+    > 7 |     expect(seen).toBe(true);
+        |                  ^
+        at /home/runner/work/IPODhan/IPODhan/app/web/tests/e2e/a.spec.ts:7:18
+`;
+const jobLog = (side, list, noise = '') =>
+  `\uFEFF${`${noise}${pack(side, list)}`.split('\n').map((l) => `2026-12-31T13:33:51.1307008Z ${l}`).join('\n')}\n`;
+
+function github({ run = {}, live, cand, candNoise = '' }) {
+  const answers = {
+    'runs/1': JSON.stringify({ path: '.github/workflows/test.yml', event: 'workflow_dispatch', status: 'completed', head_branch: 'main', display_title: `Release browser tests ${NEW}`, repository: { full_name: 'abhayla/IPODhan' }, head_repository: { full_name: 'abhayla/IPODhan' }, ...run }),
+    'runs/1/jobs?per_page=100': JSON.stringify({ jobs: [{ id: 11, name: 'Release browser tests (live)' }, { id: 12, name: 'Release browser tests (candidate)' }] }),
+    'jobs/11/logs': jobLog('live', live),
+    'jobs/12/logs': jobLog('candidate', cand, candNoise),
+  };
+  return (path) => {
+    const answer = answers[path.replace('repos/abhayla/IPODhan/actions/', '')];
+    if (answer === undefined) throw new Error(`HTTP 404: ${path}`);
+    return answer;
+  };
+}
+const fetchInto = (api, over = {}) => {
+  const out = join(mkdtempSync(join(tmpdir(), 'fetch-')), 'out');
+  return { out, go: () => fetchLists({ runId: '1', candidate: NEW, live: OLD, out, ...over }, api) };
+};
+const LIVE = make(OLD, run({ t1: 'passed', t2: 'passed' }));
+const CAND = make(NEW, run({ t1: 'passed', t2: 'passed' }));
+
+test('fetch writes both lists of a finished run of this workflow for the two commits asked for', () => {
+  const { out, go } = fetchInto(github({ live: LIVE, cand: CAND }));
+  go();
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'live.json'), 'utf8')), LIVE);
+  assert.deepEqual(JSON.parse(readFileSync(join(out, 'candidate.json'), 'utf8')), CAND);
+});
+
+test('fetch refuses a run of another workflow, repository, branch or commit, and writes nothing', () => {
+  const refused = [
+    [{ path: '.github/workflows/ci.yml' }, /another workflow/],
+    [{ repository: { full_name: 'someone/IPODhan' } }, /another repository/],
+    [{ head_repository: { full_name: 'someone/IPODhan' } }, /another repository/],
+    [{ event: 'pull_request' }, /not started by hand/],
+    [{ head_branch: 'claude/x' }, /not started on main/],
+    [{ status: 'in_progress' }, /has not ended/],
+    [{ display_title: `Release browser tests ${'c'.repeat(40)}` }, /another commit/],
+    [{ display_title: 'Test Suite' }, /another commit/],
+  ];
+  for (const [over, why] of refused) {
+    const { out, go } = fetchInto(github({ run: over, live: LIVE, cand: CAND }));
+    assert.throws(go, why);
+    assert.equal(existsSync(out), false);
+  }
+  const otherLive = fetchInto(github({ live: make('c'.repeat(40), run({ t1: 'passed' })), cand: CAND }));
+  assert.throws(otherLive.go, /live list is for another commit/);
+  assert.throws(fetchInto(github({ live: LIVE, cand: CAND }), { runId: '../2' }).go, /run id/);
+});
+
+test('fetch exits red on an unfinished list and writes nothing', () => {
+  const cut = make(NEW, run({ t1: 'passed' }), { errors: [{ message: 'Timed out' }] });
+  const { out, go } = fetchInto(github({ live: LIVE, cand: cut }));
+  assert.throws(go, /candidate list is not a finished run/);
+  assert.equal(existsSync(out), false);
+});
+
+// W3: an unstable test goes through the repeat rule (release-repeat-runs.mjs), which needs the full run's log.
+test('the full-run log fetch writes lets the repeat rule read an unstable test as unstable, never as passed', () => {
+  const cand = make(NEW, run({ t1: 'passed', t2: 'failed' }));
+  const noise = `\u001b[1A\u001b[2K${failureReport('t2')}\n  1 failed\n  3 passed (1.0m)\n`;
+  const { out, go } = fetchInto(github({ live: LIVE, cand, candNoise: noise }));
+  go();
+  const log = (sha, failed) =>
+    `E2E-SHA ${sha}\nRunning 100 tests using 3 workers\n  ✓ [chromium] › tests/e2e/a.spec.ts:5:7 › Group › t2\n${Array.from({ length: failed }, () => failureReport('t2')).join('')}  ${failed} failed\n  ${100 - failed} passed (2.0m)\n`;
+  const files = { full: readFileSync(join(out, 'candidate-full-run.log'), 'utf8'), live: log(OLD, 5), cand: log(NEW, 6) };
+  const input = { tests: [{ test: UNSTABLE, cause: 'back button races the page', row: 'E-x', owner: 'Coordinator', full_run_log: 'full', logs: { [OLD]: ['live'], [NEW]: ['cand'] } }] };
+  const repeat = { input, read: (f) => files[f] };
+  const phonePassed = cand.results.map((r) => (r.size === 'phone' && r.name.endsWith('t2') ? { ...r, status: 'passed' } : r));
+  const got = judge(LIVE, { ...cand, results: phonePassed }, { repeat });
+  assert.equal(got.ok, true, got.lines.join('\n'));
+  assert.match(got.lines.join('\n'), /fails on both by repeat runs: desktop \| a\.spec\.ts > Group > t2/);
+  assert.match(got.lines.join('\n'), /fixed since production: 0/);
+  // The phone-size failure of the same test has no repeat runs: it stays a new failure.
+  const real = judge(LIVE, cand, { repeat });
+  assert.equal(real.ok, false);
+  assert.match(real.lines.join('\n'), /newly broken.*phone \| a\.spec\.ts > Group > t2/);
 });
