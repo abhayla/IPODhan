@@ -19,6 +19,7 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { currentYear, expectOnlySegment, expectPagination } from './helpers/performance-tracker';
 
 // ==================== TEST CONFIGURATION ====================
 
@@ -47,16 +48,14 @@ test.describe('SME IPO Performance Tracker - Page Accessibility', () => {
     await expect(heading).toContainText('SME IPO Performance Tracker');
 
     // Check description
-    const description = page.locator('p.text-muted-foreground').first();
-    await expect(description).toBeVisible();
-    await expect(description).toContainText('Track post-listing performance of SME IPOs');
+    await expect(page.getByText('Track post-listing performance of SME IPOs')).toBeVisible();
   });
 
   test('AC#15: should have correct SEO metadata', async ({ page }) => {
     await page.goto(PAGE_URL);
 
     // Check title
-    await expect(page).toHaveTitle(/SME IPO Performance Tracker 2025/);
+    await expect(page).toHaveTitle(new RegExp(`SME IPO Performance Tracker ${currentYear()}`));
 
     // Check meta description
     const metaDescription = page.locator('meta[name="description"]');
@@ -67,7 +66,10 @@ test.describe('SME IPO Performance Tracker - Page Accessibility', () => {
 
     // Check canonical URL
     const canonical = page.locator('link[rel="canonical"]');
-    await expect(canonical).toHaveAttribute('href', `${BASE_URL}/sme-ipo-performance-tracker`);
+    await expect(canonical).toHaveAttribute(
+      'href',
+      `${process.env.NEXT_PUBLIC_BASE_URL || 'https://ipodhan.com'}/sme-ipo-performance-tracker`
+    );
   });
 });
 
@@ -97,23 +99,10 @@ test.describe('SME IPO Performance Tracker - Table Display', () => {
   });
 
   test('AC#5: Should display only SME IPO data', async ({ page }) => {
+
     await page.goto(PAGE_URL);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-
-    // Get all company names from table
-    const companyNames = await page.locator('table tbody tr td:first-child').allTextContents();
-
-    // SME IPOs should have SME-related names in mock data
-    // At least some should contain 'SME' or 'Small' keywords
-    const hasSMEData = companyNames.some(
-      (name) =>
-        name.toLowerCase().includes('sme') ||
-        name.toLowerCase().includes('small') ||
-        name.toLowerCase().includes('emerging')
-    );
-
-    expect(hasSMEData).toBe(true);
+    await expectOnlySegment(page, 'SME');
   });
 
   test('AC#18: Rupee symbol (₹) should be displayed correctly for prices', async ({ page }) => {
@@ -154,31 +143,17 @@ test.describe('SME IPO Performance Tracker - Color Coding', () => {
   test('AC#6: Positive percentages should be displayed in green', async ({ page }) => {
     await page.goto(PAGE_URL);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-
-    // Find a cell with positive percentage
-    const positiveCell = page.locator('table tbody tr td span.text-green-600').first();
-
-    if (await positiveCell.count() > 0) {
-      await expect(positiveCell).toBeVisible();
-      const text = await positiveCell.textContent();
-      expect(text).toMatch(/\+\d+\.\d{2}%/);
-    }
+    const cell = page.locator('table tbody tr td span.text-green-600').first();
+    await expect(cell).toBeVisible();
+    await expect(cell).toHaveText(/\+\d+\.\d{2}%/);
   });
 
   test('AC#6: Negative percentages should be displayed in red', async ({ page }) => {
     await page.goto(PAGE_URL);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-
-    // Find a cell with negative percentage
-    const negativeCell = page.locator('table tbody tr td span.text-red-600').first();
-
-    if (await negativeCell.count() > 0) {
-      await expect(negativeCell).toBeVisible();
-      const text = await negativeCell.textContent();
-      expect(text).toMatch(/-\d+\.\d{2}%/);
-    }
+    const cell = page.locator('table tbody tr td span.text-red-600').first();
+    await expect(cell).toBeVisible();
+    await expect(cell).toHaveText(/-\d+\.\d{2}%/);
   });
 });
 
@@ -237,39 +212,27 @@ test.describe('SME IPO Performance Tracker - Year Filter', () => {
   test('AC#3: Year filter should default to current year', async ({ page }) => {
     await page.goto(PAGE_URL);
 
-    await page.waitForSelector('select[id="year-filter"]', { timeout: 10000 });
-
-    const currentYear = new Date().getFullYear().toString();
-    const yearSelect = page.locator('select[id="year-filter"]');
-
-    // Should have current year selected by default
-    await expect(yearSelect).toHaveValue(currentYear);
+    await expect(page.locator('#year-filter')).toHaveText(String(currentYear()));
   });
 
   test('AC#4: Year filter should update URL query params', async ({ page }) => {
     await page.goto(PAGE_URL);
+    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const previousYear = String(currentYear() - 1);
 
-    await page.waitForSelector('select[id="year-filter"]', { timeout: 10000 });
+    await page.locator('#year-filter').click();
+    await page.getByRole('option', { name: previousYear }).click();
 
-    // Change year to 2024
-    await page.selectOption('select[id="year-filter"]', '2024');
-
-    // Wait for URL to update
-    await page.waitForURL(/\?year=2024/, { timeout: 5000 });
-
-    // Check URL contains year parameter
-    expect(page.url()).toContain('year=2024');
+    await page.waitForURL(new RegExp(`\\?year=${previousYear}`), { timeout: 5000 });
+    await expect(page.locator('table tbody tr td:nth-child(2)').first()).toContainText(previousYear);
   });
 
   test('AC#3: Should accept year from URL query params', async ({ page }) => {
-    await page.goto(`${PAGE_URL}?year=2023`);
+    const previousYear = String(currentYear() - 1);
+    await page.goto(`${PAGE_URL}?year=${previousYear}`);
 
-    await page.waitForSelector('select[id="year-filter"]', { timeout: 10000 });
-
-    const yearSelect = page.locator('select[id="year-filter"]');
-
-    // Should have 2023 selected from URL
-    await expect(yearSelect).toHaveValue('2023');
+    await expect(page.locator('#year-filter')).toHaveText(previousYear);
+    await expect(page.locator('table tbody tr td:nth-child(2)').first()).toContainText(previousYear);
   });
 });
 
@@ -278,38 +241,24 @@ test.describe('SME IPO Performance Tracker - Year Filter', () => {
 test.describe('SME IPO Performance Tracker - Pagination', () => {
   test('Should display pagination controls when data exists', async ({ page }) => {
     await page.goto(PAGE_URL);
-
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
-    // Check for pagination elements
-    const paginationSection = page.locator('button:has-text("Previous"), button:has-text("Next")');
-    expect(await paginationSection.count()).toBeGreaterThan(0);
+    await expectPagination(page, 'SME');
   });
 
   test('Should show current page and total pages', async ({ page }) => {
     await page.goto(PAGE_URL);
-
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
-    // Look for page indicator (e.g., "Page 1 of 2")
-    const pageIndicator = page.locator('text=/Page \\d+ of \\d+/');
-
-    if (await pageIndicator.count() > 0) {
-      await expect(pageIndicator).toBeVisible();
-    }
+    await expectPagination(page, 'SME');
   });
 
   test('Should show records count', async ({ page }) => {
     await page.goto(PAGE_URL);
-
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
-    // Look for records indicator (e.g., "Showing 1-50 of 100 records")
-    const recordsIndicator = page.locator('text=/Showing \\d+-\\d+ of \\d+ records/');
-
-    if (await recordsIndicator.count() > 0) {
-      await expect(recordsIndicator).toBeVisible();
-    }
+    const rows = await page.locator('table tbody tr').count();
+    await expect(page.getByText(`Showing 1-${rows} of ${rows} records`)).toBeVisible();
   });
 });
 
@@ -342,22 +291,22 @@ test.describe('SME IPO Performance Tracker - Empty State', () => {
 
 test.describe('SME IPO Performance Tracker - Loading State', () => {
   test('AC#14: Should display loading skeleton during data fetch', async ({ page }) => {
-    // Navigate and immediately check for skeleton
-    const response = page.goto(PAGE_URL);
-
-    // Look for skeleton elements (animated placeholders)
-    const skeleton = page.locator('.animate-pulse');
-
-    // Skeleton should be visible initially (may be very brief)
-    // If page loads too fast, this might not be visible
-    if (await skeleton.count() > 0) {
-      await expect(skeleton.first()).toBeVisible();
-    }
-
-    await response;
-
-    // After load, skeleton should be replaced with actual content
+    await page.goto(PAGE_URL);
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
+
+    // The first year is rendered on the server; the skeleton shows while another year is fetched.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/ipos/history?*', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.locator('#year-filter').click();
+    await page.getByRole('option', { name: String(currentYear() - 1) }).click();
+
+    await expect(page.locator('.animate-pulse').first()).toBeVisible();
+    release();
+    await expect(page.locator('table tbody tr').first()).toBeVisible();
   });
 });
 
@@ -376,6 +325,9 @@ test.describe('SME IPO Performance Tracker - Sorting', () => {
     const timestamps = listingDates
       .filter((date) => date && date.trim() !== '-')
       .map((date) => new Date(date).getTime());
+
+    expect(timestamps.length).toBeGreaterThan(1);
+    expect(timestamps).not.toContain(NaN);
 
     // Check if sorted in descending order (newest first)
     for (let i = 0; i < timestamps.length - 1; i++) {
@@ -419,15 +371,12 @@ test.describe('SME IPO Performance Tracker - Responsive Design', () => {
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto(PAGE_URL);
 
-    await page.waitForTimeout(2000); // Allow time for responsive layout
+    await expect(page.locator('h1')).toBeVisible();
 
-    // Page should still be accessible
-    const heading = page.locator('h1');
-    await expect(heading).toBeVisible();
-
-    // Table container should have horizontal scroll capability
-    const tableContainer = page.locator('.overflow-x-auto');
-    await expect(tableContainer).toBeVisible();
+    // The table scrolls inside its own box; the page does not scroll sideways.
+    await expect(page.locator('.overflow-x-auto:has(table)').first()).toBeVisible();
+    await expect(page.locator('table tbody tr').first()).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 
   test('Should be responsive on tablet', async ({ page }) => {
@@ -454,9 +403,9 @@ test.describe('SME IPO Performance Tracker - Info Section', () => {
     await expect(infoHeading).toBeVisible();
 
     // Check for key information
-    await expect(page.locator('text=/Listing Day Gain/')).toBeVisible();
-    await expect(page.locator('text=/Profit\\/Loss/')).toBeVisible();
-    await expect(page.locator('text=/Color Coding/')).toBeVisible();
+    for (const term of ['Listing Day Gain:', 'Profit/Loss:', 'Color Coding:']) {
+      await expect(page.locator('li strong', { hasText: term })).toBeVisible();
+    }
   });
 });
 
@@ -484,14 +433,15 @@ test.describe('SME IPO Performance Tracker - Accessibility', () => {
   test('Should be keyboard navigable', async ({ page }) => {
     await page.goto(PAGE_URL);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const button = page.locator('table tbody tr:first-child td:first-child button');
+    await expect(button).toBeVisible();
 
-    // Tab through interactive elements
-    await page.keyboard.press('Tab'); // Year filter
-    await page.keyboard.press('Tab'); // First company button
-
-    // Currently focused element should be visible
-    const focusedElement = await page.evaluate(() => document.activeElement?.tagName);
-    expect(focusedElement).toBeTruthy();
+    // Tab reaches the first company from the top of the page, and Enter opens its links.
+    for (let i = 0; i < 60 && !(await button.evaluate((el) => el === document.activeElement)); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
   });
 });

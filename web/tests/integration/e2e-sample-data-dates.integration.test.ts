@@ -59,6 +59,7 @@ describe('e2e sample data dates', () => {
     await db.query('CREATE SCHEMA e2e_sample_dates');
     await db.query('CREATE TABLE e2e_sample_dates.ipos (LIKE public.ipos INCLUDING DEFAULTS)');
     await db.query('CREATE TABLE e2e_sample_dates.market_holidays (date date)');
+    await db.query('CREATE TABLE e2e_sample_dates.listing_performance (LIKE public.listing_performance INCLUDING DEFAULTS)');
     await db.query('SET LOCAL search_path TO e2e_sample_dates, public');
   });
 
@@ -79,11 +80,34 @@ describe('e2e sample data dates', () => {
 
     for (const [status, [open, close, listing]] of Object.entries(KINDS)) {
       for (const [board] of BOARDS) {
-        expect(await fromToday(`${status.toLowerCase()}-${board}`)).toEqual({ open, close, listing });
+        const now = await fromToday(`${status.toLowerCase()}-${board}`);
+        // Early in a year a listing is moved on into the trackers' year, with its open and close dates.
+        const moved = status === 'LISTED' ? now.listing - (listing as number) : 0;
+        expect(moved).toBeGreaterThanOrEqual(0);
+        expect(now).toEqual({ open: open + moved, close: close + moved, listing: listing === null ? null : listing + moved });
       }
     }
     const holiday = await db.query('SELECT date::text AS date FROM market_holidays');
     expect(holiday.rows[0].date).toBe('2026-01-26');
+  });
+
+  it('gives the trackers a listed IPO of this year with its open price and a fresh quote', async () => {
+    await seed();
+    await db.query(`UPDATE ipos SET open_date = open_date - 400, close_date = close_date - 400, listing_date = listing_date - 400
+                    WHERE status = 'LISTED'`);
+    await db.query(`INSERT INTO listing_performance (ipo_id, listing_price, issue_price, current_price, listing_date)
+                    SELECT id, 120, 100, 130, listing_date FROM ipos WHERE slug = 'listed-main'`);
+    await db.query(SQL);
+
+    const { rows } = await db.query(
+      `SELECT extract(year FROM i.listing_date) = extract(year FROM t.last_day) AS this_year,
+              i.listing_date <= t.last_day AS shown, l.listing_date = i.listing_date AS same_day,
+              l.listing_open_price::float AS open_price, l.current_price_nse::float AS quote,
+              l.current_price_nse_as_of > (now() AT TIME ZONE 'UTC') - interval '1 day' AS fresh
+       FROM ipos i JOIN listing_performance l ON l.ipo_id = i.id,
+            (SELECT (now() AT TIME ZONE 'UTC')::date - 1 AS last_day) t`
+    );
+    expect(rows).toEqual([{ this_year: true, shown: true, same_day: true, open_price: 120, quote: 130, fresh: true }]);
   });
 
   it('stops with the missing kind named', async () => {

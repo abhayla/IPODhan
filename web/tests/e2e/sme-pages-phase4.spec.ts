@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { expectOnlySegment } from './helpers/performance-tracker';
 
 // Test configuration
 const BASE_URL = 'http://localhost:3000';
@@ -230,13 +231,9 @@ test.describe('Phase 4: SME Pages Testing', () => {
   });
 
   test('3. /sme-ipo-performance-tracker - Listing Performance', async ({ page }) => {
-    const result = await testSMEPage(
-      page,
-      'SME Performance Tracker',
-      `${BASE_URL}/sme-ipo-performance-tracker`
-    );
-    testResults.push(result);
-    expect(result.passed, result.errors.join('; ')).toBe(true);
+    // Rendered on the server, so there is no browser API call to read the filter from: the rows are checked.
+    await page.goto(`${BASE_URL}/sme-ipo-performance-tracker`);
+    await expectOnlySegment(page, 'SME');
   });
 
   test('4. /sme-ipo-prospectus - Prospectus Documents', async ({ page }) => {
