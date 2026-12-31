@@ -163,3 +163,33 @@ export async function recordNewerDocumentSuggestions(
   return result;
 }
 
+
+/**
+ * The same suggestions, raised by the document's own save. The walk's held-field read only happens while
+ * the field's plan row is claimable: a row an exchange filled, a settled one, or a field with no plan row
+ * is never asked again, so a newer document would disagree silently (requirement 8.4). Runs after the
+ * COMPLETED write commits; the unique suggestion key makes the walk's later run a no-op.
+ */
+export async function recordSuggestionsForDocumentRead(
+  db: Db,
+  ipoId: string,
+  receipt: ReadonlyArray<{ tableName: string; rowKey: string; fieldName: string }>
+): Promise<number> {
+  if (receipt.length === 0) return 0;
+  const held = new Set(
+    rowsOf(
+      await db.execute(sql`
+        SELECT table_name, field_name FROM field_protection_metadata
+         WHERE ipo_id = ${ipoId}::uuid AND is_protected`)
+    ).map((r) => `${String(r.table_name)}|${String(r.field_name)}`)
+  );
+  let inserted = 0;
+  const done = new Set<string>();
+  for (const f of receipt) {
+    const key = `${protectionTableName(f.tableName, f.rowKey ?? '')}|${columnToCamelCase(f.fieldName)}`;
+    if (!held.has(key) || done.has(key)) continue;
+    done.add(key);
+    inserted += (await recordNewerDocumentSuggestions(db, { ipoId, tableName: f.tableName, rowKey: f.rowKey ?? '', fieldName: f.fieldName })).inserted;
+  }
+  return inserted;
+}

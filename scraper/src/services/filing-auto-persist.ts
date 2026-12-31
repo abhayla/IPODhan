@@ -93,6 +93,7 @@
  * ceiling can answer "the same fault ten times, or ten different faults?".
  */
 
+import { recordSuggestionsForDocumentRead } from './newer-document-suggestions.js';
 import { dropForeignReturns, refusedReturns, writeReturnReceipts, type ReturnReceipt } from './return-receipt-settle.js';
 import { isThirdPartySiteUrl } from '@ipodhan/shared/utils/third-party-hosts';
 import { noteThirdPartyCopy } from '../../config/document-field-order.mjs';
@@ -2124,6 +2125,17 @@ export function buildAutoPersistDeps(
             .where(eq(documentsTable.id, documentId))
             .returning({ ipoId: documentsTable.ipoId });
       const ipoId = rows[0]?.ipoId;
+      // Requirement 8.4: after the commit and non-fatal, so a suggestion failure never loses the read.
+      if (ipoId && withReceipt) {
+        try {
+          await recordSuggestionsForDocumentRead(db as never, ipoId, receiptFields);
+        } catch (suggestionError) {
+          logger.error(
+            { documentId, ipoId, error: suggestionError instanceof Error ? suggestionError.message : String(suggestionError), cause: (suggestionError as { cause?: { message?: string } })?.cause?.message },
+            'Could not record admin suggestions for a document read (non-fatal; the walk retries held fields)'
+          );
+        }
+      }
       if (ipoId) {
         try {
           await documentRepository.invalidateForIpo(ipoId);
