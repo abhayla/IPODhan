@@ -168,3 +168,18 @@ describe('MAJOR-1 — a pinned document is never re-selected and never downloade
     expect(axiosGet).not.toHaveBeenCalled();
   });
 });
+
+describe('a read that ran out of time (E-anchor-names-cut B4)', () => {
+  it('is a transient sidecar_timeout with no pages, so nothing is written and it is retried', () => {
+    spawnSyncMock.mockReturnValue({
+      status: 1,
+      signal: null,
+      stdout: JSON.stringify({ timed_out: true, cause: 'ruled tables: out of time' }),
+      stderr: '',
+    });
+    const result = extractPageTexts('C:/store/x.pdf');
+    expect(result.ok).toBe(false);
+    expect((result as { kind: string }).kind).toBe('sidecar_timeout');
+    expect((result as { reason: string }).reason).toContain('out of time');
+  });
+});

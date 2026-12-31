@@ -96,6 +96,7 @@ jobs:
     outputs:
       slot: ${{ steps.slot.outputs.slot }}
       proceed: ${{ steps.gate.outputs.proceed }}
+      target_sha: ${{ steps.target.outputs.sha }} # staging only; empty for prod
 
     steps:
       - name: Checkout code
@@ -249,6 +250,33 @@ jobs:
             exit 1
           fi
 
+      # One lookup: the checks below and the deploy job get this same full id, so a branch that moves (or a stale
+      # local branch on the box) cannot put an unchecked commit on the test site.
+      - name: Look the ref up once (slot=staging)
+        id: target
+        if: inputs.slot == 'staging'
+        shell: bash
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -z "$REF" ]; then
+            SHA="$GITHUB_SHA"
+          else
+            SHA="$(git rev-parse --verify --quiet "origin/${REF}^{commit}" || git rev-parse --verify "${REF}^{commit}")"
+          fi
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
+      # Row E-testsite-hold-enforced (requirement 14.3): no test site for a release version without its stage 1 pass.
+      # Only a window run of main with no ref skips this; main by name and what production serves are let through.
+      - name: Require a stage 1 pass for a release version (slot=staging)
+        if: inputs.slot == 'staging' && !(inputs.mode == 'window' && inputs.ref == '' && github.ref == 'refs/heads/main')
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+          SLOT: ${{ inputs.slot }}
+          DEPLOY_REF: ${{ (inputs.ref != '' && inputs.ref != 'main') && steps.target.outputs.sha || inputs.ref }}
+        run: node scripts/deploy/staging-auto.mjs require-stage1
+
       # Row E-test-site-update-without-server-timer: a candidate holds the test site before it lands. Never fails
       # the deploy: an unheld candidate that is not in main is still kept by the guard above.
       - name: Hold the test site for a candidate
@@ -257,7 +285,7 @@ jobs:
         env:
           STAGING_GUARD_TOKEN: ${{ github.token }}
           SLOT: ${{ inputs.slot }}
-          DEPLOY_REF: ${{ inputs.ref }}
+          DEPLOY_REF: ${{ (inputs.ref != '' && inputs.ref != 'main') && steps.target.outputs.sha || inputs.ref }}
         run: node scripts/deploy/staging-auto.mjs hold
 
       - name: Decide whether a window staging deploy is needed
@@ -523,7 +551,7 @@ jobs:
       - name: Deploy
         shell: bash
         env:
-          DEPLOY_REF: ${{ inputs.ref }}
+          DEPLOY_REF: ${{ needs.decide.outputs.target_sha || inputs.ref }}
           # deploy-linux.sh's lineage gate (G-I, #194) refuses a sha that is not on
           # origin/main unless ALLOW_UNMERGED_DEPLOY=1; that escape hatch was reachable
           # only from a shell on the box. A window dispatch can never set it.

@@ -42,6 +42,7 @@ const WRITE_DOORS: Record<string, string | null> = {
   'fieldExtractionFailures.recordFailure': null,
   'fieldExtractionFailures.markResolved': null,
   'fieldSources.trackFieldUpdate': null,
+  'fieldSources.mergeLineage': null,
   // provenance of a child row, not the row
   'childRowConsolidator.consolidatedUpsertChildRows': null,
 };

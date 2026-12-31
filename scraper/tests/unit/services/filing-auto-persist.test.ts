@@ -2907,7 +2907,8 @@ describe('#583 — spawn failures are classified, and the 10-attempt block keeps
     const blocked = stateCalls(d).find((c) => c.status === 'MANUAL_REVIEW');
     expect(parseBlockedMarker(blocked?.error)).toEqual({
       kind: 'transient:sidecar_timeout',
-      lastCause: 'anchor: anchor sidecar timed out after 120000ms',
+      // E-anchor-names-cut: the kept cause carries the unfinished-read marker, as a hard failure's does.
+      lastCause: expect.stringMatching(/^SIDECAR_TIMEOUT:1@\d+:anchor: anchor sidecar timed out after 120000ms$/),
     });
     expect(r.anchorsManualReview).toBe(1);
   });

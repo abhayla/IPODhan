@@ -554,7 +554,7 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
  * own schedule under their own lock.
  *
  *   - subscription (the OPEN-restricted NSE + BSE reads) and the demand graph:
- *     only in bidding hours (10:00–18:30 IST, any day) AND only when at least one
+ *     only in bidding hours (10:00 to the 19:30 scan, any day, D297) AND only when at least one
  *     IPO is OPEN.
  *
  * The grey-market premium step that shared this wake is RETIRED (OD-172, SEBI
@@ -657,12 +657,12 @@ async function runLiveFiguresJob(): Promise<number> {
     // Requirement 1.9: a postponement stated only in a BSE circular. Every wake: the feed holds one day's notices.
     await runLiveStep('live:bseCirculars', () => runBseCircularStep(now));
 
-    // Requirement 1.8 (D208): open IPOs' dates, 10:00 to 18:30 plus the one wake after it.
+    // Requirement 1.8 (D208): open IPOs' dates, on the same wakes as the live figures (D297).
     if (isLiveDatesWindowIST(now)) await runLiveStep('live:dates', () => runLiveDatesStep(now));
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
-      logger.info('Live-figures job: outside bidding hours (10:00-18:30 IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-176)');
+      logger.info('Live-figures job: outside the scan window (10:00 to the 19:30 scan, IST) — no live subscription or demand graph read; checking IPOs that closed for their final figure (OD-176)');
       if (FEATURE_FLAGS.ENABLE_FINAL_SUBSCRIPTION_PASS) await runLiveStep('final:subscription', async () => {
         const finalErrors = await runFinalSubscriptionPassLive();
         return { success: finalErrors.length === 0, errors: finalErrors };

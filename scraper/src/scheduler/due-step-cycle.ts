@@ -88,13 +88,17 @@ export function isMarketHoursIST(now: Date): boolean {
 }
 
 /**
- * Item 7 S1: the live-figures job's bidding window (spec
- * docs/design/data-sourcing-pull-model.md §2.1 job table, OD-28) — subscription
- * and the demand graph run "every 30 minutes, 10:00–18:30, only on a day when
- * at least one IPO is OPEN". Both ends are inclusive, so the 18:30 wake reads
- * the day's final figure. 18:30 is the spec's number, not isMarketHoursIST's
- * 17:00: the exchanges keep publishing the day's final bid figures after the
- * 17:00 close of bidding.
+ * The first IST minute after the last live scan. D297 (requirement 1.32) runs the scan to 19:30
+ * because NSE still changes its figure after 18:30. The wake is a cron line at :05/:35 (prod) and
+ * :20/:50 (staging), so "the 19:30 scan" is any wake of the 19:30 half hour: ending at 19:30 sharp
+ * would drop it on both slots.
+ */
+export const LIVE_SCAN_END_MINUTE_IST = 20 * 60;
+
+/**
+ * Item 7 S1: the live-figures job's window (spec docs/design/data-sourcing-pull-model.md §2.1 job
+ * table, OD-28 as amended by D297): subscription and the demand graph run every 30 minutes, from
+ * 10:00 to the 19:30 scan, only on a day when at least one IPO is OPEN.
  *
  * No weekday filter (round 1, Tier A finding): the spec's day gate is "a day
  * when at least one IPO is OPEN", and the caller already checks that an IPO is
@@ -104,7 +108,7 @@ export function isMarketHoursIST(now: Date): boolean {
  */
 export function isBiddingHoursIST(now: Date): boolean {
   const { minutesOfDay } = toIstClock(now);
-  return minutesOfDay >= 10 * 60 && minutesOfDay <= 18 * 60 + 30;
+  return minutesOfDay >= 10 * 60 && minutesOfDay < LIVE_SCAN_END_MINUTE_IST;
 }
 
 /**

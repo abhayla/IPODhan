@@ -46,6 +46,7 @@ import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExem
 import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
 import { handEditedFrom, inRereadScope, judgeReread, judgeReleaseGo, parseReadings, versionSteps } from './release-gaps.mjs';
 import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, judgeTests } from './release-d178.mjs';
+import { freeHold, recordStage1 } from '../deploy/staging-due.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
 import { judgeLiveState } from './release-state.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
@@ -1003,6 +1004,19 @@ async function main() {
     writeFileSync(`${args.out}/stage1.json`, `${JSON.stringify(out, null, 1)}\n`);
   };
 
+  // What GitHub may know of a release (row E-testsite-hold-enforced): the stage 1 pass lets the version onto the test
+  // site; GO with every check passed frees it. A shadow run writes nothing.
+  const tellGitHub = async (checks, v) => {
+    if (shadow || !v.ready) return;
+    const go = runStage !== '1' && checks.some((c) => c.name === REVIEW_GO && c.status === 'PASS');
+    if (runStage !== '1' && !go) return;
+    try {
+      console.log(await (runStage === '1' ? recordStage1(api, candidate) : freeHold(api, candidate)));
+    } catch (err) {
+      console.error(`GITHUB NOT TOLD (${err.message.split('\n')[0]}): ${runStage === '1' ? 'the test-site deploy will refuse this version, run this again' : 'close the staging-hold issue by hand'}`);
+    }
+  };
+
   if (saved) {
     const tests = () => guarded(TESTS_CHECK, () => codeTests(args, mode));
     const again = {
@@ -1028,6 +1042,7 @@ async function main() {
     if (record) checks.unshift(...record.checks.filter((c) => !checks.some((have) => have.name === c.name)));
     const v = finish(checks);
     if (runStage === '1') writeStage1(checks, v);
+    await tellGitHub(checks, v);
     process.exit(v.ready ? 0 : 1);
   }
 
@@ -1046,6 +1061,7 @@ async function main() {
     ];
     const v = finish([...early, ...rest]);
     writeStage1(early, v);
+    await tellGitHub([], v);
     process.exit(v.ready ? 0 : 1);
   }
 
@@ -1075,7 +1091,9 @@ async function main() {
     checks.push(after);
   }
 
-  process.exit(finish(checks).ready ? 0 : 1);
+  const v = finish(checks);
+  await tellGitHub(checks, v);
+  process.exit(v.ready ? 0 : 1);
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

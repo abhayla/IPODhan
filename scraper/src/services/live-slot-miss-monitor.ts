@@ -5,8 +5,8 @@
  *
  * THE SLOT. OD-19 lets subscription work run "every hour or even thirty
  * minutes"; spec section 2.1's job table fixes the live-figures job at every 30
- * minutes, 10:00-18:30 IST, on a day an IPO is bidding (OD-28). So a bidding day
- * has 17 half-hour slots, [10:00, 10:30) ... [18:00, 18:30) IST.
+ * minutes, from 10:00 to the 19:30 scan (D297), on a day an IPO is bidding (OD-28).
+ * So a bidding day has 20 half-hour slots, [10:00, 10:30) ... [19:30, 20:00) IST.
  *
  * THE MISS. An IPO that is bidding on the slot's day (open_date <= day <=
  * close_date, a weekday that is not a market holiday) and has NO subscription
@@ -18,7 +18,7 @@
  * per slot, 17 a weekday on staging):
  *  - one alert per IPO per IST day, at its FIRST missed slot, dedupeKey
  *    `live-slot-miss:<env>:<slug>:<day>`;
- *  - one end-of-day summary once the 18:00 slot has ended, listing each IPO
+ *  - one end-of-day summary once the 19:30 slot has ended, listing each IPO
  *    with every slot it missed;
  *  - the environment (DEPLOY_SLOT) in every title; severity P2.
  *
@@ -37,21 +37,22 @@
 import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
+import { LIVE_SCAN_END_MINUTE_IST } from '../scheduler/due-step-cycle.js';
 
 const IST_OFFSET_MS = (5 * 60 + 30) * 60_000;
 const SLOT_MINUTES = 30;
-/** Minutes after IST midnight at which each live slot STARTS: 10:00 .. 18:00. */
+/** Minutes after IST midnight at which each live slot STARTS: 10:00 .. 19:30. */
 export const LIVE_SLOT_STARTS_IST_MINUTES: readonly number[] = Array.from(
-  { length: 17 },
+  { length: (LIVE_SCAN_END_MINUTE_IST - 10 * 60) / SLOT_MINUTES },
   (_, i) => 10 * 60 + i * SLOT_MINUTES
 );
 
 export interface LiveSlot {
   /** IST calendar day, YYYY-MM-DD. */
   day: string;
-  /** "10:00" .. "18:00", IST: the slot's start. */
+  /** "10:00" .. "19:30", IST: the slot's start. */
   label: string;
-  /** "10:30" .. "18:30", IST: the slot's end. */
+  /** "10:30" .. "20:00", IST: the slot's end. */
   endLabel: string;
   startUtc: Date;
   endUtc: Date;

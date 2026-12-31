@@ -5,190 +5,115 @@
  * - Navigate to detail page from dashboard
  * - Page loads in <2 seconds
  * - Tier 1 data renders immediately
- * - Tab switching and content loading
- * - URL updates on tab switch
+ * - Section links and folded content (the page has sections, not tabs)
+ * - URL updates when a section link is used
  * - Breadcrumbs navigation
  * - Invalid slug redirects to 404
  *
  * Uses Playwright for browser automation
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 // ==================== TEST CONFIGURATION ====================
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
-const VALID_IPO_SLUG = 'test-ipo'; // Update with actual test data slug
+// A sample IPO with every block, its subscription rows added by scripts/tests/refresh-sample-dates.sql.
+const VALID_IPO_SLUG = 'digital-automobile-enterprises';
+const NAME = 'Digital Automobile Enterprises';
+const URL_OF_IPO = `${BASE_URL}/ipos/${VALID_IPO_SLUG}`;
 const INVALID_IPO_SLUG = 'non-existent-ipo-slug-12345';
-
-// ==================== HELPER FUNCTIONS ====================
 
 /**
  * Wait for page to be fully loaded
  */
-async function waitForPageLoad(page: import('@playwright/test').Page) {
-  await page.waitForLoadState('networkidle');
-  await page.waitForLoadState('domcontentloaded');
+async function waitForPageLoad(page: Page) {
+  await page.waitForLoadState('load');
 }
 
-// ==================== TESTS ====================
+/** The section links are shown below the large-screen width only. */
+async function openOnPhone(page: Page) {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.goto(URL_OF_IPO);
+  await waitForPageLoad(page);
+  return page.getByRole('navigation', { name: 'Page sections' });
+}
+
+async function goToSection(page: Page, label: string, id: string, timeout = 5000) {
+  await page.getByRole('navigation', { name: 'Page sections' }).getByRole('link', { name: label }).click();
+  await expect(page).toHaveURL(`${URL_OF_IPO}#${id}`);
+  await expect(page.locator(`#${id}`)).toBeInViewport({ timeout });
+}
 
 test.describe('IPO Detail Page', () => {
   test.beforeEach(async ({ page }) => {
-    // Set viewport for consistent testing
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
   test('should navigate to detail page from dashboard', async ({ page }) => {
-    // Navigate to dashboard
     await page.goto(`${BASE_URL}/dashboard`);
-    await waitForPageLoad(page);
-
-    // Click on first IPO card (if exists)
-    const ipoCard = page.locator('[data-testid="ipo-card"]').first();
-    if (await ipoCard.count() > 0) {
-      await ipoCard.click();
-
-      // Verify URL changed to detail page
-      await expect(page).toHaveURL(/\/ipos\/[a-z0-9-]+/);
-
-      // Verify we're on detail page
-      await expect(page.locator('[data-testid="ipo-header"]')).toBeVisible();
-    }
+    await page.locator('[data-testid="ipo-card"]').first().click();
+    await expect(page).toHaveURL(/\/ipos\/[a-z0-9-]+/);
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.locator('#details')).toBeVisible();
   });
 
   test('should load detail page in less than 2 seconds', async ({ page }) => {
     const startTime = Date.now();
-
-    // Navigate to detail page
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-
-    // Wait for Tier 1 content to be visible
-    await page.locator('[data-testid="ipo-header"]').waitFor({ state: 'visible' });
-    await page.locator('[data-testid="key-metrics-cards"]').waitFor({ state: 'visible' });
-    await page.locator('[data-testid="info-section"]').waitFor({ state: 'visible' });
-
-    const loadTime = Date.now() - startTime;
-
-    // Verify page loaded within 2 seconds
-    expect(loadTime).toBeLessThan(2000);
+    await page.goto(URL_OF_IPO);
+    await page.locator('h1').waitFor({ state: 'visible' });
+    await page.locator('#details').waitFor({ state: 'visible' });
+    await page.locator('#lot').waitFor({ state: 'visible' });
+    expect(Date.now() - startTime).toBeLessThan(2000);
   });
 
   test('should render Tier 1 data immediately', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Verify IPO Header is visible
-    await expect(page.locator('[data-testid="ipo-header"]')).toBeVisible();
-    await expect(page.locator('h1')).toBeVisible(); // Company name
-
-    // Verify Key Metrics Cards are visible
-    await expect(page.locator('[data-testid="key-metrics-cards"]')).toBeVisible();
-
-    // Verify Info Section is visible
-    await expect(page.locator('[data-testid="info-section"]')).toBeVisible();
+    await page.goto(URL_OF_IPO);
+    await expect(page.locator('h1')).toContainText(NAME);
+    await expect(page.locator('#details')).toContainText('₹650 to ₹685');
+    await expect(page.locator('#details')).toContainText('75 shares');
+    await expect(page.locator('#details')).toContainText('₹51,375');
   });
 
   test('should display breadcrumbs with correct navigation', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
+    await page.goto(URL_OF_IPO);
     await waitForPageLoad(page);
-
-    // Verify breadcrumbs are visible
-    const breadcrumbs = page.locator('[data-testid="breadcrumbs"]');
-    await expect(breadcrumbs).toBeVisible();
-
-    // Verify breadcrumb items
+    const breadcrumbs = page.getByRole('navigation', { name: /breadcrumb/i }).first();
     await expect(breadcrumbs).toContainText('Home');
     await expect(breadcrumbs).toContainText('IPOs');
-
-    // Click on "Home" breadcrumb
-    await page.locator('[data-testid="breadcrumbs"] >> text=Home').click();
+    await expect(breadcrumbs).toContainText(NAME);
+    await breadcrumbs.getByRole('link', { name: 'Home' }).click();
     await expect(page).toHaveURL(`${BASE_URL}/`);
   });
 
   test('should display tabs and switch between them', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Verify all tabs are visible
-    await expect(page.locator('button:has-text("Overview")')).toBeVisible();
-    await expect(page.locator('button:has-text("Financials")')).toBeVisible();
-    await expect(page.locator('button:has-text("Subscription")')).toBeVisible();
-    await expect(page.locator('button:has-text("Documents")')).toBeVisible();
-
-    // Default tab should be Overview
-    await expect(page.locator('button:has-text("Overview")')).toHaveAttribute(
-      'data-state',
-      'active'
-    );
+    const nav = await openOnPhone(page);
+    for (const label of ['Summary', 'Lot size', 'Reservation', 'Subscription', 'Peers']) {
+      await expect(nav.getByRole('link', { name: label })).toBeVisible();
+    }
+    await goToSection(page, 'Subscription', 'subscription');
+    await goToSection(page, 'Summary', 'summary');
   });
 
   test('should update URL when switching tabs', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Click on Financials tab
-    await page.locator('button:has-text("Financials")').click();
-    await page.waitForTimeout(500); // Wait for tab transition
-
-    // Verify URL updated
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=financials`);
-
-    // Click on Subscription tab
-    await page.locator('button:has-text("Subscription")').click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=subscription`);
-
-    // Click on Documents tab
-    await page.locator('button:has-text("Documents")').click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=documents`);
-
-    // Click on Overview tab
-    await page.locator('button:has-text("Overview")').click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated (no query param for default tab)
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
+    await openOnPhone(page);
+    await goToSection(page, 'Lot size', 'lot');
+    await goToSection(page, 'Subscription', 'subscription');
+    await goToSection(page, 'Peers', 'peers');
   });
 
   test('should load tab content progressively', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Click on Financials tab
-    await page.locator('button:has-text("Financials")').click();
-
-    // Wait for tab content to load (either data or placeholder)
-    await page.waitForTimeout(1000);
-
-    // Verify some content is visible
-    const tabContent = page.locator('[role="tabpanel"][data-state="active"]');
-    await expect(tabContent).toBeVisible();
+    // The reference block at the foot of the page starts folded and opens on a tap.
+    await openOnPhone(page);
+    const fold = page.locator('#reference');
+    await expect(fold.getByText('Allotment & Listing Details')).toBeHidden();
+    await fold.locator('> summary').click();
+    await expect(fold.getByText('Allotment & Listing Details')).toBeVisible();
   });
 
   test('should handle tab transitions smoothly (<500ms)', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    const startTime = Date.now();
-
-    // Click on Financials tab
-    await page.locator('button:has-text("Financials")').click();
-
-    // Wait for tab to become active
-    await page
-      .locator('button:has-text("Financials")[data-state="active"]')
-      .waitFor({ state: 'visible' });
-
-    const transitionTime = Date.now() - startTime;
-
-    // Verify transition completed in <500ms
-    expect(transitionTime).toBeLessThan(500);
+    await openOnPhone(page);
+    await goToSection(page, 'Reservation', 'reservation', 500);
   });
 
   test('should redirect to 404 for invalid IPO slug', async ({ page }) => {
@@ -222,26 +147,10 @@ test.describe('IPO Detail Page', () => {
   });
 
   test('should display SEO metadata in page head', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Verify page title
-    const title = await page.title();
-    expect(title).toContain('IPO Details');
-    expect(title).toContain('IPODhan');
-
-    // Verify meta description
-    const metaDescription = await page
-      .locator('meta[name="description"]')
-      .getAttribute('content');
-    expect(metaDescription).toBeTruthy();
-    expect(metaDescription).toContain('IPO');
-
-    // Verify Open Graph tags
-    const ogTitle = await page
-      .locator('meta[property="og:title"]')
-      .getAttribute('content');
-    expect(ogTitle).toBeTruthy();
+    await page.goto(URL_OF_IPO);
+    await expect(page).toHaveTitle(new RegExp(`${NAME}.*IPO`));
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', new RegExp(NAME));
+    await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', new RegExp(NAME));
   });
 
   test('should display JSON-LD structured data', async ({ page }) => {
@@ -274,33 +183,16 @@ test.describe('IPO Detail Page - Mobile', () => {
   });
 
   test('should render mobile-responsive layout', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Verify mobile layout elements
-    await expect(page.locator('[data-testid="ipo-header"]')).toBeVisible();
-    await expect(page.locator('[data-testid="key-metrics-cards"]')).toBeVisible();
-
-    // Verify tabs are horizontally scrollable on mobile
-    const tabsList = page.locator('[role="tablist"]');
-    await expect(tabsList).toBeVisible();
+    const nav = await openOnPhone(page);
+    await expect(page.locator('h1')).toContainText(NAME);
+    await expect(page.locator('#details')).toBeVisible();
+    await expect(nav).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 
   test('should allow tab switching on mobile', async ({ page }) => {
-    await page.goto(`${BASE_URL}/ipos/${VALID_IPO_SLUG}`);
-    await waitForPageLoad(page);
-
-    // Click on Financials tab
-    await page.locator('button:has-text("Financials")').click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated
-    await expect(page).toHaveURL(`${BASE_URL}/ipos/${VALID_IPO_SLUG}?tab=financials`);
-
-    // Verify tab is active
-    await expect(page.locator('button:has-text("Financials")')).toHaveAttribute(
-      'data-state',
-      'active'
-    );
+    await openOnPhone(page);
+    await goToSection(page, 'Subscription', 'subscription');
+    await expect(page.locator('#subscription')).toContainText('11.22x');
   });
 });

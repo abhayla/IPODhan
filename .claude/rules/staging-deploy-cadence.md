@@ -29,16 +29,19 @@ third time. Anything unreadable deploys nothing. `deploy-linux.yml` repeats the 
 
 ## R3 — holds are automatic
 
-A manual test-site deploy that names a ref, or runs on a branch other than main, opens a `staging-hold` issue (24 h)
-before it lands; a redeploy restarts it. `staging-auto.yml` closes it once it is over: the commit is live, the site no
-longer serves it (failed deploy, newer candidate, or main deployed again to give up) or 24 h have passed (paged when the
-candidate is still on the site). Or close the issue by hand. A hand hold is never closed by a script: issue labelled
-`staging-hold` with a line `until: <time, Z or +05:30>`, at most 24 h after it was opened. A hold does not stop a manual
-deploy.
+A manual test-site deploy that names a ref, or runs on a branch other than main, is a release version. It is refused
+unless that exact commit has a stage 1 pass GitHub can read (a closed `release-stage1` issue, written by
+`release-brief.mjs --stage 1` when it passes) or production already serves it (the way back). It opens a `staging-hold`
+issue (24 h) before it lands; a redeploy restarts it and a newer release version replaces it. The hold stays, also
+during a way back, until: the commit is live; the release review says GO and every check passed
+(`release-brief.mjs` closes it); the release is given up (close the issue, or deploy main by hand); or 24 h have passed
+(paged). A hand hold is never closed by a script: issue labelled `staging-hold` with a line
+`until: <time, Z or +05:30>`, at most 24 h after it was opened. A hold does not stop a manual deploy.
 
 ## R4 — a candidate is kept even if its hold is missing
 
-A served sha that is not in main and that production does not serve is not replaced for 24 h after its build.
+A served sha that is not in main and that production does not serve is not replaced for 24 h after its build, unless its
+automatic hold was closed (review GO, or given up by hand).
 
 ## R5 — one missed update, one alert
 

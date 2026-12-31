@@ -4,6 +4,7 @@
  * A figure only the draft printed is not shown as final, and a final figure about 10x or 100x from the
  * draft's is a unit or digit misread: both are blank, never a guess (spec §1 document type order, OD-30).
  */
+import { figureOrigin } from '@ipodhan/shared/utils/final-figures';
 import type { TableReceipt } from './financial-document-rank.js';
 
 export const STATEMENT_COLUMNS = [
@@ -60,6 +61,30 @@ export const statementCell = (rowKey: string, column: string): string => `${rowK
 export function printedOnlyByDraftCell(receipts: readonly TableReceipt[], rowKey: string, column: string): boolean {
   const printed = receipts.filter((r) => r.rowKey === rowKey && r.fieldName === column);
   return printed.length > 0 && printed.every((r) => r.document.docType === 'DRHP');
+}
+
+/**
+ * Columns holding a number only a draft printed that the page still shows, because the checked
+ * Chittorgarh fill confirmed it (OD-306). A final document that does not print them leaves them.
+ * `fillMarkOf` gives the value the fill marked on a cell, or null.
+ */
+export async function draftColumnsConfirmedByFill(
+  receipts: readonly TableReceipt[],
+  rowKey: string,
+  stored: object,
+  columns: readonly string[],
+  fillMarkOf: (column: string) => Promise<string | null>
+): Promise<Set<string>> {
+  const confirmed = new Set<string>();
+  for (const column of columns) {
+    const value = (stored as Record<string, unknown>)[column];
+    if (value === null || value === undefined || !printedOnlyByDraftCell(receipts, rowKey, column)) continue;
+    const cell = receipts
+      .filter((r) => r.rowKey === rowKey && r.fieldName === column)
+      .map((r) => ({ value: r.value, docType: r.document.docType }));
+    if (figureOrigin(cell, [await fillMarkOf(column)], value) === 'PRINTED') confirmed.add(column);
+  }
+  return confirmed;
 }
 
 export interface FinalFigure {
@@ -233,6 +258,8 @@ export function blankStatementCells(
     adminHeld: ReadonlySet<string>;
     /** Columns whose series this final document's reader refused. */
     refused?: ReadonlySet<string>;
+    /** From `draftColumnsConfirmedByFill`: draft numbers the page shows, so they stay. */
+    confirmedByFill?: ReadonlySet<string>;
     documentId?: string | null;
   }
 ): Array<StatementColumn | BalanceColumn> {
@@ -250,7 +277,7 @@ export function blankStatementCells(
       row[c] !== null &&
       row[c] !== undefined &&
       (rule.held.has(statementCell(rule.rowKey, c)) ||
-        (rule.finalRead && !rule.given.has(c) && (printedOnlyByDraftCell(rule.receipts, rule.rowKey, c) || refusedHere(c))))
+        (rule.finalRead && !rule.given.has(c) && !rule.confirmedByFill?.has(c) && (printedOnlyByDraftCell(rule.receipts, rule.rowKey, c) || refusedHere(c))))
   );
   for (const column of blanked) row[column] = null;
   return blanked;

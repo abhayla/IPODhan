@@ -82,7 +82,7 @@ import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOpt
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
   STATEMENT_COLUMNS, STATEMENT_SERIES, FINANCIAL_DATA_STATEMENT_COLUMNS, statementCell, blankStatementCells,
-  hasNoStatementFigure, BALANCE_COLUMNS, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns,
+  hasNoStatementFigure, BALANCE_COLUMNS, grosslyMisreadCells, heldFinancialDataColumns, draftOnlyFinancialDataColumns, draftColumnsConfirmedByFill,
   draftFigure, heldOnEarlierRead, type FinalFigure,
 } from './final-document-figures.js';
 import { refusedByFinalDocument, refusedKeys } from './final-document-refusals.js';
@@ -1433,6 +1433,15 @@ export async function persistFilingExtraction(
     }
   };
 
+  /** The value the checked Chittorgarh fill marked on a cell (D94), or null. */
+  const fillMarkOf = (tableName: string, rowKey: string) => async (column: string): Promise<string | null> => {
+    const owner = await deps.fieldSources.findByField(ipoId, tableName, column, rowKey);
+    const lineage = owner?.dataLineage as { method?: string; value?: unknown } | null | undefined;
+    return owner?.source === 'CHITTORGARH' && lineage?.method === CHITTORGARH_FILL_METHOD && typeof lineage.value === 'string'
+      ? lineage.value
+      : null;
+  };
+
   /** The receipts to rank this write against; null when they cannot be read, so the stored values stay. */
   const rankingInputs = async (tableName: string) => {
     if (!deps.ocrPrecedence?.tableReceipts) return { receipts: [] as TableReceipt[], incoming: { docType: options.docType } };
@@ -1455,8 +1464,8 @@ export async function persistFilingExtraction(
     return why !== null;
   };
   /** Removes from `candidate` every column a higher-ranked document printed differently. */
-  const dropHeldColumns = async (tableName: string, rowKey: string, candidate: Record<string, unknown>): Promise<void> => {
-    if (Object.keys(candidate).length === 0) return;
+  const dropHeldColumns = async (tableName: string, rowKey: string, candidate: Record<string, unknown>) => {
+    if (Object.keys(candidate).length === 0) return [];
     const inputs = await rankingInputs(tableName);
     const held = inputs
       ? columnsHeldByHigherDocument(inputs.receipts, inputs.incoming, tableName, rowKey, candidate)
@@ -1465,6 +1474,8 @@ export async function persistFilingExtraction(
       delete candidate[column];
       skippedLowerPriority.push(`${tableName}.${column} (a ${docType} printed it; kept the stored value, OD-30)`);
     }
+    // Readable holders only: an unreadable record proves nothing about which document is newer.
+    return inputs ? held : [];
   };
 
   /** Whether this document writes a list table, leaves it, or empties the draft's rows. */
@@ -2231,7 +2242,7 @@ export async function persistFilingExtraction(
     sourceDoc: extraction.source_doc ?? null,
   };
 
-  const trackField = async (tableName: string, fieldName: string): Promise<void> => {
+  const trackField = async (tableName: string, fieldName: string, extraLineage: Record<string, unknown> = {}): Promise<void> => {
     if (!apply) return;
     let previousValue: string | null = null;
     let previousSource: ScraperSourceLiteral | null = null;
@@ -2258,6 +2269,7 @@ export async function persistFilingExtraction(
       // OD-97 (a): the per-value mark rides in provenance; unknown is omitted.
       dataLineage: {
         ...lineage,
+        ...extraLineage,
         ...(ocrMark ? { ocr: ocrMark } : {}),
         // The page shows a promoter holding only when its basis is known (web/lib/ipo-detail/promoter-holding-basis).
         ...(tableName === 'financial_data' && fieldName.startsWith('promoterHolding') ? { basis: 'PROMOTER_AND_GROUP' } : {}),
@@ -4164,6 +4176,10 @@ export async function persistFilingExtraction(
         }
         const rowKey = financialStatementsRowKey(fiscalYear, basis) ?? '';
         const blankedHere = blankStatementCells(statementRow, {
+          confirmedByFill: await draftColumnsConfirmedByFill(
+            statementReceipts ?? [], rowKey, statementRow, [...STATEMENT_COLUMNS, ...BALANCE_COLUMNS],
+            fillMarkOf('financial_statements', rowKey)
+          ),
           rowKey, finalRead: finalStatements, receipts: statementReceipts ?? [],
           given: new Set(Object.keys(printed)), held: heldCells, adminHeld: statementProtected,
           refused: refusedSeries, documentId: options.documentId ?? null,
@@ -4260,6 +4276,10 @@ export async function persistFilingExtraction(
       const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...row } = stored as typeof stored & Record<string, unknown>;
       const rowKey = financialStatementsRowKey(stored.fiscalYear, stored.basis) ?? '';
       const blanked = blankStatementCells(row, {
+        confirmedByFill: await draftColumnsConfirmedByFill(
+          statementReceipts, rowKey, row, [...STATEMENT_COLUMNS, ...BALANCE_COLUMNS],
+          fillMarkOf('financial_statements', rowKey)
+        ),
         rowKey, finalRead: true, receipts: statementReceipts,
         given: new Set([...(rewritten ? STATEMENT_COLUMNS : []), ...(periodGiven.get(yearKey) ?? [])]),
         held: heldCells, adminHeld: protectedColumns, refused: refusedSeries, documentId: options.documentId ?? null,
@@ -4360,11 +4380,18 @@ export async function persistFilingExtraction(
       delete valuation[col];
   }
   dropFinalRefused('ipo_valuation', valuation);
+  // 2B.15: a newer advert printed one of these figures differently, so this read says nothing about the range.
+  let olderAdvert = false;
+  let holdingProven = false;
+  let holdingMarkSettled = false;
+  const holdingAdminHeld = async () =>
+    (await adminHeld('ipo_valuation', ['holdingPostPctAtFloor', 'holdingPostPctAtCap'])).size > 0;
   if (Object.keys(valuation).length > 0) {
     const pricingEvent: 'PRICE_BAND_AD' | 'PROSPECTUS' =
       options.docType === 'PRICE_BAND_AD' ? 'PRICE_BAND_AD' : 'PROSPECTUS';
     childReceipts('ipo_valuation', ipoValuationRowKey(pricingEvent), valuation, Object.keys(valuation));
-    await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
+    const heldByNewer = await dropHeldColumns('ipo_valuation', ipoValuationRowKey(pricingEvent) ?? '', valuation);
+    olderAdvert = heldByNewer.length > 0;
     const valuationWritable = await filterFields('ipo_valuation', valuation);
     let refusedColumns = 0;
     if (apply) {
@@ -4485,11 +4512,52 @@ export async function persistFilingExtraction(
         ...num_('faceValueMultipleFloor'),
         ...num_('faceValueMultipleCap'),
       } as never);
-      await trackField('ipo_valuation', pricingEvent);
+      // 2B.15: the page shows an advert's holding range only with this mark, so figures stored
+      // under the older, looser check stay hidden until the advert is read again. The stored value
+      // must be the one this read proved, not one the consolidator kept.
+      holdingProven =
+        pricingEvent === 'PRICE_BAND_AD' && !olderAdvert &&
+        (['Floor', 'Cap'] as const).every((end) => {
+          const read = extraction.fields?.[`promoter_group_holding_post_pct_at_${end.toLowerCase()}`] as
+            { value?: unknown; check?: { name?: string } } | undefined;
+          const column = `holdingPostPctAt${end}`;
+          return column in w && read?.check?.name === 'advert_holding_is_count_over_post_issue_capital' &&
+            Number(w[column]) === Number(read.value);
+        });
+      // Provenance merges, so an unproven read must write the mark as null. An admin's figures keep theirs.
+      let holdingMark: Record<string, unknown> = {};
+      if (holdingProven) {
+        holdingMark = { advertHoldingPost: { floor: Number(w.holdingPostPctAtFloor), cap: Number(w.holdingPostPctAtCap) } };
+      } else if (pricingEvent === 'PRICE_BAND_AD' && !olderAdvert && !(await holdingAdminHeld())) {
+        holdingMark = { advertHoldingPost: null };
+      }
+      await trackField('ipo_valuation', pricingEvent, holdingMark);
+      holdingMarkSettled = true;
       for (const col of Object.keys(w)) valuationWritten.add(`${ipoValuationRowKey(pricingEvent)}.${col}`);
       }
     }
     bump(written, 'ipo_valuation', 1);
+  }
+  // 2B.15: a read that writes no valuation figure must still clear an earlier advert's mark.
+  if (apply && options.docType === 'PRICE_BAND_AD' && !olderAdvert && !holdingMarkSettled) {
+    try {
+      const stored = await deps.fieldSources.findByField(ipoId, 'ipo_valuation', 'PRICE_BAND_AD');
+      if (
+        (stored?.dataLineage as { advertHoldingPost?: unknown } | null | undefined)?.advertHoldingPost &&
+        stored?.source !== 'ADMIN' &&
+        !(await holdingAdminHeld())
+      ) {
+        await deps.fieldSources.mergeLineage({
+          ipoId, tableName: 'ipo_valuation', fieldName: 'PRICE_BAND_AD',
+          patch: { advertHoldingPost: null }, sourceIfNew: source, updatedBy: 'FILING_PERSISTER',
+        });
+      }
+    } catch (error) {
+      logger.error(
+        { ipoId, cause: error instanceof Error ? error.message : String(error) },
+        '[FilingPersister] could not clear the advert holding mark'
+      );
+    }
   }
 
   // ----------------------------------------------------------- 5. promoters
@@ -5737,7 +5805,15 @@ export async function persistFilingExtraction(
   // The same rule for financial_data: a misread figure and a draft-only one are blank.
   if (apply && finalStatements) {
     const receipts = (await tableReceipts('financial_data')) ?? [];
-    // A figure this document printed is in `fd`; one it did not is the draft's to lose.
+    // A figure this document printed is in `fd`; one it did not is the draft's to lose, unless the fill confirmed it.
+    const printedHere = new Set(Object.keys(fd).filter((c) => !fdOutOfRange.has(c)));
+    let draftOnlyBlank = draftOnlyFinancialDataColumns(receipts, printedHere);
+    if (draftOnlyBlank.length > 0) {
+      const confirmed = await draftColumnsConfirmedByFill(
+        receipts, '', (await deps.financialData.findByIPO(ipoId)) ?? {}, draftOnlyBlank, fillMarkOf('financial_data', '')
+      );
+      draftOnlyBlank = draftOnlyBlank.filter((c) => !confirmed.has(c));
+    }
     const blank = new Set([
       ...heldFinancialDataColumns(heldCells, latestFy, basis),
       ...heldFinancialDataColumns(
@@ -5745,7 +5821,7 @@ export async function persistFilingExtraction(
         latestFy ?? [...refusedCells].map((c) => Number(c.split(':')[0])).sort((a, b) => b - a)[0],
         basis
       ),
-      ...draftOnlyFinancialDataColumns(receipts, new Set(Object.keys(fd).filter((c) => !fdOutOfRange.has(c)))),
+      ...draftOnlyBlank,
     ]);
     for (const column of await adminHeld('financial_data', FINANCIAL_DATA_STATEMENT_COLUMNS)) blank.delete(column);
     if (blank.size > 0) {

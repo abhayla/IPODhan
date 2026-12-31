@@ -44,6 +44,8 @@ MIN_FRAGMENT_PT = 11
 COLUMN_SHIFT_PT = 8
 # Share of the table's width a pale ruling must cover.
 PALE_RULE_COVER = 0.25
+# A dark band across a name cell thicker than this (points) is not a ruling: it covers printed text.
+COVER_PT = 4.0
 # Ink over this share of a crop's height (width) is a ruled line, not a letter.
 RULE_COVER = 0.9
 # A leftover of the cell border is at most this many pixels thick, touches a
@@ -419,6 +421,35 @@ def _unruled(crop):
     if gray.size:
         gray[_edge_slivers(gray < 150)] = 255
     return gray, gray < 150
+
+
+def covered(crop, scale):
+    """Does a solid dark band lie across the cell, hiding part of what is printed there?
+
+    `_unruled` paints such a band out as if it were a ruling, and the lines left over read as a whole name.
+    """
+    import numpy as np
+
+    solid = (np.asarray(crop.convert("L")) < 150).mean(axis=1) > RULE_COVER
+    run = longest = 0
+    for row in solid:
+        run = run + 1 if row else 0
+        longest = max(longest, run)
+    return longest > COVER_PT * scale
+
+
+def under_cover(image, boxes, cells, r, c, scale):
+    """Is the name cell closed off from above by a row that is nothing but a dark band?
+
+    A bar over a name's first line has edges long enough to read as rulings, which cuts it into a row of its own.
+    """
+    top = r
+    while top > 0 and not any(cells[top - 1]):
+        top -= 1
+    if top == r:
+        return False
+    # One crop down to the name: a thick band is itself taken for a ruling and split between two rows.
+    return covered(image.crop((boxes[r][c][0], boxes[top][c][1], boxes[r][c][2], boxes[r][c][3])), scale)
 
 
 def line_spans(crop):
@@ -824,6 +855,9 @@ def read_tables(image, scale, engine, rules_pass, deadline, columns=None):
 def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
     """{page index: (lines, table boxes in points)} for a whole letter, or None.
 
+    Raises TimeoutError when a deadline passes first: an unfinished read proves
+    nothing, and must not be taken for a letter that does not add up.
+
     `pages` is [(index, upright image, scale)]; `name_page(index)` gives the
     sharper (upright image, scale) names are read from. Figures are checked
     first, so a letter that does not add up costs no name reading.
@@ -833,7 +867,7 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
         for index, image, scale in pages:
             tables = read_tables(image, scale, engine, rules_pass, figures_deadline, columns)
             if tables is None:
-                return None
+                raise TimeoutError("ruled tables: out of time reading the figures")
             for xs, ys, cells in tables:
                 found = table_rows(cells, repair, carried=carried)
                 if found is None:
@@ -875,8 +909,12 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
                     if straddles(image, around, xs[edge] * scale - around[0]):
                         print("ruled tables: name %r runs past its cell" % text, file=sys.stderr)
                         return None
-            name = agreed_name(name_image.crop(boxes[r][c]), image.crop(small[r][c]),
-                               engine, deadline)
+            sharp_cell = name_image.crop(boxes[r][c])
+            if covered(sharp_cell, name_scale) or under_cover(name_image, boxes, cells, r, c, name_scale):
+                # Blank this one name; the row's figures were checked and stay.
+                print("ruled tables: name %r is partly covered" % text, file=sys.stderr)
+                return ""
+            name = agreed_name(sharp_cell, image.crop(small[r][c]), engine, deadline)
             if name is None:
                 print("ruled tables: name %r not confirmed" % text, file=sys.stderr)
             return name
@@ -891,6 +929,8 @@ def rebuild(pages, engine, repair, name_page, figures_deadline, deadline):
         names = dict(zip([w[:2] for w in wanted], _each(engine, name_of, wanted)))
         named = table_rows(cells, repair, lambda r, c, _text: names[(r, c)], carried=before)
         if named is None:
+            if time.monotonic() > deadline:
+                raise TimeoutError("ruled tables: out of time reading the names")
             return None
         page_lines, page_boxes = out.setdefault(index, ([], []))
         page_lines.extend(named)

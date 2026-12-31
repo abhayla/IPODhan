@@ -50,6 +50,12 @@ interface AnchorInvestor {
   shares: number;
   amount: number; // in Crores
   percentOfIssue: number;
+  /** Read from the row's own ruled cell. Used to choose between names; never stored. */
+  nameWhole?: boolean;
+  /** Read from a verified ruled grid of a scan. Never stored. */
+  nameFromGrid?: boolean;
+  /** Neither of the two: the name cannot be proven whole, so it is not shown. Never stored. */
+  nameUnproven?: boolean;
 }
 
 /**
@@ -360,6 +366,7 @@ export async function scrapeAnchorInvestorsDetailed(
         shares: row.shares,
         amount: row.amountRupees / RUPEES_PER_CRORE,
         percentOfIssue: row.percentOfAnchorPortion,
+        ...(row.nameFromCell ? { nameWhole: true } : row.nameFromGrid ? { nameFromGrid: true } : { nameUnproven: true }),
       })),
     };
     return { data };
@@ -507,7 +514,7 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
     logger.error(`[Anchor Investors] ${reason}`);
     return { ok: false, kind: 'sidecar_error', reason };
   }
-  let parsed: { error?: string; password_protected?: boolean; cause?: string; pages?: unknown };
+  let parsed: { error?: string; password_protected?: boolean; timed_out?: boolean; cause?: string; pages?: unknown };
   try {
     parsed = JSON.parse(res.stdout.trim().split('\n').pop() || '{}');
   } catch {
@@ -522,6 +529,11 @@ export function extractPageTexts(pdfPath: string): SidecarResult {
     const reason = `${ANCHOR_PASSWORD_PROTECTED_REASON}: ${parsed.cause || 'unknown cause'}`;
     logger.error(`[Anchor Investors] Text sidecar: ${reason}`);
     return { ok: false, kind: 'password_protected', reason };
+  }
+  if (parsed.timed_out) {
+    const reason = `anchor sidecar did not finish reading: ${parsed.cause || 'unknown cause'}`;
+    logger.warn(`[Anchor Investors] ${reason}`);
+    return { ok: false, kind: 'sidecar_timeout', reason };
   }
   if (parsed.error) {
     logger.error(`[Anchor Investors] Text sidecar failed: ${parsed.error}`);

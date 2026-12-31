@@ -72,7 +72,7 @@ const NOT_THE_MARKET = new Set(['BL', 'IL']);
 /** As the identity fill: an exchange name proves a key only when it is the same name. */
 export const SAME_NAME = 0.97;
 /** BSE prints at most this many characters of a security's name. */
-const BSE_NAME_WIDTH = 30;
+export const BSE_NAME_WIDTH = 30;
 const COLUMNS = ['TradDt', 'FinInstrmTp', 'FinInstrmId', 'ISIN', 'TckrSymb', 'SctySrs', 'OpnPric', 'HghPric', 'LwPric', 'ClsPric', 'PrvsClsgPric', 'TtlTradgVol'];
 
 /** "31-Dec-21" (BSE) and "31-DEC-2021" (NSE) of the old files, as an ISO day. */
@@ -160,7 +160,7 @@ const flatName = (name: string): string => name.toLowerCase().replace(/\s+/g, ' 
 const cutName = (name: string): string => `${flatName(name).replace(/ (limited|ltd\.?)$/, '')} limited`.slice(0, BSE_NAME_WIDTH);
 
 /** BSE cut this name: it is at the printed width (one less when the cut fell on a space) and lost its "Limited". */
-const isShortened = (row: DailyRow): boolean => !!row.name && row.name.length >= BSE_NAME_WIDTH - 1 && !/ (limited|ltd\.?)$/i.test(row.name);
+export const isShortened = (row: DailyRow): boolean => !!row.name && row.name.length >= BSE_NAME_WIDTH - 1 && !/ (limited|ltd\.?)$/i.test(row.name);
 
 const readsSame = (ipo: ListingDayIpo, row: DailyRow): boolean => nameSimilarity(ipo.companyName, row.name) >= SAME_NAME;
 

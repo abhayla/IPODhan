@@ -66,7 +66,7 @@ export function gateMode(ipo: GatedIpo, documentTypes: readonly string[], now: D
   return listed >= oldestRecent ? 'FULL' : 'DRAFT_ONLY';
 }
 
-type Origin = 'PRINTED' | 'DRAFT' | 'UNTIED';
+export type Origin = 'PRINTED' | 'DRAFT' | 'UNTIED';
 
 const DECIMAL = /^(-?)(\d+)(?:\.(\d+))?$/;
 
@@ -91,23 +91,35 @@ const sameNumber = (a: unknown, b: unknown): boolean => {
 const isBlanked = (origin: Origin, mode: GateMode): boolean =>
   origin === 'DRAFT' || (origin === 'UNTIED' && mode === 'FULL');
 
-function originOf(evidence: FigureEvidence, tableName: string, rowKey: string, column: string, value: unknown): Origin {
-  const printed = evidence.receipts.filter(
-    (r) => r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column && sameNumber(r.value, value)
-  );
+/**
+ * Who vouches for one stored number. The page gate and the filing save step both decide with this, so the
+ * save step never empties a figure the page would show (OD-306).
+ */
+export function figureOrigin(
+  cellReceipts: readonly { value?: string | null; docType: string }[],
+  fillValues: readonly (string | null | undefined)[],
+  value: unknown
+): Origin {
+  const printed = cellReceipts.filter((r) => sameNumber(r.value, value));
   if (printed.some((r) => r.docType !== 'DRHP')) return 'PRINTED';
   // OD-306: a draft number the checked fill also read on Chittorgarh is shown, unless any other document
   // printed this cell (it did not print this number, so the two disagree).
-  const finalDiffers = evidence.receipts.some(
-    (r) => r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column && r.docType !== 'DRHP'
-  );
-  const filled = !!evidence.checkedFills?.some(
-    (f) => f.tableName === tableName && f.rowKey === rowKey && f.fieldName === column && sameNumber(f.value, value)
-  );
+  const finalDiffers = cellReceipts.some((r) => r.docType !== 'DRHP');
+  const filled = fillValues.some((v) => sameNumber(v, value));
   // A later document holding another number settles it, whether the draft or the fill gave this one.
   if (finalDiffers && (filled || printed.length > 0)) return 'DRAFT';
   if (filled) return 'PRINTED';
   return printed.length > 0 ? 'DRAFT' : 'UNTIED';
+}
+
+function originOf(evidence: FigureEvidence, tableName: string, rowKey: string, column: string, value: unknown): Origin {
+  const ofCell = (r: { tableName: string; rowKey: string; fieldName: string }) =>
+    r.tableName === tableName && r.rowKey === rowKey && r.fieldName === column;
+  return figureOrigin(
+    evidence.receipts.filter(ofCell),
+    (evidence.checkedFills ?? []).filter(ofCell).map((f) => f.value),
+    value
+  );
 }
 
 const present = (v: unknown): boolean => v !== null && v !== undefined && v !== '';

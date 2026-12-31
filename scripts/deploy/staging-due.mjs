@@ -17,6 +17,11 @@ export const MAX_DEPLOYS_PER_HEAD = 2;
 export const HOLD_LABEL = 'staging-hold';
 // Workflows that read staging for a release: while one is queued or running, the sha it reads must not move.
 export const PROOF_WORKFLOWS = ['release-brief.yml', 'release-preflight.yml', 'reference-diff-guard.yml', 'audit-readings.yml', 'scraper-run-now.yml'];
+// Row E-testsite-hold-enforced (requirement 14.3). GitHub cannot read the tracker, so a stage 1 pass is one closed
+// issue with this label. The repository is public, so it counts only when its author also has write access: an outsider's
+// issue is refused even if it somehow carries the label.
+const WRITERS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
+export const STAGE1_LABEL = 'release-stage1';
 const BUSY = new Set(['queued', 'in_progress', 'waiting', 'pending', 'requested']);
 
 const ist = (ms) => `${new Date(ms + 330 * 60_000).toISOString().slice(0, 16).replace('T', ' ')} IST`;
@@ -37,11 +42,49 @@ export function activeHold(issues, now) {
   return null;
 }
 
+export const autoSha = (issue) => /^auto-sha:\s*([0-9a-f]{40})\s*$/m.exec(issue.body ?? '')?.[1] ?? null;
+
+const stage1Line = (sha) => `sha: ${sha}`;
+const passedFor = (issues, sha) => issues.some((i) => WRITERS.has(i.author_association) && new RegExp(`^${stage1Line(sha)}\\s*$`, 'm').test(i.body ?? ''));
+const readStage1 = (call) => call(`issues?state=all&labels=${STAGE1_LABEL}&per_page=100`);
+
+/** Why this version may not take the test site, or null. A record that cannot be read refuses. */
+export async function stage1Refusal(call, sha) {
+  let issues;
+  try {
+    issues = await readStage1(call);
+  } catch (err) {
+    return `the stage 1 records cannot be read (${err.message.split('\n')[0]})`;
+  }
+  if (!Array.isArray(issues)) return 'the stage 1 records cannot be read';
+  if (passedFor(issues, sha)) return null;
+  return `no finished stage 1 pass for ${sha.slice(0, 12)}: run release-brief.mjs --stage 1 on this exact version first`;
+}
+
+/** Written by release-brief.mjs when stage 1 passes. No tracker text: the repository is public. */
+export async function recordStage1(call, sha) {
+  if (passedFor(await readStage1(call), sha)) return `stage 1 pass of ${sha.slice(0, 12)} is already recorded`;
+  const made = await call('issues', { method: 'POST', body: { title: `stage 1 passed: ${sha.slice(0, 12)}`, body: stage1Line(sha), labels: [STAGE1_LABEL] } });
+  await call(`issues/${made.number}`, { method: 'PATCH', body: { state: 'closed' } });
+  return `stage 1 pass of ${sha.slice(0, 12)} recorded: issue #${made.number}`;
+}
+
+/** The release review said go and every check passed: the test site is no longer needed. */
+export async function freeHold(call, sha) {
+  const open = (await call(`issues?state=open&labels=${HOLD_LABEL}&per_page=30`)).filter((i) => autoSha(i) === sha);
+  for (const i of open) {
+    await call(`issues/${i.number}/comments`, { method: 'POST', body: { body: `release review GO and every check passed for ${sha.slice(0, 12)}` } });
+    await call(`issues/${i.number}`, { method: 'PATCH', body: { state: 'closed' } });
+  }
+  return open.length ? `test site freed: closed hold ${open.map((i) => `#${i.number}`).join(', ')}` : 'no automatic hold was open for this version (close a hand hold yourself)';
+}
+
 /**
  * Why the test site must not be replaced now, or null. `offMain`: the served sha is not in main. `onProd`:
- * production already serves it (or a later commit that contains it). null = could not be read.
+ * production already serves it (or a later commit that contains it). null = could not be read. `released`: its hold
+ * was closed (review GO, or given up by hand).
  */
-export function guard({ served, builtAt, offMain, onProd, holds, proofRuns, now }) {
+export function guard({ served, builtAt, offMain, onProd, released, holds, proofRuns, now }) {
   const held = activeHold(holds, now);
   if (held) return { why: held };
   const proof = proofRuns.find((r) => BUSY.has(r.status));
@@ -49,7 +92,7 @@ export function guard({ served, builtAt, offMain, onProd, holds, proofRuns, now 
   if (!served) return { why: 'cannot read what staging serves, so it may be a release candidate', undecided: true };
   if (offMain === false) return null;
   if (offMain !== true) return { why: `cannot tell whether ${served.slice(0, 12)} is in main`, undecided: true };
-  if (onProd === true) return null;
+  if (onProd === true || released === true) return null;
   const until = Date.parse(builtAt) + CANDIDATE_MS;
   if (!Number.isFinite(until)) return { why: `${served.slice(0, 12)} is not in main and its build time cannot be read`, undecided: true };
   if (until > now) return { why: `staging serves ${served.slice(0, 12)}, a release candidate that is not live yet; kept until ${ist(until)}` };
@@ -59,13 +102,13 @@ export function guard({ served, builtAt, offMain, onProd, holds, proofRuns, now 
 const deployable = (files) => files.some((f) => !f.endsWith('.md') && !f.startsWith('docs/'));
 
 /** Pure decision. `served` null = staging did not say; `changed` null = the change list could not be made. */
-export function stagingDue({ head, headAt, served, builtAt, offMain, onProd, changed, deployRuns, proofRuns, holds, liveRun, load, cpuCount, now }) {
+export function stagingDue({ head, headAt, served, builtAt, offMain, onProd, released, changed, deployRuns, proofRuns, holds, liveRun, load, cpuCount, now }) {
   const no = (why, undecided = false) => ({ due: false, why, undecided });
   if (served && head.startsWith(served)) return no(`staging already serves the head of main (${head.slice(0, 12)})`);
   if (served && changed && !deployable(changed)) return no('only documents changed since the served sha');
   const quiet = now - Date.parse(headAt);
   if (!(quiet >= QUIET_MS)) return no(`main moved ${Math.floor(quiet / 60_000)} min ago; needs ${QUIET_MS / 60_000} quiet minutes`);
-  const block = guard({ served, builtAt, offMain, onProd, holds, proofRuns, now });
+  const block = guard({ served, builtAt, offMain, onProd, released, holds, proofRuns, now });
   if (block) return no(block.why, block.undecided);
   if (liveRun !== false) return no(liveRun === true ? 'a staging data run is live' : 'cannot tell whether a data run is live');
   if (deployRuns.some((r) => BUSY.has(r.status))) return no('a deploy is already queued or running');
@@ -146,7 +189,12 @@ export async function guardFacts() {
   }
   const proofRuns = (await Promise.all(PROOF_WORKFLOWS.map(runs))).flat();
   const holds = await api(`issues?state=open&labels=${HOLD_LABEL}&per_page=30`);
-  return { served, builtAt: staging?.builtAt, offMain, onProd, holds, proofRuns, now: Date.now() };
+  let released = false;
+  if (offMain && onProd !== true) {
+    const closed = await api(`issues?state=closed&labels=${HOLD_LABEL}&sort=updated&per_page=30`);
+    released = closed.some((i) => autoSha(i)?.startsWith(served));
+  }
+  return { served, builtAt: staging?.builtAt, offMain, onProd, released, holds, proofRuns, now: Date.now() };
 }
 
 // The same pattern the deploy refuses on (live_cron_wake_pids in deploy-linux.sh), for the staging slot.

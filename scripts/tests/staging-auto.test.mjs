@@ -78,7 +78,7 @@ const auto = (number, sha, openedMinAgo = 30) => ({ number, body: `until: ${ago(
 const byHand = { number: 7, body: 'until: x', created_at: ago(30) };
 const CAND = 'c'.repeat(40);
 const notLive = () => false;
-const ends = (over_) => over({ holds: [auto(1, CAND), byHand], served: CAND, busy: false, now: NOW, inProd: notLive, ...over_ }).map((h) => h.number);
+const ends = (over_) => over({ holds: [auto(1, CAND), byHand], now: NOW, inProd: notLive, ...over_ }).map((h) => h.number);
 
 test('a candidate deploy opens a hold; main with no ref does not; a release branch at main head does', () => {
   assert.equal(opening({ slot: 'staging', sha: CAND, isMain: false, holds: [byHand] }).open, true);
@@ -94,17 +94,21 @@ test('a redeploy of the same candidate restarts its hold, even over an expired o
   }
 });
 
-test('a failed redeploy leaves the hold while the site still serves the candidate', () => {
+test('way back running: the release hold stays, whatever the site serves', () => {
   assert.deepEqual(ends({}), []);
+  assert.deepEqual(opening({ slot: 'staging', sha: SERVED, isMain: false, live: true, holds: [auto(1, CAND)] }), { open: false, close: [] });
+  assert.equal(run({ offMain: false, holds: [auto(1, CAND)] }).state, 'held', 'main merged during the way back');
 });
 
-test('a hold is over once live, once replaced or failed, or after 24 h; never while a deploy runs; hand holds stay', () => {
+test('a newer release version replaces the older hold; main deployed by hand gives the release up', () => {
+  assert.deepEqual(opening({ slot: 'staging', sha: HEAD, isMain: false, holds: [auto(1, CAND), byHand] }), { open: true, close: [1] });
+  assert.deepEqual(opening({ slot: 'staging', sha: HEAD, isMain: true, holds: [auto(1, CAND), byHand] }), { open: false, close: [1] });
+});
+
+test('a hold is over once live or after 24 h; hand holds stay', () => {
   assert.deepEqual(ends({ inProd: (s) => s === CAND }), [1]);
-  assert.deepEqual(ends({ served: HEAD }), [1]);
-  assert.deepEqual(ends({ served: HEAD, busy: true }), []);
-  assert.deepEqual(ends({ served: null }), []);
-  const late = over({ holds: [auto(1, CAND, 25 * 60)], served: CAND, busy: false, now: NOW, inProd: notLive });
-  assert.equal(late[0].alert, true, 'a hold that runs out with the candidate still on the site is told');
+  const late = over({ holds: [auto(1, CAND, 25 * 60)], now: NOW, inProd: notLive });
+  assert.equal(late[0].alert, true, 'a hold that runs out before the release is live is told');
 });
 
 test('a running release check is looked at again', () => {

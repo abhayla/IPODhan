@@ -39,6 +39,10 @@ export interface AnchorReportRow {
    * extraction log line instead of silently dropping it.
    */
   derivedFromTotal?: boolean;
+  /** The reader took this name from the row's own ruled cell, so it is the whole printed name. */
+  nameFromCell?: boolean;
+  /** The reader took this name from a scan's ruled grid, whose figures all reconcile. */
+  nameFromGrid?: boolean;
 }
 
 export interface AnchorReportParse {
@@ -339,6 +343,8 @@ export function parsePrintedBidPrice(text: string): number | null {
 interface RawRecord {
   name: string;
   cells: string[];
+  nameFromCell: boolean;
+  nameFromGrid: boolean;
 }
 
 function records(pages: string[]): RawRecord[] {
@@ -347,7 +353,9 @@ function records(pages: string[]): RawRecord[] {
     for (const line of page.split('\n')) {
       if (!line.startsWith('# ')) continue;
       const fields = line.slice(2).split('|').map((f) => f.trim());
-      out.push({ name: fields[1] ?? '', cells: fields.slice(2) });
+      // `anchor_report_text.py` ends the serial with "=" when the name was read from its own ruled cell,
+      // and with "+" when it comes from a scan's verified ruled grid.
+      out.push({ name: fields[1] ?? '', cells: fields.slice(2), nameFromCell: fields[0].endsWith('='), nameFromGrid: fields[0].endsWith('+') });
     }
   }
   return out;
@@ -360,6 +368,8 @@ interface Candidate {
   splits: Array<{ price: number; amount: number }>;
   /** The unsplit trailing cell(s), for `amountMatchesPrice` (the prose-price fallback). */
   rawTail: string;
+  nameFromCell: boolean;
+  nameFromGrid: boolean;
   /**
    * #437 slice 4: this row's share count was not printed at all - the OCR
    * left the cell empty - and was instead DERIVED as the letter's own
@@ -407,7 +417,7 @@ function readRow(rec: RawRecord): Candidate | null {
   }
   if (shares === null) return null;
   const tail = rec.cells.slice(pctAt + 1).join(' ');
-  return { name: rec.name, shares, percent, splits: splitPriceAndAmount(tail, shares), rawTail: tail };
+  return { name: rec.name, shares, percent, splits: splitPriceAndAmount(tail, shares), rawTail: tail, nameFromCell: rec.nameFromCell, nameFromGrid: rec.nameFromGrid };
 }
 
 /**
@@ -927,6 +937,8 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
           percent,
           splits: splitPriceAndAmount(tail, derivedShares),
           rawTail: tail,
+          nameFromCell: rec.nameFromCell,
+          nameFromGrid: rec.nameFromGrid,
           derivedFromTotal: true,
         };
       }
@@ -1010,6 +1022,8 @@ export function parseAnchorReport(pages: string[]): AnchorReportResult {
       shares: c.shares,
       amountRupees: amount,
       percentOfAnchorPortion: c.percent,
+      ...(c.nameFromCell ? { nameFromCell: true } : {}),
+      ...(c.nameFromGrid ? { nameFromGrid: true } : {}),
       ...(c.derivedFromTotal ? { derivedFromTotal: true } : {}),
     });
   }

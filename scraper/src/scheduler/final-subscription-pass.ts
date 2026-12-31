@@ -2,13 +2,13 @@
  * OD-176: the final-subscription pass.
  *
  * WHY IT EXISTS (measured 2026-12-12, Chittorgarh vs ipodhan.com): the live-figures job reads
- * subscription only for IPOs whose stored status is OPEN, 10:00-18:30 IST. The exchanges publish
+ * subscription only for IPOs whose stored status is OPEN, from 10:00 to the 19:30 scan (D297). The exchanges publish
  * the closing day's consolidated figure after bidding ends, and the status flips to CLOSED at
  * the next IST midnight, so NO job ever reads the final figure. Encube Ethicals (closed
  * 7 Dec) stayed at 81.75x against 85.96x on the exchange; TMC 3.32 vs 3.50, Travelstack 0.95
  * vs 0.96.
  *
- * WHAT IT DOES: for each IPO that closed today (after the 18:30 IST bidding window) or in the
+ * WHAT IT DOES: for each IPO that closed today (after the 19:30 scan) or in the
  * last FINAL_PASS_WINDOW_DAYS days, fetch the consolidated NSE figure and write it through the
  * same door as every live figure (`createSubscriptionSnapshot`, which keeps the never-reduce
  * guard). An IPO with no answer is retried on later wakes up to MAX_ATTEMPTS, then left alone.
@@ -38,10 +38,11 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingCutoffMs } from '@ipodhan/shared/utils/bidding-cutoff';
 import type { ScrapedSubscription } from '../utils/validators.js';
 import logger from '../utils/logger.js';
+import { LIVE_SCAN_END_MINUTE_IST } from './due-step-cycle.js';
 import { categoryFigures, changesSharesBid, fillsBidOnlyCategory, lacksStoredFigure, readingCorrectsCategory, readingGainsCounts, storedHundredths, type SubscriptionCounts } from '../services/subscription-count-gaps.js';
 import { SUBSCRIPTION_CATEGORY_KEYS } from '../services/subscription-reading-rules.js';
 
-/** An IPO is read for its final figure on its close day (after 18:30 IST) and for this many days after. */
+/** An IPO is read for its final figure on its close day (after the 19:30 scan) and for this many days after. */
 export const FINAL_PASS_WINDOW_DAYS = 2;
 /** An IPO whose figure is not yet final, or has no share counts (D94), is asked again for this many days after its close. */
 export const FINAL_PASS_REASK_DAYS = 30;
@@ -58,7 +59,6 @@ export const FINAL_SUBSCRIPTION_READER_VERSION = 4;
 /** At most one attempt per IPO per this many seconds, so the attempts spread over the window instead of burning in two hours. */
 export const FINAL_PASS_ATTEMPT_SPACING_SECONDS = 55 * 60;
 export type FinalPassStage = 'close-day' | 'final' | 'shares';
-const LAST_BIDDING_MINUTE_IST = 18 * 60 + 30;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Longer than the re-ask window, so a confirmed figure is not read again. */
 const DONE_TTL_SECONDS = 40 * 24 * 60 * 60;
@@ -167,11 +167,11 @@ export function istDayMinus(now: Date, days: number): string {
 
 /**
  * Is this IPO's final figure due to be read at `now`? Close day: only after the bidding window
- * ends (18:30 IST inclusive belongs to the live job). Later days: through the window.
+ * ends (the 19:30 half hour belongs to the live job, D297). Later days: through the window.
  */
 export function isFinalFigureDue(now: Date, closeDateIso: string): boolean {
   const today = istDayIso(now);
-  if (closeDateIso === today) return istMinutesOfDay(now) > LAST_BIDDING_MINUTE_IST;
+  if (closeDateIso === today) return istMinutesOfDay(now) >= LIVE_SCAN_END_MINUTE_IST;
   const daysSince = dayIndex(today) - dayIndex(closeDateIso);
   return daysSince >= 1 && daysSince <= FINAL_PASS_WINDOW_DAYS;
 }

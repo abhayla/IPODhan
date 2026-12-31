@@ -106,6 +106,8 @@ vi.mock('../../src/scheduler/due-step-cycle.js', () => ({
   isMarketHoursIST: isMarketHoursISTMock,
   mostRecentDiscoverySlotLabel: mostRecentDiscoverySlotLabelMock,
   mostRecentDiscoverySlotEpochMinute: mostRecentDiscoverySlotEpochMinuteMock,
+  LIVE_SCAN_END_MINUTE_IST: 20 * 60,
+  isBiddingHoursIST: () => false,
 }));
 vi.mock('../../src/services/owner-notify.js', () => ({
   sendOwnerAlert: sendOwnerAlertMock,

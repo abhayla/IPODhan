@@ -105,3 +105,44 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
     expect(out).toMatchObject({ candidates: 1, unproven: [], failed: [], unread: [] });
   });
 });
+
+/** Requirement 1.10: a name BSE shortened stores no permanent code by itself; a whole name does. */
+describe('a BSE name shortened at 30 characters', () => {
+  const day = '2026-12-16';
+  const printedAs = (name: string) => file(LINE.replace('SOBO Films Holding Limited', name));
+  const master = (name: string) => indexBseScrips([{ scripCode: '545064', name, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
+  const stem = 'Shree Balaji Agro Food Parks And Cold Chain Logistic';
+  // Our company, or another sharing our first 30 letters: the shortened line cannot tell them apart.
+  const cut = [28, 29, 30, 31, 32, 40, 52].flatMap((n) => {
+    const own = stem.slice(0, n).trim();
+    const printed = `${own} Logistics`.slice(0, 30).trim();
+    return [own, `${own} Limited`, `${own} Ltd.`].map((name) => [name, printed] as const);
+  });
+  // Tester of PR 2588: NSE's hand-shortened name read as ours, because the matcher drops these words.
+  cut.push(['Sri Venkateswara Foods and Company Limited', 'Sri Venkateswara Foods and Com']);
+
+  it.each(cut)('%s: stores nothing from the line BSE prints as %s', (name, printed) => {
+    expect(bseDebutScrip({ name, listingDate: day }, printedAs(printed), none)).toBeNull();
+  });
+
+  const ourName = 'Juliet Speciality Chemical Works Limited';
+  const printed = ourName.slice(0, 30);
+
+  it.each([ourName, ourName.replace('Limited', 'Ltd'), ourName.replace(' Limited', '')])('takes the whole scrip-master name %s', (whole) => {
+    const row = { name: ourName, listingDate: day };
+    expect(bseDebutScrip(row, printedAs(printed), master(whole))).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
+  });
+
+  it('refuses when the whole scrip-master name is another company', () => {
+    const row = { name: ourName, listingDate: day };
+    expect(bseDebutScrip(row, printedAs(printed), master('Juliet Speciality Chemical Worldwide Ltd'))).toBeNull();
+  });
+
+  // Our own line is shortened; the look-alike with a whole name must not become the only candidate.
+  it('two companies that read alike on one day store nothing', () => {
+    const other = LINE.replace('545064', '545065').replace('INE1NXX01015', 'INE000A01012')
+      .replace('SOBO Films Holding Limited', 'Juliet Speciality Chemicals Work Limited');
+    const two = file(LINE.replace('SOBO Films Holding Limited', 'Juliet Speciality Chemical Wor'), other);
+    expect(bseDebutScrip({ name: 'Juliet Speciality Chemical Work Limited', listingDate: day }, two, none)).toBeNull();
+  });
+});

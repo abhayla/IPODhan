@@ -54,7 +54,7 @@ describe('a lower total after closing (requirement 1.28)', () => {
   it('counts a reading taken the evening of the close day as the first of the two', async () => {
     const low = answer(9.4248);
     const { run } = setup(row(9.44), [low, low]);
-    expect(await run(day(0, 14), day(1))).toEqual(['SUPPRESSED', 'WRITTEN']);
+    expect(await run(day(0, 15), day(1))).toEqual(['SUPPRESSED', 'WRITTEN']);
   });
 
   it('changes nothing on one low reading', async () => {

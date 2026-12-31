@@ -13,6 +13,11 @@ type HistoryRow = { id: string; companyName: string; segment: Segment; listingGa
 // The year the tracker opens on is the server's, and the test runs on the same machine.
 const currentYear = () => new Date().getFullYear();
 
+// The trackers list only days before today (UTC). On 1 January no IPO of the new year can be listed yet, so the
+// tests that need rows open the year before; the default page is then checked for its empty message.
+const rowsYear = () => new Date(Date.now() - 86_400_000).getUTCFullYear();
+const withRows = (url: string) => (rowsYear() === currentYear() ? url : `${url}?year=${rowsYear()}`);
+
 async function historyRows(page: Page, year: number): Promise<HistoryRow[]> {
   const response = await page.request.get(`/api/ipos/history?year=${year}&sort=listing_date&sortOrder=desc&limit=100`);
   expect(response.ok()).toBe(true);
@@ -57,7 +62,7 @@ const PERFORMANCE_TRACKER_URL = `${BASE_URL}/mainboard-ipo-performance-tracker`;
  * Navigate to Performance Tracker page
  */
 async function navigateToPerformanceTracker(page: any, year?: string) {
-  const url = year ? `${PERFORMANCE_TRACKER_URL}?year=${year}` : PERFORMANCE_TRACKER_URL;
+  const url = year ? `${PERFORMANCE_TRACKER_URL}?year=${year}` : withRows(PERFORMANCE_TRACKER_URL);
   await page.goto(url);
   await page.waitForLoadState('networkidle');
 }
@@ -119,20 +124,23 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
   // ==================== AC#3 & AC#4: Year Filter ====================
 
   test('AC#3: Should default to current year', async ({ page }) => {
-    await navigateToPerformanceTracker(page);
+    await page.goto(PERFORMANCE_TRACKER_URL);
 
-    const currentYear = new Date().getFullYear().toString();
+    const year = String(currentYear());
 
     // Verify year filter shows current year
     const yearFilter = page.locator('select[id="year-filter"]').or(
-      page.locator('button:has-text("' + currentYear + '")')
+      page.locator('button:has-text("' + year + '")')
     );
     await expect(yearFilter).toBeVisible();
+    if (rowsYear() !== currentYear()) {
+      await expect(page.getByText(`No Mainboard IPOs listed in ${currentYear()}`)).toBeVisible();
+    }
   });
 
   test('AC#4: Should update URL when year filter changes', async ({ page }) => {
-    await navigateToPerformanceTracker(page);
-    await waitForTable(page);
+    await page.goto(PERFORMANCE_TRACKER_URL);
+    await page.waitForLoadState('load');
     const previousYear = String(currentYear() - 1);
 
     await page.locator('#year-filter').click();
@@ -303,8 +311,8 @@ test.describe('Mainboard IPO Performance Tracker Page', () => {
   // ==================== PAGINATION ====================
 
   test('Should have pagination controls', async ({ page }) => {
-    await navigateToPerformanceTracker(page);
-    await waitForTable(page);
+    await page.goto(PERFORMANCE_TRACKER_URL);
+    await page.waitForLoadState('load');
 
     await expectPagination(page, 'MAINBOARD');
   });
