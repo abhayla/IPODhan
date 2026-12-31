@@ -62,7 +62,7 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('walks the unmatched rows in turn and reports a file it could not read', async () => {
-    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, companyName: `Company ${i} Ltd`, listingDate: '2026-12-16' }));
+    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, listingDate: '2026-12-16' }));
     const db = { execute: async () => ({ rows }) } as never;
     const read = async (day: string) => {
       const asked: string[] = [];
@@ -85,7 +85,7 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('on a retry reads only the files of the IPOs it is given', async () => {
-    const rows = ['a', 'b', 'c'].map((id) => ({ id, slug: id, name: `Company ${id} Ltd`, companyName: `Company ${id} Ltd`, listingDate: '2026-12-16' }));
+    const rows = ['a', 'b', 'c'].map((id) => ({ id, slug: id, name: `Company ${id} Ltd`, listingDate: '2026-12-16' }));
     const db = { execute: async () => ({ rows }) } as never;
     const asked: string[] = [];
     const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, '2026-12-24', async () => {
@@ -97,7 +97,7 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('without the scrip master still looks at NSE, and reads no BSE file', async () => {
-    const rows = [{ id: 'a', slug: 'a', name: 'Company a Ltd', companyName: 'Company a Ltd', listingDate: '2026-12-16' }];
+    const rows = [{ id: 'a', slug: 'a', name: 'Company a Ltd', listingDate: '2026-12-16' }];
     const db = { execute: async () => ({ rows }) } as never;
     const out = await runListingDebutKeyFill(db, null, { master: null, nseRows: [] }, '2026-12-24', async () => {
       throw new Error('no BSE file may be read');
@@ -106,164 +106,43 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 });
 
-/** Requirement 1.10: a name BSE shortened needs the proof of the price step before a permanent code is stored. */
+/** Requirement 1.10: a name BSE shortened stores no permanent code by itself; a whole name does. */
 describe('a BSE name shortened at 30 characters', () => {
   const day = '2026-12-16';
-  const printed = 'Juliet Speciality Chemical Wor';
-  const bse = file(LINE.replace('SOBO Films Holding Limited', printed));
-  const nse = (prevClose: number, nseName = 'Juliet Speciality Chemical Work') => ({
-    state: 'ok' as const, url: 'https://nsearchives.nseindia.com/x.zip',
-    rows: [{ ...bse.rows[0], exchange: 'NSE' as const, scripCode: '1', prevClose, name: nseName }],
-  });
-  const otherNse = { ...nse(102), rows: nse(102).rows.map((r) => ({ ...r, isin: 'INE000A01012' })) };
-  const absent = { state: 'absent' as const };
-  const failed = { state: 'failed' as const, reason: 'HTTP 503' };
-  const ours = {
-    listingDate: day, symbol: null, priceBandMin: 100, priceBandMax: 105, listingExchanges: ['NSE', 'BSE'], cutNameShared: false,
-  };
-  // 29, 30, 31 (similarity still passes) and 33 letters before "Limited", with and without it.
-  const names = ['Juliet Speciality Chemical Wor', 'Juliet Speciality Chemical Work', 'Juliet Speciality Chemical Works Company']
-    .flatMap((n) => [n, `${n} Limited`]);
-
-  it.each(names)('mainboard %s: an NSE name of 24 letters or more may be cut, so nothing is stored', (name) => {
-    const row = { ...ours, name };
-    // NSE's daily file cuts or abbreviates long names, so such a row proves nothing about whose security it is.
-    for (const file of [nse(102, name), nse(102, name.slice(0, 25)), nse(102, 'JULIET SPEC CHEM LTD'), nse(300, name), otherNse, absent, failed]) {
-      expect(bseDebutScrip(row, bse, none, file)).toBeNull();
-    }
-    expect(bseDebutScrip({ ...row, priceBandMin: null, priceBandMax: null }, bse, none, nse(102, name))).toBeNull();
-    const master = indexBseScrips([{ scripCode: '545064', name: `${name.replace(/ Limited$/, '')} Ltd`, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
-    expect(bseDebutScrip(row, bse, master, absent)).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
-    expect(bseDebutScrip({ ...row, listingExchanges: null }, bse, none, otherNse)).toBeNull();
-  });
-
-  // Tester of PR 2588 (31 Dec): only ANOTHER company, sharing our first 30 letters, is in BSE's file and the scrip
-  // master has no name for it. 28 to 55 letters, every segment and NSE state.
+  const printedAs = (name: string) => file(LINE.replace('SOBO Films Holding Limited', name));
+  const master = (name: string) => indexBseScrips([{ scripCode: '545064', name, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
   const stem = 'Shree Balaji Agro Food Parks And Cold Chain Logistic';
-  const others = [28, 29, 30, 31, 32, 40, 52].flatMap((n) => {
+  // Our company, or another sharing our first 30 letters: the shortened line cannot tell them apart.
+  const cut = [28, 29, 30, 31, 32, 40, 52].flatMap((n) => {
     const own = stem.slice(0, n).trim();
     const printed = `${own} Logistics`.slice(0, 30).trim();
     return [own, `${own} Limited`, `${own} Ltd.`].map((name) => [name, printed] as const);
   });
+  // Tester of PR 2588: NSE's hand-shortened name read as ours, because the matcher drops these words.
+  cut.push(['Sri Venkateswara Foods and Company Limited', 'Sri Venkateswara Foods and Com']);
 
-  it.each(others)('%s: never takes the code of the company BSE prints as %s', (name, printed) => {
-    const theirs = file(LINE.replace('SOBO Films Holding Limited', printed));
-    const nseRow = (prevClose: number) => ({
-      ...nse(prevClose), rows: [{ ...theirs.rows[0], exchange: 'NSE' as const, name: 'SHREE BALAJI AGRO LOG LTD', prevClose }],
-    });
-    for (const listingExchanges of [['BSE'], ['NSE', 'BSE'], null]) {
-      for (const nseFile of [nseRow(102), nseRow(300), otherNse, absent, failed]) {
-        expect(bseDebutScrip({ ...ours, name, listingExchanges }, theirs, none, nseFile)).toBeNull();
-      }
-    }
+  it.each(cut)('%s: stores nothing from the line BSE prints as %s', (name, printed) => {
+    expect(bseDebutScrip({ name, listingDate: day }, printedAs(printed), none)).toBeNull();
   });
 
-  // Review W4: NSE prints at most 25 characters (trailing space trimmed), so its name of another company can read as
-  // ours. Only that company is in BSE's file; our own security may or may not have a row in NSE's.
-  const sizes = [23, 24, 25, 26, 27].flatMap((n) => ['Limestone', 'Limitless', 'Lime'].map((word) => [n, word] as const));
-  const long = 'Juliet Speciality Chemical Works';
+  const ourName = 'Juliet Speciality Chemical Works Limited';
+  const printed = ourName.slice(0, 30);
 
-  it.each(sizes)('our name %i characters, the other adds "%s": no code through a cut NSE name', (n, word) => {
-    const own = long.slice(0, n).trim();
-    const other = `${own} ${word} Mines Limited`;
-    const theirs = file(LINE.replace('SOBO Films Holding Limited', other.slice(0, 30).trim()));
-    const theirNse = { ...theirs.rows[0], exchange: 'NSE' as const, scripCode: '1', prevClose: 102, name: other.slice(0, 25).trim() };
-    const ourNse = { ...theirNse, isin: 'INE000A01012', name: own.slice(0, 25).trim() };
-    for (const rows of [[theirNse], [theirNse, ourNse]]) {
-      for (const name of [own, `${own} Limited`]) {
-        const read = { ...nse(102), rows };
-        expect(bseDebutScrip({ ...ours, name }, theirs, none, read)).toBeNull();
-      }
-    }
+  it.each([ourName, ourName.replace('Limited', 'Ltd'), ourName.replace(' Limited', '')])('takes the whole scrip-master name %s', (whole) => {
+    const row = { name: ourName, listingDate: day };
+    expect(bseDebutScrip(row, printedAs(printed), master(whole))).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
   });
 
-  // Our own row is printed cut and held; the look-alike's whole name must not become the only candidate.
-  it.each([[['BSE']], [['NSE', 'BSE']], [null]])('two companies that read alike on one day store nothing (%j)', (listingExchanges) => {
+  it('refuses when the whole scrip-master name is another company', () => {
+    const row = { name: ourName, listingDate: day };
+    expect(bseDebutScrip(row, printedAs(printed), master('Juliet Speciality Chemical Worldwide Ltd'))).toBeNull();
+  });
+
+  // Our own line is shortened; the look-alike with a whole name must not become the only candidate.
+  it('two companies that read alike on one day store nothing', () => {
     const other = LINE.replace('545064', '545065').replace('INE1NXX01015', 'INE000A01012')
       .replace('SOBO Films Holding Limited', 'Juliet Speciality Chemicals Work Limited');
-    const two = file(LINE.replace('SOBO Films Holding Limited', printed), other);
-    const row = { ...ours, name: 'Juliet Speciality Chemical Work Limited', listingExchanges };
-    expect(bseDebutScrip(row, two, none, absent)).toBeNull();
-  });
-
-  const name = 'Juliet Speciality Chemical Work';
-
-  it('NSE SME never takes a BSE code by a shortened name', () => {
-    for (const file of [nse(102), otherNse, absent, failed]) {
-      expect(bseDebutScrip({ ...ours, name, listingExchanges: ['NSE'] }, bse, none, file)).toBeNull();
-    }
-  });
-
-  it('BSE SME takes a shortened name only with a whole scrip-master name that reads as ours', () => {
-    const row = { ...ours, name, listingExchanges: ['BSE'] };
-    const held: string[] = [];
-    for (const file of [nse(102), otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file, held)).toBeNull();
-    expect(held).toContainEqual(expect.stringContaining('no whole BSE name'));
-    const master = indexBseScrips([{ scripCode: '545064', name: `${name} Ltd`, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
-    expect(bseDebutScrip(row, bse, master, absent)).toMatchObject({ scripCode: '545064' });
-  });
-
-  it('refuses a name two of our companies share, or another stored symbol', () => {
-    expect(bseDebutScrip({ ...ours, name, cutNameShared: true }, bse, none, nse(102))).toBeNull();
-    expect(bseDebutScrip({ ...ours, name, symbol: 'JULIET' }, bse, none, nse(102))).toBeNull();
-  });
-
-  // The scrip master's full name of that ISIN outranks the shortened line: here it is another company.
-  it.each([['BSE'], ['NSE', 'BSE']])('a contradicting full name in the scrip master refuses (%s)', (...listingExchanges) => {
-    const master = (printedName: string) => indexBseScrips([{ scripCode: '545064', name: printedName, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
-    for (const ourName of ['Juliet Speciality Chemical Works Limited', 'Juliet Speciality Chemical Work Limited']) {
-      const row = { ...ours, name: ourName, listingExchanges };
-      expect(bseDebutScrip(row, bse, master('Juliet Speciality Chemical Worldwide Ltd'), nse(102))).toBeNull();
-      expect(bseDebutScrip(row, bse, master(ourName.replace('Limited', 'Ltd')), nse(102))).toMatchObject({ scripCode: '545064' });
-    }
-  });
-
-  // The line is cut at 30, so a longer name is a whole one even when it does not end in Ltd (review W3).
-  it.each([['BSE'], ['NSE', 'BSE']])('a contradicting scrip-master name over 30 letters without Ltd refuses (%s)', (...listingExchanges) => {
-    const other = indexBseScrips([{ scripCode: '545064', name: 'Juliet Speciality Chemical Worldwide', isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
-    const row = { ...ours, name: 'Juliet Speciality Chemical Works Limited', listingExchanges };
-    expect(bseDebutScrip(row, bse, other, nse(102))).toBeNull();
-  });
-
-  it('an NSE-only IPO held on a failed NSE read is not retried for it', async () => {
-    const rows = [{ id: 'a', slug: 'juliet', name, companyName: name, listingDate: day, listingExchanges: ['NSE'] }];
-    const db = { execute: async () => ({ rows }) } as never;
-    const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, day, async (e) => (e === 'BSE' ? bse : failed));
-    expect(out).toMatchObject({ unread: [], failed: [], unproven: ['juliet'] });
-    expect(out.held).toEqual([expect.stringContaining('does not list on BSE')]);
-  });
-
-  const run = async (nseRead: 'ok' | 'failed' | 'absent', companies: string[] = [name]) => {
-    let writes = 0;
-    let call = 0;
-    const rows = [{ id: 'a', slug: 'juliet', name, listingDate: day, listingExchanges: ['NSE', 'BSE'], priceBandMin: 100, priceBandMax: 105, symbol: null }];
-    const db = {
-      execute: async () => ({ rows: call++ === 0 ? rows : companies.map((companyName, i) => ({ id: i ? `x${i}` : 'a', companyName })) }),
-      transaction: async () => { writes++; return []; },
-    } as never;
-    const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, day, async (exchange) => {
-      if (exchange === 'BSE') return bse;
-      return nseRead === 'ok' ? nse(102) : nseRead === 'failed' ? failed : absent;
-    });
-    return { out, writes };
-  };
-
-  it('the run stores nothing, says why and retries only a failed read', async () => {
-    const read = await run('ok');
-    expect(read.writes).toBe(0);
-    expect(read.out.held).toEqual([expect.stringContaining('whole name')]);
-    const down = await run('failed');
-    expect(down.writes).toBe(0);
-    expect(down.out.unread).toEqual(['a']);
-    expect(down.out.held).toEqual([expect.stringContaining('juliet: shortened name, NSE file not read')]);
-    const late = await run('absent');
-    expect(late.writes).toBe(0);
-    expect(late.out.unread).toEqual([]);
-    expect(late.out.held).toHaveLength(1);
-  });
-
-  it('the run refuses a name shortened alike for two of our companies', async () => {
-    const two = await run('ok', [name, 'Juliet Speciality Chemical Worth']);
-    expect(two.writes).toBe(0);
+    const two = file(LINE.replace('SOBO Films Holding Limited', 'Juliet Speciality Chemical Wor'), other);
+    expect(bseDebutScrip({ name: 'Juliet Speciality Chemical Work Limited', listingDate: day }, two, none)).toBeNull();
   });
 });

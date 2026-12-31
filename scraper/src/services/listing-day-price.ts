@@ -143,7 +143,7 @@ export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'l
 }
 
 /** Nothing stored means it may be on either exchange. */
-export const listsOn = (ipo: Pick<ListingDayIpo, 'listingExchanges'>, exchange: Exchange): boolean =>
+const listsOn = (ipo: Pick<ListingDayIpo, 'listingExchanges'>, exchange: Exchange): boolean =>
   !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(exchange);
 
 /** This security's rows of a file: by ISIN, or by scrip code on BSE. */
@@ -174,27 +174,14 @@ function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
   return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
 }
 
-/**
- * What a shortened name stands on. `banded`: NSE's row of this security states a previous close (the issue price)
- * inside our band. `unbanded` and `no-nse-row`: NSE's file is read but cannot add that second proof. The price step
- * accepts those two; the permanent exchange code of an NSE listing (listing-debut-key.ts) does not.
- */
-export type CutNameProof = 'not-this-name' | 'band-contradicts' | 'nse-unread' | 'no-nse-row' | 'unbanded' | 'banded';
-
-export function cutNameProof(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): CutNameProof {
-  if (!readsAsShortened(ipo, row)) return 'not-this-name';
-  if (files.NSE.state !== 'ok') return 'nse-unread';
-  const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
-  if (!nse) return 'no-nse-row';
-  if (!(Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0)) return 'unbanded';
-  return issueFromPreviousClose(nse.prevClose, ipo) === null ? 'band-contradicts' : 'banded';
-}
-
+/** NSE's previous close (the issue price) against our band: the second proof a shortened name needs. */
 function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
-  const proof = cutNameProof(ipo, row, files);
+  if (!readsAsShortened(ipo, row)) return false;
   // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
-  if (proof === 'nse-unread') return !listsOn(ipo, 'NSE');
-  return proof !== 'not-this-name' && proof !== 'band-contradicts';
+  if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
+  const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
+  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
+  return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
 }
 
 /** A first-day BSE row reads as this IPO's shortened name, and NSE cannot yet say whether it is. */
