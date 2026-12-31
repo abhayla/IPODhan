@@ -187,7 +187,7 @@ def average_reads(page_texts, words_by_page, labels_for, issuer):
                 continue
             dates = header_columns(rows, n, columns, K._STATEMENT_LINES, issuer, _FINANCIAL_YEARS)
             for period, value in zip(dates or (), values):
-                if value is not None and value > 0 and period[1] == 3:
+                if value is not None and period and value > 0 and period[1] == 3:
                     yield period[0], value, i, row.text
 
 
@@ -372,11 +372,13 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
     if K._names_a_company(over, issuer):
         return None
     cells = [[] for _ in centres]
+    year_rows = {}  # per column, the words over it on the lowest heading row that carries its year
     # "For the financial year ended March 31," over bare years: every column is a March year end.
     whole = " ".join(rows[i].text for i in band)
     months = {m.group("month")[:3].lower() for m in K._MONTH_MARK.finditer(whole)}
     march = months <= {"mar"} and bool(re.search(r"March\s*31|\bfiscals?\b|\bfinancial\s+year\b", whole, re.I))
     for i in band:
+        on_row = collections.defaultdict(list)
         for x0, x1, text in (part for p in _phrases(rows[i])
                              for part in ([p[:3]] if p[0] < edges[0] and len(p[2]) > 60 else _one_date_each(p))):
             # A sentence running in from the label column is prose above the table, not a column head.
@@ -392,6 +394,9 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
                 under = [0]
             for n in under:
                 cells[n].append(text)
+                on_row[n].append(text)
+        year_rows.update({n: " ".join(t) for n, t in on_row.items() if _YEAR.search(" ".join(t))
+                          or _FISCAL.search(" ".join(t))})
     dates = [_cell_date(_mend(" ".join(c))) for c in cells]  # a month can break over two lines
     _date_the_comparative(dates, cells)
     # Beside a June or September column, a year alone is the full year the heading names.
@@ -414,7 +419,9 @@ def header_columns(rows, row_at, columns, reach, issuer, full_years=_FULL_YEARS)
         return None
     if any(d is None for d in dates):
         return None
-    return dates if _in_column_order(dates) else None
+    if not _in_column_order(dates):
+        return None
+    return [None if K.half_year_mark(year_rows.get(n, "")) else d for n, d in enumerate(dates)]
 
 
 def _date_the_comparative(dates, cells):
@@ -689,7 +696,7 @@ def position_rows(pages):
                 if dates is None:
                     continue
                 for period, value in zip(dates, values):
-                    if value is not None and not (key == "opCashFlow" and K._unsigned_outflow(m.group(0), values)):
+                    if value is not None and period and not (key == "opCashFlow" and K._unsigned_outflow(m.group(0), values)):
                         value = value * K.UNIT_CRORE[unit] if money else value
                         yield key, period, value, basis, page["i"], ("pos", n), plain[n], money, statutory
         if own_statement and unit in K.UNIT_CRORE:
@@ -701,7 +708,7 @@ def position_rows(pages):
                     continue
                 dates = header_columns(rows, n, columns[-len(values):], K._STATEMENT_LINES, issuer)
                 for period, value in zip(dates or (), values):
-                    if value is not None:
+                    if value is not None and period:
                         yield ("totalAssets", period, value * K.UNIT_CRORE[unit], basis, page["i"], ("pos", n),
                                plain[n], True, not stated_unit)
 

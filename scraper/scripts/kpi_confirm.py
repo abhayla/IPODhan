@@ -83,7 +83,7 @@ def _inputs(pages, issuer, closed):
                     continue
                 dates = L.header_columns(rows, n, columns[-len(values):], K._STATEMENT_LINES, issuer)
                 for period, value in zip(dates or (), values):
-                    if value is not None:
+                    if value is not None and period is not None:
                         value = value if key == "shares" else value * K.UNIT_CRORE[unit]
                         found[(key, period)].append((value, basis, page["i"]))
     return found
