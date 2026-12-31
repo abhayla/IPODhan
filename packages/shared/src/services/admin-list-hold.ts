@@ -80,7 +80,7 @@ export const ADMIN_LIST_SPECS: Readonly<Record<AdminListName, AdminListSpec>> = 
   },
   // anchor_investors is ONE row per IPO; the list is its investor_list jsonb; a "row" is one investor.
   // bid_date and the row's totals stay outside the hold (OD-117: bid_date follows OD-106).
-  anchor_investors: { holdTable: 'anchor_investors', holdField: LIST_HOLD_FIELD, key: (r) => nameKey(null, r.name), label: (r) => s(r.name) },
+  anchor_investors: { holdTable: 'anchor_investors', holdField: LIST_HOLD_FIELD, key: (r) => nameKey(null, r.name) || `unread:${s(r.shares)}`, label: (r) => s(r.name) },
   ipo_intermediaries: {
     holdTable: 'ipo_intermediaries',
     holdField: LIST_HOLD_FIELD,

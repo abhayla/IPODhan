@@ -96,6 +96,13 @@ describe('period figures', () => {
   });
 
   // E-incred-cash-flow-wrong: the statement's figure replaces the one an advert read stored.
+  it('takes a half year\'s ratios off a year row an earlier read dated 31 March (HRS Aluglaze)', async () => {
+    const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'CRORE', periodEnd: '2026-03-31', roe: '20.28', roce: '11.52', debtToEquity: '1.67' }];
+    const half = { fiscalYear: 2026, periodEnd: '2025-09-30', partYear: true, isConsolidated: null, totalAssets: 91.16 };
+    const [row] = await persist(extraction([half]), stored);
+    expect(row).toMatchObject({ periodEnd: '2025-09-30', totalAssets: '91.16', roe: null, roce: null, debtToEquity: null });
+  });
+
   it('writes a negative operating cash flow over a stored one, in the stored row unit', async () => {
     const stored = [{ fiscalYear: 2026, basis: 'RESTATED', unit: 'MILLION', opCashFlow: '57.50' }];
     const [row] = await persist(extraction([{ fiscalYear: 2026, periodEnd: '2026-03-31', partYear: false, isConsolidated: true, opCashFlow: -2815.75 }]), stored);
