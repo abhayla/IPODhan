@@ -15,7 +15,7 @@ import {
   pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
-  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, snapshotScope, toJudge,
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, liveOnTest, snapshotScope, toJudge,
 } from '../lib/release-values.mjs';
 
 const socialWorth = {
@@ -471,4 +471,66 @@ test('an IPO that was in scope before the deploy stays required, so one the data
   before['old-ipo'] = { ipo: { status: 'LISTED', closeDate: '2026-12-09' } };
   assert.deepEqual(snapshotScope(before), boards);
   assert.deepEqual(snapshotScope(null), []);
+});
+
+// ---- review 20270101-R-W14-11-1: four blockers
+test('B1: a document link, a valuation figure or the company name lost on the test site fails', () => {
+  const full = {
+    ...detail(), ipo: { ...detail().ipo, companyName: 'Oswal Cables' },
+    documents: [{ type: 'DRHP', sequenceNumber: 1, isActive: true, url: 'https://www.sebi.gov.in/a.PDF', sha256: 'ab', extractedAt: '2026-12-26' }],
+    valuationFigures: [{ fiscalYear: 2025, basis: 'RESTATED', periodEnd: '2025-03-31', pat: '297.72', nav: '5.74' }],
+  };
+  const emptied = { ...full, ipo: { ...full.ipo, companyName: 'Oswal' }, documents: [], valuationFigures: [] };
+  assert.deepEqual(failKeys(full, emptied).sort(), ['document[DRHP 1].url', 'valuation[2025 RESTATED 2025-03-31].nav', 'valuation[2025 RESTATED 2025-03-31].pat']);
+  assert.ok(judged(full, emptied).some((r) => r.key === 'ipo.companyName'));
+  assert.deepEqual(judged(full, { ...full, documents: [{ ...full.documents[0], extractedAt: '2027-01-01' }] }), []);
+});
+
+test('B2: a correct cell blanked beside another wrong one fails, and a blank that passes is listed', () => {
+  const before = detail({ ipo: { issueSize: 10 }, ipoDetails: { freshIssue: 500, ofsIssue: 300 } });
+  const after = detail({ ipo: { issueSize: 10 }, ipoDetails: { freshIssue: null, ofsIssue: null } });
+  assert.deepEqual(failKeys(before, after), ['ipoDetails.freshIssue', 'ipoDetails.ofsIssue']);
+  const wrong = detail({ ipoDetails: { minInvestment: 100 } });
+  const rows = judged(wrong, detail({ ipoDetails: { minInvestment: null } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['ipoDetails.minInvestment']);
+});
+
+test('B4: a cell that already broke its rule before the deploy and only moved is to judge, not a fail', () => {
+  const rows = judged(detail({ ipoDetails: { minInvestment: 100 } }), detail({ ipoDetails: { minInvestment: 200 } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['ipoDetails.minInvestment']);
+});
+
+test('B3: an IPO the live site names by another slug is required under the test site slug', () => {
+  const live = [
+    { slug: 'anjali-labtech', isin: 'INE000A01011', companyName: 'Anjali Labtech Ltd' },
+    { slug: 'no-isin', companyName: 'Priyanka Foods Limited' },
+    { slug: 'same', companyName: 'Same' },
+    { slug: 'live-only', companyName: 'Live Only Ltd' },
+  ];
+  const testRows = [
+    { slug: 'anjali-labtech-ltd', isin: 'INE000A01011', companyName: 'Anjali Labtech' },
+    { slug: 'priyanka-foods-ltd', companyName: 'Priyanka Foods Ltd.' },
+    { slug: 'same', companyName: 'Same' },
+  ];
+  assert.deepEqual(liveOnTest(live, testRows), ['anjali-labtech-ltd', 'priyanka-foods-ltd', 'same', 'live-only']);
+});
+
+test('B3: a withdrawn IPO that closed this week is saved by --snapshot, so it can be required', async () => {
+  const row = { slug: 'w-ltd', status: 'WITHDRAWN', closeDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) };
+  const server = createServer((req, res) => {
+    const u = req.url.split('?')[0];
+    const body = u === '/api/version' ? { data: { sha: LIVE } } : u === '/api/ipos' ? { data: [row] } : u === '/api/ipos/w-ltd' ? { ipo: row } : u === '/ipos/w-ltd' ? '<html></html>' : null;
+    res.statusCode = body ? 200 : 404;
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const file = join(mkdtempSync(join(tmpdir(), 'snap-')), 'b.json');
+  try {
+    await promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--snapshot', file, '--prod', `http://127.0.0.1:${server.address().port}`]);
+    assert.ok(JSON.parse(readFileSync(file, 'utf8'))['w-ltd']);
+  } finally {
+    server.close();
+  }
 });

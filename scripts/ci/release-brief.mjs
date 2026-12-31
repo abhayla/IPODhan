@@ -904,7 +904,7 @@ export async function valuesCheck({ before, candidate, liveSha, outDir, run = ru
   const dir = `${outDir}/values`;
   const { code, out } = await run('scripts/audit-release-values.mjs', ['--prod', PROD, '--staging', STAGING, '--test-before', before, '--candidate', candidate, '--out', dir, '--gate']);
   const all = out.trim().split('\n');
-  const named = capped(['NOT A PASS:', 'DEPLOY FAIL ', 'TO JUDGE '].flatMap((p) => all.filter((l) => l.startsWith(p))), 40);
+  const named = capped(['NOT A PASS:', 'DEPLOY FAIL ', 'TO JUDGE ', 'LIVE DIFFERENCE '].flatMap((p) => all.filter((l) => l.startsWith(p))), 40);
   const lines = [...named, ...all.slice(-8).filter((l) => !named.includes(l))];
   const report = existsSync(`${dir}/release-values.md`) ? ['full list: release-values.md in the run artifact'] : [];
   if (code === 0) return check(VALUES_CHECK, 'PASS', [...lines, ...report]);

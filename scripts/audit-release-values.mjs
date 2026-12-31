@@ -39,7 +39,7 @@ import { pageText } from './lib/page-completeness.mjs';
 import { pageRules } from './lib/page-rules.mjs';
 import { markNotRead, readFilings, zipPdfs } from './lib/release-documents.mjs';
 import { cells, diffCells, withheldRows, filingLines, judge, lostReads, pageCells, pageFlags, readSecondOpinion, renderReport, holdsBack, ruleFindings, sameValue, secondOpinionText, staleSubscription, summarize,
-  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, renderDeploy, snapshotScope, toJudge } from './lib/release-values.mjs';
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, renderDeploy, liveOnTest, snapshotScope, toJudge } from './lib/release-values.mjs';
 
 const { values: args } = parseArgs({
   options: {
@@ -95,7 +95,8 @@ async function currentSlugs(base) {
     (r.status === 'CLOSED' && day(r.closeDate) >= cutoff) || (r.status === 'LISTED' && day(r.listingDate) >= cutoff));
 }
 
-const scopeSlugs = async (base) => (await listed(base)).filter((r) => inReleaseScope(r, today)).map((r) => r.slug);
+const scopeRows = async (base) => (await listed(base)).filter((r) => inReleaseScope(r, today));
+const scopeSlugs = async (base) => (await scopeRows(base)).map((r) => r.slug);
 async function servedVersion(base) {
   const body = await getJson(`${base}/api/version?cb=${Date.now()}`, { 'Cache-Control': 'no-cache' });
   const sha = body?.data?.sha ?? body?.sha;
@@ -105,7 +106,7 @@ async function servedVersion(base) {
 // A snapshot names the version it read; a deploy that lands during the reading spoils it.
 async function stampedSnapshot(base, slugs) {
   const version = await servedVersion(base);
-  const taken = await snapshot(base, slugs);
+  const taken = await snapshot(base, slugs, `?cb=${Date.now()}`);
   const end = await servedVersion(base);
   if (end !== version) { console.error(`${base} moved from ${version} to ${end} during the reading`); process.exit(2); }
   return { [SNAPSHOT_META]: { base, version, takenAt: new Date().toISOString() }, ...taken };
@@ -114,11 +115,12 @@ const unstamped = ({ [SNAPSHOT_META]: _, ...rest }) => rest;
 
 // Page text of each IPO, for the page rules; kept out of the saved snapshots.
 const pageTexts = new Map();
-async function snapshot(base, slugs) {
+// bust: a reading after a data run must not come from a cache filled before it.
+async function snapshot(base, slugs, bust = '') {
   const out = {};
   for (const slug of slugs) {
-    out[slug] = await getJson(`${base}/api/ipos/${slug}`);
-    const page = out[slug] && (await get(`${base}/ipos/${slug}`));
+    out[slug] = await getJson(`${base}/api/ipos/${slug}${bust}`);
+    const page = out[slug] && (await get(`${base}/ipos/${slug}${bust}`));
     if (page) {
       Object.assign(out[slug], { page: pageCells(page), pageFlags: pageFlags(page) });
       pageTexts.set(slug, pageText(page));
@@ -252,7 +254,7 @@ if (args.probe) {
 }
 
 if (args.snapshot) {
-  const slugs = (await currentSlugs(args.prod)).map((r) => r.slug);
+  const slugs = [...new Set([...(await currentSlugs(args.prod)).map((r) => r.slug), ...(await scopeSlugs(args.prod))])];
   const taken = await stampedSnapshot(args.prod, slugs);
   writeFileSync(args.snapshot, JSON.stringify(taken));
   const missed = slugs.filter((s) => !taken[s]);
@@ -274,7 +276,8 @@ if (args['test-before']) {
   if (!args.candidate) { console.error('--test-before needs --candidate <sha>'); process.exit(2); }
   testBefore = existsSync(args['test-before']) ? readJson(args['test-before']) : null;
   const live = await servedVersion(args.prod);
-  const required = [...new Set([...snapshotScope(testBefore), ...(await scopeSlugs(args.prod)), ...(await scopeSlugs(args.staging))])];
+  const onTest = liveOnTest(await scopeRows(args.prod), await listed(args.staging));
+  const required = [...new Set([...snapshotScope(testBefore), ...onTest, ...(await scopeSlugs(args.staging))])];
   const prodSlugs = (await currentSlugs(args.prod)).map((r) => r.slug);
   before = await snapshot(args.prod, prodSlugs);
   testAfter = await stampedSnapshot(args.staging, [...new Set([...prodSlugs, ...required])]);
@@ -386,6 +389,7 @@ console.log(JSON.stringify(summary));
 
 if (deploy) {
   const line = (label, r) => `${label} ${r.slug} ${r.key}: ${JSON.stringify(r.before)?.slice(0, 60)} -> ${JSON.stringify(r.after)?.slice(0, 60)} (${r.note})`;
+  for (const r of holdsBack(rows)) console.log(line('LIVE DIFFERENCE', r));
   for (const r of toJudge(deployRows)) console.log(line('TO JUDGE', r));
   for (const r of deployRows.filter(deployFails)) console.log(line('DEPLOY FAIL', r));
   console.log(`test site before the deploy against after its data run: ${deploy.fails} fail, ${deploy.toJudge} to judge; differences from live, listed only: ${holdsBack(rows).length} that would have held`);

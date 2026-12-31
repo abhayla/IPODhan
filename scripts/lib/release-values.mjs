@@ -23,7 +23,7 @@ export const sameValue = (a, b) => (isEmpty(a) && isEmpty(b)) || (!isEmpty(a) &&
 export const latestSubscription = (detail) =>
   [...(detail.subscriptions ?? [])].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0] ?? null;
 
-export function cells(detail) {
+export function cells(detail, { sameSite = false } = {}) {
   const out = new Map();
   const add = (block, object) => {
     for (const [k, v] of Object.entries(object ?? {})) {
@@ -34,6 +34,13 @@ export function cells(detail) {
   add('subscription', latestSubscription(detail));
   for (const [k, v] of Object.entries(detail.page ?? {})) out.set(`page.${k}`, v);
   for (const peer of detail.peerCompanies ?? []) add(`peer[${peer.normalizedName ?? peer.companyName}]`, peer);
+  // Against itself the site's own names, document links and yearly valuation figures must not move unseen. Between
+  // two sites they differ by collection, so the live comparison leaves them out.
+  if (sameSite) {
+    if (!isEmpty(detail.ipo?.companyName)) out.set('ipo.companyName', detail.ipo.companyName);
+    for (const d of detail.documents ?? []) if (d.isActive !== false && d.url) out.set(`document[${d.type} ${d.sequenceNumber ?? 1}].url`, d.url);
+    for (const v of detail.valuationFigures ?? []) add(`valuation[${v.fiscalYear} ${v.basis} ${v.periodEnd}]`, { pat: v.pat, nav: v.nav, epsDiluted: v.epsDiluted, epsBasic: v.epsBasic, unit: v.unit });
+  }
   return out;
 }
 
@@ -47,8 +54,8 @@ export function staleSubscription(before, after) {
 // sameSite: two readings of one database, where an older or missing subscription is a loss, not another slot's reading.
 export function diffCells(before, after, { sameSite = false } = {}) {
   const stale = !sameSite && staleSubscription(before, after);
-  const a = cells(before);
-  const b = cells(after);
+  const a = cells(before, { sameSite });
+  const b = cells(after, { sameSite });
   const out = [];
   for (const key of [...new Set([...a.keys(), ...b.keys()])].sort()) {
     if (sameValue(a.get(key), b.get(key)) || (stale && key.startsWith('subscription.'))) continue;
@@ -168,7 +175,8 @@ const CATEGORY_KEYS = ['qibSubscription', 'niiSubscription', 'retailSubscription
 /** Every contradiction on one IPO as { keys, why }. Runs on all cells, changed or not. */
 export function ruleFindings(detail) {
   const found = [];
-  const flag = (keys, why, storedOnly = false) => found.push({ keys, why, ...(storedOnly && { storedOnly }) });
+  // each: every named cell is wrong by itself; without it a rule naming several cells cannot say which one is.
+  const flag = (keys, why, storedOnly = false, each = keys.length === 1) => found.push({ keys, why, each, ...(storedOnly && { storedOnly }) });
   const flags = detail.pageFlags;
   const ipo = detail.ipo ?? {};
   const d = detail.ipoDetails ?? {};
@@ -178,7 +186,7 @@ export function ruleFindings(detail) {
   const price = num(ipo.priceRangeMax);
   if (sub && num(sub.totalSubscription) > 0) {
     const zero = CATEGORY_KEYS.filter((k) => num(sub[k]) === 0);
-    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`, flags?.zeroTimes === false);
+    if (zero.length === CATEGORY_KEYS.length) flag(zero.map((k) => `subscription.${k}`), `every category reads 0.00x while the total is ${sub.totalSubscription}x`, flags?.zeroTimes === false, true);
   }
   if (sub && ['CLOSED', 'LISTED'].includes(ipo.status) && ipo.closeDate) {
     const close = Date.parse(`${String(ipo.closeDate).slice(0, 10)}T17:00:00+05:30`);
@@ -597,18 +605,30 @@ export function deployProblems({ before, after, candidate, live, testBase, requi
 /** What the deploy and data run changed, plus untouched cells that a change elsewhere turned self-contradicting. */
 export function deployChanges(before, after) {
   const changes = diffCells(before, after, { sameSite: true });
-  const already = new Set(ruleFindings(before).flatMap((f) => f.keys));
+  const broke = ruleFindings(before);
+  const already = new Set(broke.flatMap((f) => f.keys));
+  const alone = new Set(broke.filter((f) => f.each).flatMap((f) => f.keys));
   const moved = new Set(changes.map((c) => c.key));
   const now = cells(after);
   const turned = ruleFindings(after).filter((f) => !f.storedOnly).flatMap((f) => f.keys)
     .filter((k) => !already.has(k) && !moved.has(k) && now.has(k));
-  return [...changes, ...[...new Set(turned)].map((key) => ({ key, before: now.get(key), after: now.get(key), change: 'turned_wrong' }))];
+  // A loss passes only when that very cell was wrong; a cell already wrong that only moved is for a person.
+  const marked = changes.map((c) => ({ ...c, wasWrong: already.has(c.key), ...(c.change === 'blanked' && already.has(c.key) && !alone.has(c.key) && { unsure: true }) }));
+  return [...marked, ...[...new Set(turned)].map((key) => ({ key, before: now.get(key), after: now.get(key), change: 'turned_wrong' }))];
 }
 
 /** A value lost that was not proven wrong, or a changed value that is wrong on the page. */
-export const deployFails = (r) => (isLoss(r) ? r.verdict !== 'wrong' : r.verdict === 'wrong' && !r.storedOnly);
-/** Changed without failing and without proof from the exchange file or arithmetic: a person decides. */
-export const toJudge = (rows) => rows.filter((r) => !isLoss(r) && !deployFails(r) && r.verdict !== 'matches');
+export const deployFails = (r) => (isLoss(r) ? r.verdict !== 'wrong' || !!r.unsure : r.verdict === 'wrong' && !r.storedOnly && !r.wasWrong);
+/** Not failing and not proven by the exchange file or arithmetic, and every loss let through: a person decides. */
+export const toJudge = (rows) => rows.filter((r) => !deployFails(r) && (isLoss(r) || r.verdict !== 'matches'));
+
+const identity = (name) => String(name ?? '').toLowerCase().replace(/\b(limited|ltd)\b/g, '').replace(/[^a-z0-9]/g, '');
+/** The test site's slug for each live row (same slug, ISIN or name); a row with no match keeps its own and reads missing. */
+export function liveOnTest(liveRows, testRows) {
+  return liveRows.map((l) => (testRows.find((t) => t.slug === l.slug)
+    ?? testRows.find((t) => l.isin && t.isin === l.isin)
+    ?? testRows.find((t) => identity(l.companyName) && identity(t.companyName) === identity(l.companyName)))?.slug ?? l.slug);
+}
 
 export function renderDeploy({ problems, rows }) {
   const table = (title, list) => ['', `### ${title} (${list.length})`, ...(list.length
