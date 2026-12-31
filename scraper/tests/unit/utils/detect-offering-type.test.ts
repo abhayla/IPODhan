@@ -383,6 +383,16 @@ describe('a type read only out of a company name never separates a record from i
     expect(statedOfferingType({ offeringType: detected, offeringTypeExplicit })).toBeUndefined();
   });
 
+  it.each([
+    ['Acme Ltd - Buyback', 'OTB'],
+    ['Acme Buyback Services Ltd', 'RI'],
+    ['Tendercare Foods Ltd', 'RI'],
+  ])('never drops a later event the exchange stated: %s (%s)', (companyName, bseType) => {
+    const detected = detectOfferingType({ symbol: companyName, bseType });
+    const offeringTypeExplicit = offeringTypeExplicitForNameReader({ bseType, detected });
+    expect(statedOfferingType({ offeringType: detected, offeringTypeExplicit })).toBe(detected);
+  });
+
   it('keeps a type the exchange itself stated', () => {
     const detected = detectOfferingType({ symbol: 'Acme Limited', bseType: 'RI' });
     const offeringTypeExplicit = offeringTypeExplicitForNameReader({ bseType: 'RI', detected });

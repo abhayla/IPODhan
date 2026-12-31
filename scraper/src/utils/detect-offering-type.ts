@@ -253,7 +253,8 @@ export function offeringTypeExplicitForNameReader(params: {
   detected: string;
 }): false | undefined {
   const { bseType, issueType, detected } = params;
-  return detected !== detectOfferingType({ symbol: '', bseType, issueType }) ? false : undefined;
+  // An exchange that itself stated a later event is believed, whatever word the name also carries.
+  return detected !== 'IPO' && detectOfferingType({ symbol: '', bseType, issueType }) === 'IPO' ? false : undefined;
 }
 
 /**
