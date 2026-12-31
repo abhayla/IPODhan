@@ -26,6 +26,11 @@ type HistoryRow = { id: string; companyName: string; segment: Segment; listingGa
 // The year the tracker opens on is the server's, and the test runs on the same machine.
 const currentYear = () => new Date().getFullYear();
 
+// The trackers list only days before today (UTC). On 1 January no IPO of the new year can be listed yet, so the
+// tests that need rows open the year before; the default page is then checked for its empty message.
+const rowsYear = () => new Date(Date.now() - 86_400_000).getUTCFullYear();
+const withRows = (url: string) => (rowsYear() === currentYear() ? url : `${url}?year=${rowsYear()}`);
+
 async function historyRows(page: Page, year: number): Promise<HistoryRow[]> {
   const response = await page.request.get(`/api/ipos/history?year=${year}&sort=listing_date&sortOrder=desc&limit=100`);
   expect(response.ok()).toBe(true);
@@ -37,7 +42,7 @@ async function expectOnlySegment(page: Page, segment: Segment) {
   const names = page.locator('table tbody tr td:first-child button');
   await expect(names.first()).toBeVisible();
   const own = new Set(
-    (await historyRows(page, currentYear())).filter((r) => r.segment === segment).map((r) => r.companyName)
+    (await historyRows(page, rowsYear())).filter((r) => r.segment === segment).map((r) => r.companyName)
   );
   const shown = (await names.allInnerTexts()).map((t) => t.trim());
   expect(shown.filter((name) => !own.has(name))).toEqual([]);
@@ -126,7 +131,7 @@ test.describe('SME IPO Performance Tracker - Page Accessibility', () => {
 
 test.describe('SME IPO Performance Tracker - Table Display', () => {
   test('AC#2: Table should display all 7 columns with correct headers', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     // Wait for table to load
     await page.waitForSelector('table', { timeout: 10000 });
@@ -149,13 +154,13 @@ test.describe('SME IPO Performance Tracker - Table Display', () => {
 
   test('AC#5: Should display only SME IPO data', async ({ page }) => {
 
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await expectOnlySegment(page, 'SME');
   });
 
   test('AC#18: Rupee symbol (₹) should be displayed correctly for prices', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -173,7 +178,7 @@ test.describe('SME IPO Performance Tracker - Table Display', () => {
   });
 
   test('AC#17: Performance data should display with 2 decimal precision', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -190,7 +195,7 @@ test.describe('SME IPO Performance Tracker - Table Display', () => {
 
 test.describe('SME IPO Performance Tracker - Color Coding', () => {
   test('AC#6: Positive percentages should be displayed in green', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     const cell = page.locator('table tbody tr td span.text-green-600').first();
     await expect(cell).toBeVisible();
@@ -198,7 +203,7 @@ test.describe('SME IPO Performance Tracker - Color Coding', () => {
   });
 
   test('AC#6: Negative percentages should be displayed in red', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     const cell = page.locator('table tbody tr td span.text-red-600').first();
     await expect(cell).toBeVisible();
@@ -212,7 +217,7 @@ test.describe('SME IPO Performance Tracker - Expandable Company Links', () => {
   test('AC#7 & AC#8: Company name should have expandable IPO Detail and Stock Quotes links', async ({
     page,
   }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -237,7 +242,7 @@ test.describe('SME IPO Performance Tracker - Expandable Company Links', () => {
   });
 
   test('Company links should collapse when clicked again', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -262,11 +267,14 @@ test.describe('SME IPO Performance Tracker - Year Filter', () => {
     await page.goto(PAGE_URL);
 
     await expect(page.locator('#year-filter')).toHaveText(String(currentYear()));
+    if (rowsYear() !== currentYear()) {
+      await expect(page.getByText(`No SME IPOs listed in ${currentYear()}`)).toBeVisible();
+    }
   });
 
   test('AC#4: Year filter should update URL query params', async ({ page }) => {
     await page.goto(PAGE_URL);
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(page.locator('#year-filter')).toBeVisible();
     const previousYear = String(currentYear() - 1);
 
     await page.locator('#year-filter').click();
@@ -290,20 +298,20 @@ test.describe('SME IPO Performance Tracker - Year Filter', () => {
 test.describe('SME IPO Performance Tracker - Pagination', () => {
   test('Should display pagination controls when data exists', async ({ page }) => {
     await page.goto(PAGE_URL);
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(page.locator('#year-filter')).toBeVisible();
 
     await expectPagination(page, 'SME');
   });
 
   test('Should show current page and total pages', async ({ page }) => {
     await page.goto(PAGE_URL);
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(page.locator('#year-filter')).toBeVisible();
 
     await expectPagination(page, 'SME');
   });
 
   test('Should show records count', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
     const rows = await page.locator('table tbody tr').count();
@@ -341,7 +349,7 @@ test.describe('SME IPO Performance Tracker - Empty State', () => {
 test.describe('SME IPO Performance Tracker - Loading State', () => {
   test('AC#14: Should display loading skeleton during data fetch', async ({ page }) => {
     await page.goto(PAGE_URL);
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(page.locator('#year-filter')).toBeVisible();
 
     // The first year is rendered on the server; the skeleton shows while another year is fetched.
     let release = () => {};
@@ -363,7 +371,7 @@ test.describe('SME IPO Performance Tracker - Loading State', () => {
 
 test.describe('SME IPO Performance Tracker - Sorting', () => {
   test('AC#10: IPOs should be sorted by listing date (descending)', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -385,7 +393,7 @@ test.describe('SME IPO Performance Tracker - Sorting', () => {
   });
 
   test('Should allow sorting by clicking column headers', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -407,7 +415,7 @@ test.describe('SME IPO Performance Tracker - Sorting', () => {
 test.describe('SME IPO Performance Tracker - Responsive Design', () => {
   test('AC#12: Should be responsive on desktop', async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table', { timeout: 10000 });
 
@@ -418,7 +426,7 @@ test.describe('SME IPO Performance Tracker - Responsive Design', () => {
 
   test('AC#12: Should be responsive on mobile', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 667 });
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await expect(page.locator('h1')).toBeVisible();
 
@@ -430,7 +438,7 @@ test.describe('SME IPO Performance Tracker - Responsive Design', () => {
 
   test('Should be responsive on tablet', async ({ page }) => {
     await page.setViewportSize({ width: 768, height: 1024 });
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table', { timeout: 10000 });
 
@@ -443,7 +451,7 @@ test.describe('SME IPO Performance Tracker - Responsive Design', () => {
 
 test.describe('SME IPO Performance Tracker - Info Section', () => {
   test('Should display info section about SME IPO Performance Tracking', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     // Scroll to bottom to find info section
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
@@ -462,7 +470,7 @@ test.describe('SME IPO Performance Tracker - Info Section', () => {
 
 test.describe('SME IPO Performance Tracker - Accessibility', () => {
   test('Should have proper ARIA labels for expandable company buttons', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     await page.waitForSelector('table tbody tr', { timeout: 10000 });
 
@@ -472,7 +480,7 @@ test.describe('SME IPO Performance Tracker - Accessibility', () => {
   });
 
   test('Should have proper labels for year filter', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     const yearLabel = page.locator('label[for="year-filter"]');
     await expect(yearLabel).toBeVisible();
@@ -480,7 +488,7 @@ test.describe('SME IPO Performance Tracker - Accessibility', () => {
   });
 
   test('Should be keyboard navigable', async ({ page }) => {
-    await page.goto(PAGE_URL);
+    await page.goto(withRows(PAGE_URL));
 
     const button = page.locator('table tbody tr:first-child td:first-child button');
     await expect(button).toBeVisible();

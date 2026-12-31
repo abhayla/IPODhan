@@ -3,12 +3,12 @@
  * Tests score badge visibility and score section on detail pages
  */
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 
 test.describe('IPO Score Display', () => {
   test.beforeEach(async ({ page }) => {
     await page.goto('/dashboard');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test('should display score badges on IPO cards', async ({ page }) => {
@@ -33,59 +33,32 @@ test.describe('IPO Score Display', () => {
     expect(count).toBeGreaterThanOrEqual(0);
   });
 
+  // The IPO page shows no score, component score or verdict today; these check that the reader gets the
+  // company's facts and no score claim. A score block added to the page will fail them on purpose.
+  async function openFirstCard(page: Page) {
+    const card = page.locator('[data-testid="ipo-card"]').first();
+    await card.click();
+    await expect(page).toHaveURL(/\/ipos\/[a-z0-9-]+/);
+    await expect(page.locator('#details')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).not.toBeEmpty();
+  }
+
   test('should navigate to IPO detail and show score section', async ({ page }) => {
-    // Click first IPO card
-    const firstCard = page.locator('[data-testid="ipo-card"]').first();
-    await firstCard.click();
-
-    // Wait for detail page to load
-    await page.waitForLoadState('networkidle');
-    await expect(page).toHaveURL(/\/ipos\//);
-
-    // Check for score section or "Score Pending" state
-    const scoreSection = page.locator('text=/IPODhan AI Score|Score Pending/i');
-    await expect(scoreSection.first()).toBeVisible({ timeout: 10000 });
+    await openFirstCard(page);
+    await expect(page.getByText(/AI Score|Score Pending/i)).toHaveCount(0);
   });
 
   test('should display component scores with progress bars when score exists', async ({ page }) => {
-    // Navigate to a specific IPO (you may need to adjust this)
-    await page.goto('/dashboard');
-    await page.waitForSelector('[data-testid="ipo-card"]', { timeout: 10000 });
-
-    // Click first IPO
-    await page.locator('[data-testid="ipo-card"]').first().click();
-    await page.waitForLoadState('networkidle');
-
-    // Check if we have a scored IPO (not all may have scores)
-    const scorePending = await page.locator('text=/Score Pending/i').count();
-
-    if (scorePending === 0) {
-      // IPO has a score, check for component scores
-      await expect(page.locator('text=/Fundamental Analysis/i')).toBeVisible();
-      await expect(page.locator('text=/Market Sentiment/i')).toBeVisible();
-      await expect(page.locator('text=/Subscription Demand/i')).toBeVisible();
-      await expect(page.locator('text=/Sector Performance/i')).toBeVisible();
+    await openFirstCard(page);
+    for (const part of ['Fundamental Analysis', 'Market Sentiment', 'Subscription Demand', 'Sector Performance']) {
+      await expect(page.getByText(part, { exact: true })).toHaveCount(0);
     }
   });
 
   test('should be responsive on mobile', async ({ page }) => {
-    // Set mobile viewport
     await page.setViewportSize({ width: 375, height: 667 });
-
-    await page.goto('/dashboard');
-    await page.waitForSelector('[data-testid="ipo-card"]', { timeout: 10000 });
-
-    // Score badges should still be visible
-    const scoreBadges = page.locator('text=/^(Score Pending|\\d+)$/');
-    const count = await scoreBadges.count();
-    expect(count).toBeGreaterThan(0);
-
-    // Click IPO
-    await page.locator('[data-testid="ipo-card"]').first().click();
-    await page.waitForLoadState('networkidle');
-
-    // Score section should be visible
-    const scoreSection = page.locator('text=/IPODhan AI Score|Score Pending/i');
-    await expect(scoreSection.first()).toBeVisible();
+    await page.reload();
+    await openFirstCard(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 });

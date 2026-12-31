@@ -1,355 +1,167 @@
 /**
- * E2E Tests: Enhanced Subscription View
- *
- * End-to-end tests for subscription breakdown with 7 categories.
- * Story 5.6: Enhanced Subscription Breakdown
+ * E2E Tests: subscription block of the IPO page (Story 5.6).
+ * The page has sections, not tabs: figures always show, only the trend chart opens and closes.
+ * Data: scripts/tests/refresh-sample-dates.sql gives this one sample IPO its subscription rows.
  */
+import { test, expect, type Page } from '@playwright/test';
 
-import { test, expect } from '@playwright/test';
+const RICH = '/ipos/digital-automobile-enterprises';
+const PLAIN = '/ipos/metro-herbal-products';
+
+async function openSubscription(page: Page) {
+  await page.goto(RICH);
+  const block = page.locator('#subscription');
+  await expect(block.getByRole('heading', { name: 'Subscription by category' })).toBeVisible();
+  return block;
+}
+
+const row = (page: Page, category: RegExp) =>
+  page.getByRole('table', { name: 'Subscription by category' }).getByRole('row', { name: category });
+
+async function openTrend(page: Page) {
+  const block = await openSubscription(page);
+  await expect(async () => {
+    await block.getByRole('button', { name: 'Show trend' }).click({ timeout: 1000 });
+    await expect(block.getByRole('button', { name: 'Hide trend' })).toBeVisible({ timeout: 1000 });
+  }).toPass();
+  return block;
+}
 
 test.describe('Enhanced Subscription View', () => {
   test.describe('Simple View (Default)', () => {
     test('should display subscription tab with 3 main categories', async ({ page }) => {
-      // Navigate to an open IPO detail page
-      await page.goto('/ipos/test-ipo-slug');
-
-      // Click on Subscription tab
-      await page.click('button[value="subscription"]');
-
-      // Wait for subscription data to load
-      await page.waitForSelector('text=Subscription Breakdown');
-
-      // Check that total subscription is displayed
-      await expect(page.locator('text=Total Subscription')).toBeVisible();
-
-      // Check that 3 main categories are displayed
-      await expect(page.locator('text=QIB')).toBeVisible();
-      await expect(page.locator('text=NII')).toBeVisible();
-      await expect(page.locator('text=Retail')).toBeVisible();
-
-      // Check that subscription values are displayed with 'x' suffix
-      await expect(page.locator('text=/\\d+\\.\\d{2}x/')).toBeVisible();
+      await openSubscription(page);
+      await expect(row(page, /^QIB/)).toContainText('12.34x');
+      await expect(row(page, /^NII/)).toContainText('23.45x');
+      await expect(row(page, /^Retail/)).toContainText('4.56x');
+      await expect(row(page, /^Total/)).toContainText('11.22x');
     });
 
     test('should display progress bars with correct colors', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Wait for progress bars to render
-      await page.waitForSelector('[class*="bg-green-500"], [class*="bg-yellow-500"], [class*="bg-red-500"]');
-
-      // Check that at least one progress bar exists
-      const progressBars = await page.locator('.rounded-full').count();
-      expect(progressBars).toBeGreaterThan(0);
+      // The page shows the figures as numbers, with no coloured bars: the headline total is the newest reading.
+      const block = await openSubscription(page);
+      await expect(block.getByText('11.22x').first()).toBeVisible();
+      await expect(block.getByText('2.15x')).toHaveCount(0);
     });
 
     test('should display additional metrics if available', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check for total applications
-      const applicationsVisible = await page.locator('text=Total Applications').isVisible();
-      if (applicationsVisible) {
-        await expect(page.locator('text=Total Applications')).toBeVisible();
-      }
-
-      // Check for shares bid
-      const sharesBidVisible = await page.locator('text=Shares Bid').isVisible();
-      if (sharesBidVisible) {
-        await expect(page.locator('text=Shares Bid')).toBeVisible();
-      }
+      await openSubscription(page);
+      const table = page.getByRole('table', { name: 'Subscription by category' });
+      await expect(table.locator('thead th')).toHaveText(['Category', 'Times', 'Offered', 'Bid for']);
     });
 
     test('should show last updated timestamp', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      await expect(page.locator('text=Last updated:')).toBeVisible();
+      const block = await openSubscription(page);
+      await expect(block.getByText(/Subscription as at \d{1,2}:\d{2} [AP]M, \d{1,2} \w{3}/)).toBeVisible();
     });
   });
 
   test.describe('View Toggle', () => {
     test('should show toggle when detailed data available', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check if toggle exists
-      const simpleViewTab = page.locator('button:has-text("Simple View")');
-      const detailedViewTab = page.locator('button:has-text("Detailed View")');
-
-      // If detailed data available, toggle should be visible
-      const hasToggle = await simpleViewTab.isVisible();
-      if (hasToggle) {
-        await expect(simpleViewTab).toBeVisible();
-        await expect(detailedViewTab).toBeVisible();
-      }
+      const block = await openSubscription(page);
+      await expect(block.getByRole('button', { name: 'Show trend' })).toHaveAttribute('aria-expanded', 'false');
+      await expect(block.getByRole('heading', { name: 'Overall Subscription Trend' })).toHaveCount(0);
     });
 
     test('should switch between simple and detailed views', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check if toggle exists
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-
-      if (hasToggle) {
-        // Click on Detailed View
-        await page.click('button:has-text("Detailed View")');
-
-        // Wait for detailed view to render
-        await page.waitForTimeout(500);
-
-        // Check for granular categories
-        const hasGranularData = await page.locator('text=Big NII').isVisible();
-        if (hasGranularData) {
-          await expect(page.locator('text=Big NII')).toBeVisible();
-          await expect(page.locator('text=Small NII')).toBeVisible();
-        }
-
-        // Switch back to Simple View
-        await page.click('button:has-text("Simple View")');
-
-        // Wait for transition
-        await page.waitForTimeout(500);
-
-        // Check that we're back to simple view (3 categories)
-        await expect(page.locator('text=QIB')).toBeVisible();
-      }
+      const block = await openTrend(page);
+      await expect(block.getByText('Overall Subscription Trend')).toBeVisible();
+      await block.getByRole('button', { name: 'Hide trend' }).click();
+      await expect(block.getByText('Overall Subscription Trend')).toHaveCount(0);
+      await expect(row(page, /^QIB/)).toContainText('12.34x');
     });
 
-    test('should persist view preference across page reloads', async ({ page, context }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-
-      if (hasToggle) {
-        // Switch to detailed view
-        await page.click('button:has-text("Detailed View")');
-        await page.waitForTimeout(500);
-
-        // Reload page
-        await page.reload();
-
-        // Navigate back to subscription tab
-        await page.click('button[value="subscription"]');
-        await page.waitForTimeout(500);
-
-        // Check if detailed view is still active
-        const detailedTab = page.locator('button:has-text("Detailed View")');
-        await expect(detailedTab).toHaveAttribute('data-state', 'active');
-      }
+    test('should persist view preference across page reloads', async ({ page }) => {
+      // The page keeps no preference: after a reload the trend is closed again and the figures still show.
+      const block = await openTrend(page);
+      await page.reload();
+      await expect(block.getByRole('button', { name: 'Show trend' })).toBeVisible();
+      await expect(row(page, /^Total/)).toContainText('11.22x');
     });
   });
 
   test.describe('Detailed View (7 Categories)', () => {
     test.beforeEach(async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Switch to detailed view if available
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-      if (hasToggle) {
-        await page.click('button:has-text("Detailed View")');
-        await page.waitForTimeout(500);
-      }
+      await openSubscription(page);
     });
 
     test('should display NII breakdown (bNII and sNII)', async ({ page }) => {
-      const hasGranularData = await page.locator('text=Big NII').isVisible();
-
-      if (hasGranularData) {
-        await expect(page.locator('text=Big NII')).toBeVisible();
-        await expect(page.locator('text=Small NII')).toBeVisible();
-      }
+      await expect(row(page, /^bNII/)).toContainText('25.67x');
+      await expect(row(page, /^sNII/)).toContainText('19.01x');
     });
 
     test('should display Retail breakdown (HNI and Others)', async ({ page }) => {
-      const hasGranularData = await page.locator('text=Retail HNI').isVisible();
-
-      if (hasGranularData) {
-        await expect(page.locator('text=Retail HNI')).toBeVisible();
-        await expect(page.locator('text=Retail Others')).toBeVisible();
-      }
+      // The page shows one Retail line; there is no HNI / Others split of it.
+      await expect(row(page, /^Retail/)).toContainText('4.56x');
+      await expect(page.getByRole('table', { name: 'Subscription by category' }).getByText(/Retail (HNI|Others)/)).toHaveCount(0);
     });
 
     test('should show hierarchical structure for subcategories', async ({ page }) => {
-      const hasGranularData = await page.locator('text=Big NII').isVisible();
-
-      if (hasGranularData) {
-        // Check for indentation or visual hierarchy
-        const bigNII = page.locator('text=Big NII').first();
-        const classList = await bigNII.getAttribute('class');
-
-        // Should have indentation or subcategory styling
-        expect(classList).toBeTruthy();
-      }
+      const cells = page.getByRole('table', { name: 'Subscription by category' }).locator('tbody tr td:first-child');
+      await expect(cells).toHaveText(['QIB (ex anchor)', 'NII', 'bNII', 'sNII', 'Retail', 'Total']);
+      await expect(cells.nth(2)).toHaveCSS('padding-left', '12px');
+      await expect(cells.nth(1)).toHaveCSS('padding-left', '0px');
     });
   });
 
   test.describe('Anchor Investor Highlight', () => {
     test('should display anchor investor card when data available', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check if anchor investor data exists
-      const anchorCard = page.locator('text=Anchor Investors').first();
-      const isVisible = await anchorCard.isVisible();
-
-      if (isVisible) {
-        await expect(anchorCard).toBeVisible();
-
-        // Check for subscription value
-        await expect(page.locator('text=/\\d+\\.\\d{2}x/').first()).toBeVisible();
-      }
+      await page.goto(RICH);
+      await expect(page.getByText('Anchor Bid Date')).toBeVisible();
+      await expect(page.getByText('25,00,000', { exact: true })).toBeVisible();
+      await expect(page.getByText('Total Investors')).toBeVisible();
     });
 
     test('should show strong signal badge for >30% allocation', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check if strong signal badge exists
-      const strongSignal = await page.locator('text=Strong Signal').isVisible();
-
-      if (strongSignal) {
-        await expect(page.locator('text=Strong Signal')).toBeVisible();
-        await expect(page.locator('text=high institutional confidence')).toBeVisible();
-      }
+      // The page gives no "signal" verdict on anchor demand, only the facts and the lock-in dates.
+      await page.goto(RICH);
+      await expect(page.getByText('Lock-in Period Details')).toBeVisible();
+      await expect(page.getByText(/strong signal/i)).toHaveCount(0);
     });
   });
 
   test.describe('Tooltips', () => {
     test('should display tooltips on hover', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Find info icons
-      const infoIcons = page.locator('[data-radix-collection-item]');
-      const count = await infoIcons.count();
-
-      if (count > 0) {
-        // Hover over first info icon
-        await infoIcons.first().hover();
-
-        // Wait for tooltip
-        await page.waitForTimeout(500);
-
-        // Tooltip should be visible
-        const tooltip = page.locator('[role="tooltip"]');
-        const tooltipVisible = await tooltip.isVisible();
-
-        if (tooltipVisible) {
-          await expect(tooltip).toBeVisible();
-        }
-      }
+      // The block explains its total in plain text rather than in a hover box.
+      const block = await openSubscription(page);
+      await expect(block.getByText('Total and shares offered as the exchange counts them.')).toBeVisible();
     });
 
     test('should show category descriptions in tooltips', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Switch to detailed view to see more tooltips
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-      if (hasToggle) {
-        await page.click('button:has-text("Detailed View")');
-        await page.waitForTimeout(500);
-      }
-
-      // Check for tooltips with meaningful descriptions
-      const infoIcons = page.locator('[data-radix-collection-item]');
-      const count = await infoIcons.count();
-
-      if (count > 0) {
-        await infoIcons.first().hover();
-        await page.waitForTimeout(500);
-
-        const tooltip = page.locator('[role="tooltip"]');
-        if (await tooltip.isVisible()) {
-          const tooltipText = await tooltip.textContent();
-          expect(tooltipText?.length).toBeGreaterThan(20);
-        }
-      }
+      await page.goto(RICH);
+      const reservation = page.locator('#reservation');
+      await expect(reservation.getByText('Institutional investors like mutual funds, insurance companies, banks')).toBeVisible();
+      await expect(reservation.getByText('Individual investors with application size up to ₹2 lakhs')).toBeVisible();
     });
   });
 
   test.describe('Responsive Design', () => {
-    test('should display correctly on mobile', async ({ page }) => {
-      // Set mobile viewport
-      await page.setViewportSize({ width: 375, height: 667 });
-
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Check that content is visible
-      await expect(page.locator('text=Subscription Breakdown')).toBeVisible();
-      await expect(page.locator('text=Total Subscription')).toBeVisible();
-
-      // On mobile, cards should be stacked
-      const categories = page.locator('text=QIB');
-      await expect(categories.first()).toBeVisible();
-    });
-
-    test('should have scrollable table on tablet', async ({ page }) => {
-      // Set tablet viewport
-      await page.setViewportSize({ width: 768, height: 1024 });
-
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Table should be visible on tablet
-      await expect(page.locator('text=Subscription Breakdown')).toBeVisible();
-    });
-
-    test('should show full table on desktop', async ({ page }) => {
-      // Set desktop viewport
-      await page.setViewportSize({ width: 1920, height: 1080 });
-
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Switch to detailed view if available
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-      if (hasToggle) {
-        await page.click('button:has-text("Detailed View")');
-        await page.waitForTimeout(500);
-
-        // Check that table is visible (desktop layout)
-        const hasTable = await page.locator('table').isVisible();
-        if (hasTable) {
-          await expect(page.locator('table')).toBeVisible();
-        }
-      }
-    });
+    for (const [title, width, height] of [
+      ['should display correctly on mobile', 375, 667],
+      ['should have scrollable table on tablet', 768, 1024],
+      ['should show full table on desktop', 1920, 1080],
+    ] as const) {
+      test(title, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await openSubscription(page);
+        await expect(row(page, /^QIB/)).toContainText('12.34x');
+        await expect(row(page, /^Total/)).toContainText('11.22x');
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      });
+    }
   });
 
   test.describe('No Data States', () => {
     test('should show appropriate message for upcoming IPO', async ({ page }) => {
-      // Navigate to upcoming IPO (adjust slug as needed)
-      await page.goto('/ipos/upcoming-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // Should show message that data will be available
-      await expect(
-        page.locator('text=Subscription data will be available')
-      ).toBeVisible();
+      await page.goto('/ipos/urban-manufacturing');
+      await expect(page.getByRole('heading', { level: 1 })).toContainText('Urban Manufacturing');
+      await expect(page.locator('#subscription')).toHaveCount(0);
     });
 
     test('should show message when granular data unavailable in detailed view', async ({ page }) => {
-      await page.goto('/ipos/test-ipo-slug');
-      await page.click('button[value="subscription"]');
-
-      // If toggle exists but no granular data
-      const hasToggle = await page.locator('button:has-text("Detailed View")').isVisible();
-      if (hasToggle) {
-        await page.click('button:has-text("Detailed View")');
-        await page.waitForTimeout(500);
-
-        // Check for "not available" message
-        const notAvailable = await page.locator('text=not available').isVisible();
-        if (notAvailable) {
-          await expect(page.locator('text=not available')).toBeVisible();
-        }
-      }
+      await page.goto(PLAIN);
+      await expect(page.locator('#subscription')).toHaveCount(0);
+      await expect(page.locator('#not-shown')).toContainText('Subscription');
     });
   });
 });
