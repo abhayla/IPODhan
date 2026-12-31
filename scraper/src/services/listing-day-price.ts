@@ -159,18 +159,24 @@ const flatName = (name: string): string => name.toLowerCase().replace(/\s+/g, ' 
 /** The name as BSE would print it: exchanges add "Limited", which our record often leaves out. */
 const cutName = (name: string): string => `${flatName(name).replace(/ (limited|ltd\.?)$/, '')} limited`.slice(0, BSE_NAME_WIDTH);
 
+/** BSE cut this name: it is at the printed width (one less when the cut fell on a space) and lost its "Limited". */
+const isShortened = (row: DailyRow): boolean => !!row.name && row.name.length >= BSE_NAME_WIDTH - 1 && !/ (limited|ltd\.?)$/i.test(row.name);
+
+const readsSame = (ipo: ListingDayIpo, row: DailyRow): boolean => nameSimilarity(ipo.companyName, row.name) >= SAME_NAME;
+
 /**
- * A cut name counts only when nothing stored contradicts it: our symbol, or NSE's previous close (the issue price)
- * against our band. Equal, never a prefix: a shorter whole name is another company.
+ * A shortened name reads as ours (equal to our cut, never a prefix, or still the same name) and nothing stored
+ * contradicts it. A high similarity is no proof: one lost letter still passes SAME_NAME.
  */
-function readsAsCutName(ipo: ListingDayIpo, row: DailyRow): boolean {
-  if (row.exchange !== 'BSE' || !row.name || ipo.cutNameShared) return false;
-  if (cutName(ipo.companyName ?? '').trim() !== flatName(row.name)) return false;
+function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
+  if (row.exchange !== 'BSE' || !row.name || !isShortened(row) || ipo.cutNameShared) return false;
+  if (cutName(ipo.companyName ?? '').trim() !== flatName(row.name) && !readsSame(ipo, row)) return false;
   return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
 }
 
+/** NSE's previous close (the issue price) against our band: the second proof a shortened name needs. */
 function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
-  if (!readsAsCutName(ipo, row)) return false;
+  if (!readsAsShortened(ipo, row)) return false;
   // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
   if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
   const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
@@ -178,10 +184,10 @@ function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, Da
   return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
 }
 
-/** A first-day BSE row reads as this IPO's cut name, and NSE cannot yet say whether it is. */
+/** A first-day BSE row reads as this IPO's shortened name, and NSE cannot yet say whether it is. */
 function cutNameAwaitsNse(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): boolean {
   if (files.NSE.state === 'ok' || files.BSE.state !== 'ok' || !listsOn(ipo, 'NSE')) return false;
-  return files.BSE.rows.some((r) => r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsCutName(ipo, r));
+  return files.BSE.rows.some((r) => r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsShortened(ipo, r));
 }
 
 /** Ids of the companies whose names read the same at BSE's width. */
@@ -205,7 +211,8 @@ function firstDayIsinByName(ipo: ListingDayIpo, files: Record<Exchange, DailyFil
     if (file.state !== 'ok') continue;
     for (const row of file.rows) {
       if (row.date !== ipo.listingDate || !isFirstDay(row, ipo.issuePrice)) continue;
-      if (nameSimilarity(ipo.companyName, row.name) >= SAME_NAME || isCutName(ipo, row, files)) isins.add(row.isin);
+      const named = row.exchange === 'BSE' && isShortened(row) ? isCutName(ipo, row, files) : readsSame(ipo, row);
+      if (named) isins.add(row.isin);
     }
   }
   return isins.size === 1 ? [...isins][0] : '';
