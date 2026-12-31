@@ -19,6 +19,22 @@ wrong cell, on a table reading less than `table-baseline.json`, and on a documen
 shareholding table meets the 90% bar for `ENABLE_SHAREHOLDING_BLOCK` (reported, not a failure). A change that raises a
 read rate refreshes the baseline in the same PR (`node ../../scripts/table-gate.mjs --update-baseline <dir>`).
 
+## The other readers (requirement 13.11)
+`run-other-readers.mjs` tries every other reader of a document on the same set and fails when anything read correctly in
+`other-baseline.json` is no longer read so, a value is newly wrong, or a reader fails.
+
+| Reader | Tried on | Right answer |
+|---|---|---|
+| `extract_financials_pdf.py` | documents with yearly figures in `answers/` | those yearly figures |
+| `read_corrigendum_pages.py` | every answered document | each answer's quote is on the page it names |
+| `read_cover_ocr.py`, `src/services/pdf-cover-text.ts` | documents whose cover prints the CIN | that CIN |
+| `scripts/anchor_report_text.py` + `src/scrapers/anchor-report-parser.ts` | `anchor-letters.json` | the letter's printed totals |
+| `src/services/bse-circular-step.ts` | `notices.json` | the status the circular states |
+
+No test document yet: `kpi_unconfirmed.py` (no ratio, net asset value or reserves answers). `ocr_pages.py` runs inside the
+readers above. A reader change that reads more refreshes the file: `node run-other-readers.mjs --update-baseline`
+(or take the lines from the run's `doc-other-report` artifact).
+
 ## Adding a case
 1. `node add-document.mjs --id <slug>-<type> --docType RHP --segment SME --slug <ipo-slug> --company "<name>" --url <public url> [--zipMember file.pdf]`
 2. `python3 evidence_pack.py <cached pdf> pack.txt`, read the pages, write raw answers (value, page, verbatim quote) as `{fields, leftOut}`.

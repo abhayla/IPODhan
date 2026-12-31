@@ -15,6 +15,7 @@ import {
   getRetentionDays,
   getMaxStoreBytes,
   DEFAULT_RETENTION_DAYS,
+  DEFAULT_MAX_STORE_GB,
 } from '../../../src/services/document-store.js';
 
 const IPO_ID = '11111111-2222-3333-4444-555555555555';
@@ -167,5 +168,35 @@ describe('store configuration', () => {
     expect(documentPath(IPO_ID, 'RHP', 'abcdef1234567890', '/s')).toBe(
       path.join('/s', IPO_ID, 'RHP-abcdef12.pdf')
     );
+  });
+});
+
+describe('limit, disk guard and the 80% mark (E-document-store-full)', () => {
+  const GB = 1024 ** 3;
+  const save = (extra: Partial<Parameters<typeof storeDocument>[0]> & { pdf?: Buffer } = {}) =>
+    storeDocument({ ipoId: IPO_ID, docType: 'RHP', pdf: pdf(5000), storeDir, minFreeDiskBytes: 0, ...extra });
+
+  it('the default limit stays 5 GB (D292)', async () => {
+    expect(DEFAULT_MAX_STORE_GB).toBe(5);
+    await fsp.mkdir(path.join(storeDir, 'held'));
+    const held = path.join(storeDir, 'held', 'RHP-00000000.pdf');
+    await fsp.writeFile(held, '');
+    await fsp.truncate(held, 5 * GB); // sparse: no disk is used
+    expect((await save()).stored).toBe(false);
+    expect((await save({ maxStoreBytes: 6 * GB })).stored).toBe(true);
+  });
+
+  it('marks a stored file as nearly full from 80%, not below', async () => {
+    const low = await save({ maxStoreBytes: 100_000 });
+    expect(low.stored && low.nearlyFull).toBeFalsy();
+    const high = await save({ docType: 'DRHP', maxStoreBytes: 12_000 });
+    expect(high.stored && high.nearlyFull).toMatch(/of 12000 bytes held/);
+  });
+
+  it('refuses when the disk would be left with less than the minimum free', async () => {
+    const result = await save({ minFreeDiskBytes: Number.MAX_SAFE_INTEGER });
+    expect(result.stored).toBe(false);
+    if (!result.stored) expect(result.detail).toContain('disk is nearly full');
+    expect(fs.existsSync(path.join(storeDir, IPO_ID))).toBe(false);
   });
 });

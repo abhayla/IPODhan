@@ -1,6 +1,7 @@
 // implements: E-final-sub-base-difference (OD-319): Chittorgarh fills a blank category of a closed SME issue.
 import { describe, it, expect } from 'vitest';
-import { planSmeCategoryFill, runChittorgarhSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { makeChittorgarhSmeCategoryDeps, planSmeCategoryFill, runChittorgarhSmeCategoryFill, type StoredSmeSnapshot } from '../../../src/services/chittorgarh-sme-category-fill.js';
 import type { ScrapedSubscription } from '../../../src/utils/validators.js';
 
 // Alps Digital (close 17 Dec 2026): the page's bid book, and the stored NSE reading, both read 24 Dec 2026.
@@ -51,6 +52,36 @@ describe('planSmeCategoryFill', () => {
   });
 });
 
+describe('runChittorgarhSmeCategoryFill: is the linked page this IPO', () => {
+  const judged = async (companyName: string, pageName: string) => {
+    let filled = false;
+    const s = await runChittorgarhSmeCategoryFill({
+      loadCandidates: async () => [{ ipoId: 'i', slug: 's', companyName, verifierUrl: 'u', closeDate: '2026-12-23', snapshotId: 'n', marketMakerShares: 1 }],
+      recentlyRead: async () => false,
+      markRead: async () => {},
+      fetchHtml: async () => `<script>self.__x("${JSON.stringify([{ company_name: pageName }, { address_1: 'A', email: 'a@acme.in', website: 'https://acme.in/' }]).replace(/"/g, '\\"')}")</script>`,
+      pageIsOwn: async () => true,
+      fill: async () => { filled = true; return { reason: 'x' }; },
+      today: () => '2026-12-24',
+      logger: { info: () => {}, warn: () => {} },
+    });
+    return filled && !s.blank.some((b) => b.includes("is not this IPO's"));
+  };
+
+  it('accepts a name that differs only in spacing', async () => {
+    expect(await judged('Eco Fuel Systems (India) Limited', 'Ecofuel Systems India Ltd.')).toBe(true);
+  });
+
+  it.each([
+    ['Eco Fuel Systems (India) Limited', 'Ecofuel Power Systems Ltd.'],
+    ['Eco Fuel Systems (India) Limited', 'Ecofuel System India Ltd.'],
+    ['Atharva Polyplast Limited', 'Atharva Polymers Ltd.'],
+    ['Harit Industries', 'Harita Industries Ltd.'],
+  ])('refuses %s for a page of %s', async (stored, page) => {
+    expect(await judged(stored, page)).toBe(false);
+  });
+});
+
 describe('runChittorgarhSmeCategoryFill: how soon a blank is read again', () => {
   it.each([['2026-12-23', 6 * 3600], ['2026-12-01', 7 * 86400]])('an issue closed %s is retried after %i seconds', async (closeDate, seconds) => {
     const marks: number[] = [];
@@ -65,5 +96,16 @@ describe('runChittorgarhSmeCategoryFill: how soon a blank is read again', () => 
       logger: { info: () => {}, warn: () => {} },
     });
     expect(marks).toEqual([seconds]);
+  });
+});
+
+describe('SME category fill candidates: closed at most 30 days ago (requirement 1.17, lock rule)', () => {
+  it('asks only for issues closed inside 30 days of the India date it is given', async () => {
+    const asked: Array<{ sql: string; params: unknown[] }> = [];
+    const db = { execute: async (q: never) => { asked.push(new PgDialect().sqlToQuery(q)); return { rows: [] }; } };
+    const deps = makeChittorgarhSmeCategoryDeps({ db: db as never, redis: {} as never, fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} } });
+    await deps.loadCandidates('2026-12-24');
+    expect(asked[0].sql).toMatch(/i\.close_date < \$\d+::date\s+and i\.close_date >= \$\d+::date - \$\d+::int/);
+    expect(asked[0].params).toEqual(['2026-12-24', '2026-12-24', 30]);
   });
 });

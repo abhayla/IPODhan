@@ -19,6 +19,7 @@ import { FieldSourcesRepository, IPORepository } from '@ipodhan/shared';
 import { HeldByAdminError } from '@ipodhan/shared/services/field-hold';
 import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from '@ipodhan/shared/services/scraper-write-block';
 import logger from '../utils/logger.js';
+import type { PageJudge } from './page-link-gate.js';
 import { chittorgarhPageIdOf } from './issue-size-report82-catch-up.js';
 import { LISTED_RECORRECT_DAYS } from './issue-size-report82-pass.js';
 import { requireSkipSlugs } from './unsafe-link-slugs.js';
@@ -64,6 +65,8 @@ export interface PriceBandPassDeps {
   skipSlugs: ReadonlySet<string>;
   /** Reads one Chittorgarh detail page (url -> html). Injected so tests need no network. */
   fetchDetailHtml: (url: string) => Promise<string>;
+  /** The page judge (OD-252): a page it refuses gives nothing. */
+  pageIsOwn: PageJudge;
   /** OD-218: the owning exchange's own current statement of the band; without it an exchange-owned end is kept. */
   readExchange?: (row: PriceBandPassRow, exchange: 'NSE' | 'BSE') => Promise<ExchangeBand>;
   /** Pause between page reads; tests pass 0. */
@@ -194,7 +197,7 @@ async function askOwningExchanges(
     // A row with nothing to ask (no key) made no request: it neither spends the read cap nor counts as a failed read.
     if (!(r.status === 'unavailable' && r.noKey)) {
       out.exchangeReads++;
-      failures.n = r.status === 'unavailable' ? failures.n + 1 : 0;
+      failures.n = r.status === 'unavailable' && !r.answered ? failures.n + 1 : 0;
     }
     reads[exchange] = r;
   }
@@ -247,8 +250,13 @@ export async function runPriceBandPass(deps: PriceBandPassDeps): Promise<PriceBa
       if (out.pagesRead > 0) await sleep(deps.pageGapMs ?? PAGE_READ_GAP_MS);
       out.pagesRead++;
       try {
-        page = extractPriceBandFromDetailHtml(await deps.fetchDetailHtml(String(row.verifierUrl)));
+        const html = await deps.fetchDetailHtml(String(row.verifierUrl));
         consecutiveFailures = 0;
+        if (!(await deps.pageIsOwn(row.id, String(row.verifierUrl), html))) {
+          out.counts.PAGE_NOT_OWN = (out.counts.PAGE_NOT_OWN ?? 0) + 1;
+          continue;
+        }
+        page = extractPriceBandFromDetailHtml(html);
       } catch (e) {
         consecutiveFailures++;
         out.fetchFailed++;

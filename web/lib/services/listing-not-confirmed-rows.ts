@@ -7,6 +7,7 @@
 import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { computeListingNotConfirmed } from './listing-not-confirmed';
+import { listingDateForReader } from '@/lib/ipo-detail/pulled-status';
 import { logger } from '@/lib/logger';
 
 interface Executor {
@@ -38,7 +39,12 @@ const candidates = sql`
      AND i.hidden_at IS NULL AND i.status = 'LISTED' AND fs.witnesses @> '[{"outcome":"NOT_LISTED"}]'::jsonb`;
 
 /** A failed read returns no ids (fail open, as the detail page does) and says why. */
-export async function loadListingNotConfirmedIds(db: Executor, now: Date = new Date()): Promise<Set<string>> {
+export async function loadListingNotConfirmedIds(
+  db: Executor,
+  now: Date = new Date(),
+  /** A caller that caches the answer passes true, so a failed read is never stored as "none". */
+  strict = false
+): Promise<Set<string>> {
   try {
     const res = (await db.execute(candidates)) as { rows?: WitnessRow[] } | WitnessRow[];
     const rows = Array.isArray(res) ? res : (res.rows ?? []);
@@ -67,12 +73,21 @@ export async function loadListingNotConfirmedIds(db: Executor, now: Date = new D
       { err: e instanceof Error ? e.message : String(e), cause: cause?.message, code: cause?.code },
       '[listing-not-confirmed] list read failed'
     );
+    if (strict) throw e;
     return new Set();
   }
 }
 
-/** The row stays, without its listing date, flagged so status chips read "Listing not confirmed". */
-export function markListingNotConfirmed<T extends { id: string }>(rows: T[], ids: ReadonlySet<string>): T[] {
-  if (ids.size === 0) return rows;
-  return rows.map((r) => (ids.has(r.id) ? { ...r, listingDate: null, listingNotConfirmed: true } : r));
+/**
+ * The row stays, without its listing date, when it is not confirmed as listed (OD-234, flagged so status chips read
+ * "Listing not confirmed") or the offer was withdrawn (OD-388).
+ */
+export function markListingNotConfirmed<T extends { id: string; status?: string | null; listingDate?: unknown }>(
+  rows: T[],
+  ids: ReadonlySet<string>
+): T[] {
+  return rows.map((r) => {
+    if (ids.has(r.id)) return { ...r, listingDate: null, listingNotConfirmed: true };
+    return r.listingDate && listingDateForReader(r.status, r.listingDate) === null ? { ...r, listingDate: null } : r;
+  });
 }

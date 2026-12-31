@@ -41,6 +41,7 @@ import { triggerPageRevalidation } from './services/page-revalidation-trigger.js
 import { configureTouchedSlugStore } from './services/touched-ipos-tracker.js';
 import { checkLiveSlotMisses, dbCoverageLoader, redisClaims } from './services/live-slot-miss-monitor.js';
 import { sendOwnerAlert } from './services/owner-notify.js';
+import { alertHeldStatusContradictions } from './services/held-status-alert.js';
 import {
   runAdminDigest,
   dbQueueCountsLoader,
@@ -53,8 +54,10 @@ import {
   newConflictMarkKey,
   digestLastSentKey,
   redisSentAuditIds,
+  redisCarriedEvents,
   redisConflictPairs,
 } from './services/admin-alerts.js';
+import { dbLockedWriteLoader, lockedWritesListedKey, pruneLockedWrites, LOCKED_WRITE_RETENTION_DAYS } from './services/locked-write-report.js';
 import { CLI_SOURCE_ARGS } from './config/runnable-sources.js';
 import {
   runDocumentCycle,
@@ -69,6 +72,7 @@ import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { reserveDailyAttempt, clearAttemptGap } from './scheduler/daily-attempt-cap.js';
 import { runListingExistenceJob } from './scheduler/jobs/listing-existence-job.js';
 import { runClosedListedWitnessJob } from './scheduler/jobs/closed-listed-witness-job.js';
+import { runWithdrawalJob } from './scheduler/jobs/withdrawal-job.js';
 import { shouldRunOnCatchUpCadence, isCatchUpCadenceDue, markCatchUpCadenceRan, readCatchUpCadenceLastRun } from './scheduler/catch-up-cadence.js';
 import { runLinkedFinalDocWake, linkedFinalDocStallDeps } from './services/linked-final-doc-wake.js';
 import { checkLinkedFinalDocStall } from './services/linked-final-doc-stall-monitor.js';
@@ -89,11 +93,16 @@ import {
   resourceClosedIpo,
   closedIpoResourcingVersion,
   CLOSED_IPO_JOB_SLOT_IST_MINUTES,
+  hasNoAnchorToRead,
 } from './scheduler/closed-ipo-job.js';
 import { writeFieldSourcesSnapshot } from './scheduler/closed-ipo-snapshot.js';
 import { iposOpeningToday, OPENING_DAY_CHECK_TIME_IST_MINUTES } from './scheduler/opening-day-check.js';
+import { openingDaySkipReason, markOpeningDayDone } from './scheduler/opening-day-repeat.js';
 import { runOpeningDayDiscovery, createOpeningDayWriter, createProvenanceRecorder } from './scheduler/opening-day-discovery.js';
 import { runPostListingPriceWake } from './scheduler/post-listing-price-wake.js';
+import { runListingDayQuoteWake } from './scheduler/listing-day-quote-wake.js';
+import { isLiveDatesWindowIST } from './scheduler/live-dates-status.js';
+import { runBseCircularStep, runLiveDatesStep } from './scheduler/live-dates-wiring.js';
 import { fetchCurrentIssueList } from './scrapers/nse-api-client.js';
 import { fetchBSEBoard, fetchBSEDetail, fetchBSESubscription } from './scrapers/bse-api-scraper.js';
 import { fetchBseScripMaster } from './scrapers/bse-scrip-master.js';
@@ -144,6 +153,7 @@ import { subscriptionFinality } from '@ipodhan/shared/utils/subscription-finalit
 import { confirmReading, isSettled, markReading } from './services/final-subscription-marks.js';
 import { runFinalSubscriptionPass, buildFinalSubscriptionPassDeps, isSubscriptionWriteProtected } from './scheduler/final-subscription-pass.js';
 import type { FinalPassRedis } from './scheduler/final-subscription-pass.js';
+import { reportSmeCategoryProblems } from './services/sme-category-check.js';
 import { fetchConsolidatedSubscription } from './scrapers/nse-api-client.js';
 import { createSubscriptionSnapshot, resolveSubscriptionScope } from './services/data-persister.js';
 import { applySubscriptionReadingRules } from './services/subscription-reading-rules.js';
@@ -152,6 +162,8 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
+import { sweepFailedJobs, jobFailureDigestLines } from './services/job-failure-alerts.js';
+import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from './services/job-run-record.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
 import { makeKpiPeriodFillDeps, runKpiPeriodFill } from './services/kpi-period-fill.js';
@@ -419,6 +431,8 @@ const CLOSED_ROW_RECONCILE_CADENCE_KEY = 'due-step-closed-row-reconcile';
 const IDENTITY_DAILY_CADENCE_KEY = 'due-step-identity-daily';
 const LISTED_EXCHANGE_SYNC_CADENCE_KEY = 'due-step-listed-exchange-sync';
 const HOLIDAY_LIST_CADENCE_KEY = 'due-step-holiday-list';
+const FOREIGN_DOCUMENT_CADENCE_KEY = 'due-step-foreign-documents';
+const WITHDRAWAL_CADENCE_KEY = 'due-step-withdrawal-read';
 
 /**
  * Round-3 H2: what a due-step cycle reports back to `main()`. Round 1 swallowed
@@ -487,7 +501,7 @@ export const LIVE_JOB_DEADLINE_MS = 3.5 * 60 * 1000;
  * `price` (S5, OD-29) is the post-listing price job — the §2.1 `live` lock
  * (`scraper:live`, shared with the live-figures job), every 15 minutes in market hours.
  */
-export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price'] as const;
+export const SCRAPER_JOBS = ['data', 'live', 'closed', 'opening', 'price', 'listing'] as const;
 export type ScraperJob = (typeof SCRAPER_JOBS)[number];
 
 /**
@@ -514,12 +528,12 @@ async function runFinalSubscriptionPassLive(): Promise<string[]> {
       return { id: latest.id, total, at: finality.readAt ?? latest.timestamp, hasShares: latest.sharesOffered != null && latest.totalSharesBid != null && !hasMissingCategoryCounts(latest), counts: latest, confirmed: isSettled(finality), chittorgarhFill: finality.state === 'chittorgarh' };
     },
     confirm: (c, snapshotId) => confirmReading(fieldSources, c.id, c.bseIpoNo ? 'BSE' : 'NSE', snapshotId),
-    persist: async (ipoId, subscription) => {
+    persist: async (ipoId, subscription, options) => {
       const validated = validateSubscriptionData(subscription);
       if (!validated.success) throw new Error(`Final subscription failed validation: ${JSON.stringify(validated.error?.issues ?? [])}`);
       // Only the NSE whole-market reading carries `coverage`; the BSE one is BSE's own book.
       const source = validated.data!.coverage ? 'NSE' : 'BSE';
-      const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true });
+      const id = await createSubscriptionSnapshot(subscriptionRepository, ipoId, validated.data!, { source, redis, mustBeShown: true, ...options });
       if (id !== null) await markReading(fieldSources, ipoId, source, id, validated.data!.timestamp);
       return id;
     },
@@ -555,6 +569,7 @@ async function runLiveFiguresJob(): Promise<number> {
     // cycle still fetches every source on every wake. A second
     // job doing the same would double every live fetch, so this one stands down.
     logger.info('Live-figures job: ENABLE_DUE_STEP_SCHEDULER is off — the legacy data cycle owns every source; nothing to do');
+    noteJobSkipped('switched off (ENABLE_DUE_STEP_SCHEDULER)');
     return 0;
   }
 
@@ -565,6 +580,7 @@ async function runLiveFiguresJob(): Promise<number> {
       { lockResource: LIVE_LOCK_RESOURCE },
       'Live-figures job: previous live run still holds scraper:live (a live run is a few HTTP reads, so it is stuck) — skipping this occurrence, exit 0'
     );
+    noteJobSkipped('scraper:live held');
     return 0;
   }
   logger.info(
@@ -595,6 +611,7 @@ async function runLiveFiguresJob(): Promise<number> {
     const exitCode = errors.length > 0 ? 1 : 130;
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseLiveLock(), { timeoutMs: releaseTimeoutMs, label: 'live lock release' })
+      .then(() => endJobRun(exitCode))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(exitCode));
   };
@@ -636,6 +653,12 @@ async function runLiveFiguresJob(): Promise<number> {
 
   const work = async (): Promise<void> => {
     const now = new Date();
+
+    // Requirement 1.9: a postponement stated only in a BSE circular. Every wake: the feed holds one day's notices.
+    await runLiveStep('live:bseCirculars', () => runBseCircularStep(now));
+
+    // Requirement 1.8 (D208): open IPOs' dates, 10:00 to 18:30 plus the one wake after it.
+    if (isLiveDatesWindowIST(now)) await runLiveStep('live:dates', () => runLiveDatesStep(now));
 
     // Subscription + demand graph: bidding hours only, OPEN IPOs only (OD-28).
     if (!isBiddingHoursIST(now)) {
@@ -704,6 +727,7 @@ async function runLiveFiguresJob(): Promise<number> {
 
   if (errors.length > 0) {
     logger.error({ errors }, 'Live-figures job completed with errors');
+    noteJobFailure(errors.join('; '));
     return 1;
   }
   logger.info('Live-figures job completed successfully');
@@ -755,6 +779,7 @@ async function runClosedIpoWake(): Promise<number> {
   // A disabled closed wake must never make a data wake skip.
   if (!FEATURE_FLAGS.ENABLE_CLOSED_IPO_JOB) {
     logger.info('closed-IPO job disabled (ENABLE_CLOSED_IPO_JOB=false)');
+    noteJobSkipped('switched off (ENABLE_CLOSED_IPO_JOB)');
     return 0;
   }
 
@@ -780,6 +805,7 @@ async function runClosedIpoWake(): Promise<number> {
       { lockResource: CYCLE_LOCK_RESOURCE, holderStartedAt },
       `closed-IPO job skipped: heavy lock held since ${holderStartedAt}`
     );
+    noteJobSkipped('heavy lock held');
     return 0;
   }
 
@@ -802,6 +828,7 @@ async function runClosedIpoWake(): Promise<number> {
     logger.warn({ signal }, 'Closed-IPO job: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForClosedJob(), { timeoutMs: releaseTimeoutMs, label: 'closed-IPO cycle lock release' })
+      .then(() => endJobRun(130))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
@@ -834,6 +861,7 @@ async function runClosedIpoWake(): Promise<number> {
         { lastRunAt: lastRunAt?.toISOString() ?? 'never' },
         'closed-IPO job already ran tonight — 22:00 IST boundary already served'
       );
+      noteJobSkipped('already ran tonight');
       return 0;
     }
 
@@ -877,6 +905,7 @@ async function runClosedIpoWake(): Promise<number> {
         { error: error instanceof Error ? error.message : String(error) },
         'Closed-IPO job failed (non-fatal)'
       );
+      noteJobFailure(error instanceof Error ? error.message : String(error));
       exitCode = 1;
     }
   } finally {
@@ -909,6 +938,13 @@ async function runClosedIpoWake(): Promise<number> {
 async function runOpeningDayCheckWake(): Promise<number> {
   const now = new Date();
   const redis = getRedisClient();
+  // Requirement 1.7: a repeat wake after success, or at/after 14:00, takes no lock.
+  const skip = await openingDaySkipReason(redis, istDayIso(now), now);
+  if (skip) {
+    logger.info({ reason: skip }, 'Opening-day check: nothing to do');
+    noteJobSkipped(skip);
+    return 0;
+  }
   const lock = new DistributedLock(redis);
   const lockResult = await lock.acquire(CYCLE_LOCK_RESOURCE, { ttl: CYCLE_LOCK_TTL_MS });
 
@@ -923,6 +959,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
       { lockResource: CYCLE_LOCK_RESOURCE },
       'opening-day check skipped: heavy lock held (start time unknown)'
     );
+    noteJobSkipped('heavy lock held');
     return 0;
   }
 
@@ -945,6 +982,7 @@ async function runOpeningDayCheckWake(): Promise<number> {
     logger.warn({ signal }, 'Opening-day check: signal received — releasing scraper:cycle before exit');
     const releaseTimeoutMs = Number(process.env.SIGNAL_LOCK_RELEASE_TIMEOUT_MS) || DEFAULT_SIGNAL_LOCK_RELEASE_TIMEOUT_MS;
     void raceWithTimeout(() => releaseCycleLockForOpeningCheck(), { timeoutMs: releaseTimeoutMs, label: 'opening-day check cycle lock release' })
+      .then(() => endJobRun(130))
       .then(() => finishRunOnSignal())
       .finally(() => process.exit(130));
   };
@@ -1038,12 +1076,17 @@ async function runOpeningDayCheckWake(): Promise<number> {
         'Opening-day check: run complete'
       );
     }
-    if (failures.length > 0) exitCode = 1;
+    if (failures.length > 0) {
+      noteJobFailure(JSON.stringify(failures));
+      exitCode = 1;
+    }
+    if (await markOpeningDayDone(redis, summary)) logger.info({ todayIst: summary.todayIso }, 'Opening-day check: done for the day');
   } catch (error) {
     logger.error(
       { error: error instanceof Error ? error.message : String(error) },
       'Opening-day check failed (non-fatal)'
     );
+    noteJobFailure(error instanceof Error ? error.message : String(error));
     exitCode = 1;
   } finally {
     process.removeListener('SIGTERM', onSignal);
@@ -1547,6 +1590,24 @@ async function runDueStepCycle(
 
   logger.info(cgPages.summary(), 'chittorgarh pages this cycle');
 
+  // W11-01 (requirement 11.3): once a day, another company's document is cleared. Last, so no writer of this wake runs beside it.
+  if (await isCatchUpCadenceDue(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+    const foreignOk = await runCycleStep('repair:FOREIGN_DOCUMENTS', async () => {
+      // Loaded here: the repair reads the schema when it is imported, which the CLI's other sources never need.
+      const [{ runForeignDocumentJob }, { CacheInvalidator }] = await Promise.all([
+        import('./scheduler/jobs/foreign-document-job.js'),
+        import('./scheduler/cache-invalidator.js'),
+      ]);
+      const summary = await runForeignDocumentJob({
+        db: db as unknown as Parameters<typeof runForeignDocumentJob>[0]['db'], apply: FEATURE_FLAGS.ENABLE_FOREIGN_DOCUMENT_CLEAR, now, logger,
+        notify: (title, body, dedupeKey) => notifyOwner('P2', title, { body, type: 'foreign-document-cleared', dedupeKey }),
+        invalidate: (slugs) => new CacheInvalidator(redis).invalidateAfterScrape('ALL', slugs),
+      });
+      return summary.failed.length > 0 ? { success: false, errors: summary.failed } : { success: true };
+    });
+    if (foreignOk) await markCatchUpCadenceRan(redis, FOREIGN_DOCUMENT_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, slotStartedAt);
+  }
+
   // Each step stamps its OWN key on its OWN result. A failed fill must not
   // suppress its own retry (the original bug), and must not un-stamp the
   // scrape either (the retry storm that fix created).
@@ -1768,6 +1829,8 @@ export async function main() {
       return;
     }
     const job = jobArg as ScraperJob;
+    // Requirement 1.13. A manual single-source run is not the scheduled data job.
+    if (job !== 'data' || source === 'all') startJobRun(job);
 
     // T-340: refuse to start a --source=all cycle without the env the
     // post-scrape steps need — see assertRequiredEnvForCycle's doc comment.
@@ -1831,6 +1894,9 @@ export async function main() {
     // returns here and never reaches the data cycle's lock, steps or post-steps.
     if (job === 'live') {
       const liveExitCode = await runLiveFiguresJob();
+      await endJobRun(liveExitCode);
+      // Requirement 1.15: the live wake also looks, so a dead data job is noticed.
+      await raceWithTimeout(() => sweepFailedJobs(), { timeoutMs: 20_000, label: 'job sweep from the live wake' });
       await finishRun();
       process.exit(liveExitCode);
       return;
@@ -1844,6 +1910,7 @@ export async function main() {
     if (job === 'closed') {
       const closedExitCode = await runClosedIpoWake();
       await runLinkedFinalDocWake(); // OD-344, after scraper:cycle is released
+      await endJobRun(closedExitCode);
       await finishRun();
       process.exit(closedExitCode);
       return;
@@ -1855,6 +1922,7 @@ export async function main() {
     // steps or post-steps.
     if (job === 'opening') {
       const openingExitCode = await runOpeningDayCheckWake();
+      await endJobRun(openingExitCode);
       await finishRun();
       process.exit(openingExitCode);
       return;
@@ -1865,8 +1933,22 @@ export async function main() {
     // price columns and its own row state, and returns here.
     if (job === 'price') {
       const priceExitCode = await runPostListingPriceWake();
+      await endJobRun(priceExitCode);
       await finishRun();
       process.exit(priceExitCode);
+      return;
+    }
+
+    // Requirement 1.11: the listing-day price reads. A written price moves the status and refreshes the pages now.
+    if (job === 'listing') {
+      const listing = await runListingDayQuoteWake();
+      if (listing.written.length > 0) {
+        await triggerStatusUpdate();
+        await triggerPageRevalidation();
+      }
+      await endJobRun(listing.exitCode);
+      await finishRun();
+      process.exit(listing.exitCode);
       return;
     }
 
@@ -1882,6 +1964,8 @@ export async function main() {
       const lockResult = await lock.acquire(CYCLE_LOCK_RESOURCE, { ttl: CYCLE_LOCK_TTL_MS });
       if (!lockResult.acquired) {
         logger.warn('Due-step cycle: previous cycle still running (scraper:cycle Redis lock held) — exiting 0 without doing anything');
+        noteJobSkipped('previous cycle still holds scraper:cycle');
+        await endJobRun(0);
         process.exit(0);
       }
       cycleLock = { lock, token: lockResult.token };
@@ -1949,7 +2033,7 @@ export async function main() {
         void raceWithTimeout(
           () => releaseHeldLocks().then(() => releaseCycleLock()),
           { timeoutMs: releaseTimeoutMs, label: 'lock release' }
-        ).then(() => finishRunOnSignal()).finally(() => process.exit(exitCode));
+        ).then(() => endJobRun(exitCode)).then(() => finishRunOnSignal()).finally(() => process.exit(exitCode));
       };
       process.once('SIGTERM', onSignal);
       process.once('SIGINT', onSignal);
@@ -2162,6 +2246,7 @@ export async function main() {
       logger.info('Scraper completed successfully');
       await flushOwnerNotify();
       await releaseCycleLock();
+      await endJobRun(0);
       await finishShadowRun();
       await flushOwnerNotify();
       process.exit(0);
@@ -2172,6 +2257,8 @@ export async function main() {
       }
       await flushOwnerNotify();
       await releaseCycleLock();
+      noteJobFailure(combinedResult.errors.join('; '));
+      await endJobRun(1);
       await finishShadowRun();
       await flushOwnerNotify();
       process.exit(1);
@@ -2184,6 +2271,8 @@ export async function main() {
     );
     await flushOwnerNotify();
     await releaseCycleLock();
+    noteJobFailure(error instanceof Error ? error.message : String(error));
+    await endJobRun(1);
     await finishShadowRun();
     await flushOwnerNotify();
     process.exit(1);
@@ -2229,6 +2318,19 @@ async function triggerStatusUpdate(): Promise<StepResult> {
   } catch (error) {
     logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Closed-listed exchange read failed (non-fatal)');
   }
+  // OD-388: before the updater, so a withdrawn issue is terminal when the date ladder reads it.
+  try {
+    const redis = getRedisClient();
+    const now = new Date();
+    if (await isCatchUpCadenceDue(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now)) {
+      // Once a day; a run that could not read a list or judge a row is tried again on the next wake.
+      const read = await recordJobRun('withdrawal', () => runWithdrawalJob(), (r) =>
+        !r.listsRead ? 'an exchange list was not read' : r.failed.length > 0 ? `not judged: ${r.failed.join(', ')}` : null);
+      if (read.listsRead && read.failed.length === 0) await markCatchUpCadenceRan(redis, WITHDRAWAL_CADENCE_KEY, AGGREGATOR_INTERVAL_MINUTES, now);
+    }
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Withdrawal read failed (non-fatal)');
+  }
   try {
     const res = await fetch(`${baseUrl}/api/admin/status/update`, {
       method: 'POST',
@@ -2240,6 +2342,7 @@ async function triggerStatusUpdate(): Promise<StepResult> {
     }
     const body = await res.json() as { data?: unknown };
     logger.info({ result: body.data }, 'IPO status transitions applied');
+    await alertHeldStatusContradictions(body.data);
     return { status: 'ok' };
   } catch (error) {
     logger.error(
@@ -2271,6 +2374,7 @@ export async function triggerListingPerformanceUpdate(): Promise<StepResult> {
   try {
     const result = await updateListingPerformance();
     logger.info({ result }, 'Listing performance update triggered from one-shot cycle');
+    if (result.sourceReadFailure) return { status: 'failed', reason: result.sourceReadFailure };
     return { status: 'ok' };
   } catch (error) {
     logger.error(
@@ -2792,11 +2896,23 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const claims = redisClaims(redis);
   const store = redisDigestStore(redis, env);
   const loadAudit = dbAuditEventsLoader(db as unknown as Parameters<typeof dbAuditEventsLoader>[0]);
+  const loadLockedWrites = dbLockedWriteLoader(db as unknown as Parameters<typeof dbLockedWriteLoader>[0]);
   const lastSent = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], digestLastSentKey(env));
   const sentAudit = redisSentAuditIds(redis as unknown as Parameters<typeof redisSentAuditIds>[0], env);
+  await sweepFailedJobs();
+  // Records made before the first digest that lists them are not lost: until one is accepted, all are read.
+  const lockedListed = redisTimestamp(redis as unknown as Parameters<typeof redisTimestamp>[0], lockedWritesListedKey(env), null);
+  const carried = redisCarriedEvents(redis as unknown as Parameters<typeof redisCarriedEvents>[0], env);
   const r = await runAdminDigest({
+    loadCarried: carried.get,
+    saveCarried: carried.set,
+    loadJobFailureLines: jobFailureDigestLines,
+    loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
-    markSent: lastSent.set,
+    markSent: async (at) => {
+      await lastSent.set(at);
+      await lockedListed.set(at);
+    },
     env,
     isClaimed: claims.isClaimed,
     claim: claims.claim,
@@ -2804,7 +2920,11 @@ async function triggerAdminDigest(): Promise<StepResult> {
     loadQueueCounts: dbQueueCountsLoader(db as unknown as Parameters<typeof dbQueueCountsLoader>[0]),
     // #1312 item 1: the store is read from the exact window start; audit rows with an overlap, deduped by id.
     loadEvents: (since) => store.readSince(since),
-    loadAuditEvents: loadAudit,
+    // Requirement 8.2: guard records share the audit window and the once-only id list.
+    loadAuditEvents: async (since) => [
+      ...(await loadAudit(since)),
+      ...(await loadLockedWrites((await lockedListed.get()) ? since : new Date(0))),
+    ],
     sentAuditIds: sentAudit.get,
     markSentAuditIds: sentAudit.set,
   });
@@ -2852,6 +2972,10 @@ async function pruneScraperLogs(): Promise<StepResult> {
     const deleted = await db.delete(scraperLogs).where(lt(scraperLogs.createdAt, cutoff)).returning({ id: scraperLogs.id });
     if (deleted.length > 0) {
       logger.info({ deleted: deleted.length, retentionDays: SCRAPER_LOG_RETENTION_DAYS }, 'Pruned old scraper_logs');
+    }
+    const lockedWrites = await pruneLockedWrites(db as unknown as Parameters<typeof pruneLockedWrites>[0]);
+    if (lockedWrites > 0) {
+      logger.info({ deleted: lockedWrites, retentionDays: LOCKED_WRITE_RETENTION_DAYS }, 'Pruned old locked_write_attempts');
     }
     return { status: 'ok' };
   } catch (error) {
@@ -2918,6 +3042,7 @@ function buildClosedIpoWalkDeps() {
     ...buildFieldPlanWalkReopenDeps(),
     // §2.4 clarification: an admin-held field is asked (witnesses) and never written.
     ...holdDeps,
+    hasNoAnchorToRead: (id: string) => hasNoAnchorToRead(db as never, id, new Date()),
   };
   return { walkDeps, holdDeps };
 }

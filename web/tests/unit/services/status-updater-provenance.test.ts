@@ -14,10 +14,14 @@ let queryRows: Row[] = [];
 const ops: { kind: string; id?: string; sql?: string; values?: unknown[]; set?: Record<string, unknown> }[] = [];
 let provenanceRowsByIpo: Record<string, number> = {};
 let failFlipFor: string | null = null;
+let heldRows: { ipoId: string }[] = [];
 
 vi.mock('drizzle-orm', () => ({
   eq: (_col: unknown, value: unknown) => ({ __eq: value }),
-  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ __sql: strings.join('?'), values }),
+  sql: Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => ({ __sql: strings.join('?'), values }), {
+    join: (parts: unknown[]) => parts,
+    raw: (text: string) => text,
+  }),
 }));
 
 vi.mock('@/lib/db', () => {
@@ -43,6 +47,10 @@ vi.mock('@/lib/db', () => {
       }),
     }),
     execute: async (q: { __sql: string; values: unknown[] }) => {
+      // the admin-hold reads are not writes
+      if (/field_protection_metadata|FOR NO KEY UPDATE/.test(q.__sql)) {
+        return { rows: q.__sql.includes('FOR NO KEY UPDATE') ? [] : heldRows };
+      }
       const id = q.values.find((v) => typeof v === 'string' && String(v).startsWith('ipo-')) as string;
       ops.push({ kind: 'field_sources', id, sql: q.__sql, values: q.values });
       const n = provenanceRowsByIpo[id] ?? 0;
@@ -70,7 +78,7 @@ const NOW = new Date('2026-12-16T05:00:00+05:30');
 const noEvidence = async () => [];
 const run = () => updateIPOStatuses({ now: NOW, loadEvidence: noEvidence, loadListingEvidence: async () => false });
 
-beforeEach(() => { queryRows = []; ops.length = 0; provenanceRowsByIpo = {}; failFlipFor = null; });
+beforeEach(() => { queryRows = []; ops.length = 0; provenanceRowsByIpo = {}; failFlipFor = null; heldRows = []; });
 
 describe('a status flip refreshes its provenance row in the same transaction', () => {
   it('writes ipos and the status field_sources row, counts it refreshed', async () => {
@@ -137,5 +145,24 @@ describe('the refreshed status row time changes what the ladder accepts', () => 
   it('an extension that arrives after the flip is still allowed', () => {
     const ev = evidence('2026-12-15T09:00:00Z'); // flip refreshed 09:00, extension written 10:00
     expect(decideBackwardMove('CLOSED', 'OPEN', dates, ev).allowed).toBe(true);
+  });
+});
+
+describe('an admin-held status is kept and reported when the dates no longer support it', () => {
+  it('writes nothing for a held status past its close date', async () => {
+    queryRows = [row({})];
+    heldRows = [{ ipoId: 'ipo-1' }];
+    const result = await run();
+    expect(ops).toEqual([]);
+    expect(result.total).toBe(0);
+    expect(result.heldContradictions).toEqual([{ id: 'ipo-1', slug: 's-1', companyName: 'Co One Ltd', held: 'OPEN', byDates: 'CLOSED', wholeIpo: false }]);
+  });
+
+  it('reports a locked IPO the same way, and stays quiet when the held status agrees with the dates', async () => {
+    queryRows = [row({ scraperLocked: true }), row({ id: 'ipo-2', slug: 's-2', status: 'CLOSED' })];
+    heldRows = [{ ipoId: 'ipo-2' }];
+    const result = await run();
+    expect(ops).toEqual([]);
+    expect(result.heldContradictions.map((h) => h.id)).toEqual(['ipo-1']);
   });
 });

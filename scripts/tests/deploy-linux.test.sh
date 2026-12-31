@@ -1231,7 +1231,7 @@ fi
 
 # --- Case 9g (#1007): resume_scraper() fires from the EXIT trap BEFORE the --
 # --- script has been read down to preflight_scraper_wake()/install_scraper_-
-# --- cron()/install_staging_window_cron()'s own definitions — a build failure
+# --- cron()/remove_staging_window_cron()'s own definitions — a build failure
 # --- early in deploy-linux.sh triggers exactly this. Bash only registers a
 # --- function when execution reaches its `name() {` line, so calling one of
 # --- these from resume_scraper() before that point is "command not found",
@@ -1275,11 +1275,11 @@ else
     cat /tmp/deploy-test-9g.log
   elif ! grep -q 'preflight_scraper_wake is not defined yet' /tmp/deploy-test-9g.log \
     || ! grep -q 'install_scraper_cron is not defined yet' /tmp/deploy-test-9g.log \
-    || ! grep -q 'install_staging_window_cron is not defined yet' /tmp/deploy-test-9g.log; then
+    || ! grep -q 'remove_staging_window_cron is not defined yet' /tmp/deploy-test-9g.log; then
     fail "case 9g: resume_scraper() did not warn plainly that the three functions are not defined yet; see /tmp/deploy-test-9g.log"
     cat /tmp/deploy-test-9g.log
   else
-    pass "case 9g: resume_scraper() degrades to an accurate warn (never 'command not found') when it fires before preflight_scraper_wake/install_scraper_cron/install_staging_window_cron are defined (#1007)"
+    pass "case 9g: resume_scraper() degrades to an accurate warn (never 'command not found') when it fires before preflight_scraper_wake/install_scraper_cron/remove_staging_window_cron are defined (#1007)"
   fi
 
   rm -rf "$FAKEBIN9E" "$REL9E"
@@ -1307,7 +1307,7 @@ else
   # Deliberately NOT executable — the exact condition preflight_scraper_wake
   # hits its first fatal() branch on ("is missing or not executable").
   : > "$REL9F/scripts/scraper-wake.sh"
-  # install_scraper_cron/install_staging_window_cron are intentionally left
+  # install_scraper_cron/remove_staging_window_cron are intentionally left
   # undefined here too (case 9g already proves that guard); this case isolates
   # #804 by stubbing crontab absent so it hits the same "not defined yet" warn
   # path and never masks whether resume_scraper's own exit code survived.
@@ -4953,7 +4953,7 @@ EOSCRIPT
     decide_and_take_dump() { DUMP_STATE=skipped; return 0; }  # B16b: the dump decision has its own case 44
     log() { echo "==> $*"; }
     warn() { echo "WARN: $*" >&2; }
-    preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; install_staging_window_cron() { :; }
+    preflight_scraper_wake() { :; }; install_scraper_cron() { :; }; remove_staging_window_cron() { :; }
     DRY_RUN=0; RELEASE_DIR="$REL42"; PREVIOUS_RELEASE="$REL42"; SCRIPT_DIR="$SD42"
     WEB_ENV_FILE="$ENV42/web.env"; SCRAPER_ENV_FILE="$ENV42/scraper.env"
     SHORT_SHA="abc1234"; SLOT="staging"; SCRAPER_RESUME_TARGET="new"

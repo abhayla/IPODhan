@@ -1204,7 +1204,7 @@ resume_scraper() {
   # preflight_scraper_wake()'s own definition (bash only registers a function
   # when execution reaches its `name() {` line — a build failure early in the
   # script fires this EXIT trap while that line, and install_scraper_cron's
-  # and install_staging_window_cron's, are still below the point execution
+  # and remove_staging_window_cron's, are still below the point execution
   # ever reached). Calling an undefined function is "command not found", not a
   # false return, so the old `if ! preflight_scraper_wake ...; then warn` never
   # even reached the warn — it left the OS cron pointed at whichever release
@@ -1273,10 +1273,10 @@ resume_scraper() {
   else
     warn "resume_scraper: install_scraper_cron is not defined yet at this point in the script — cron left unchanged; the previous release's schedule remains in effect."
   fi
-  if declare -F install_staging_window_cron >/dev/null; then
-    install_staging_window_cron # no-op for prod; re-asserts the window line on a staging resume/rollback the same way the scraper wake line is re-asserted above
+  if declare -F remove_staging_window_cron >/dev/null; then
+    remove_staging_window_cron # no-op for prod
   else
-    warn "resume_scraper: install_staging_window_cron is not defined yet at this point in the script — staging window cron left unchanged."
+    warn "resume_scraper: remove_staging_window_cron is not defined yet at this point in the script — the old staging window timer is left as it is."
   fi
 }
 # Item 01: the EXIT trap now also removes the release directory this
@@ -2897,7 +2897,7 @@ restart_pm2() {
     # about whether anything ever wakes the wrapper - which is exactly the
     # hole that let the scheduler go missing in the first place.
     install_scraper_cron
-    install_staging_window_cron # no-op for prod; dry-run path mirrors the real one, same reasoning as above
+    remove_staging_window_cron # no-op for prod; dry-run path mirrors the real one
     return 0
   fi
   # T-262: delete+start, NOT `pm2 reload`, for the web app. `pm2 reload`
@@ -2945,7 +2945,7 @@ restart_pm2() {
       --no-treekill --kill-timeout 75000 --no-autorestart )
   # The alarm clock. Without this the wrapper above runs once and never again.
   install_scraper_cron
-  install_staging_window_cron # no-op for prod; installs/refreshes the staging window line on every successful staging deploy
+  remove_staging_window_cron # no-op for prod
   SCRAPER_RESUME_TARGET="new" # scraper is already up against the new release; resume_scraper's EXIT trap becomes a no-op re-affirmation
 }
 
@@ -3047,13 +3047,15 @@ preflight_scraper_wake() {
 # and the old wrapper would run `scraper-wake.sh live` as a SECOND data wake, so
 # a rollback past this change must also run, on the box, as the deploy user:
 #   crontab -l | grep -vF '# ipodhan-scraper-live:<slot>' | crontab -
-# TIMEZONE: the box's crontab runs in IST (see install_staging_window_cron
+# TIMEZONE: the box's crontab runs in IST (see remove_staging_window_cron
 # below); an every-30-minutes line fires at the same instants in any zone, so
 # this line needs no TZ prefix and no IST translation.
 # THE CLOSED-IPO WAKE (item 7 S3, spec section 2.1 job table row "Closed-IPO
 # job", section 6.1, OD-19/OD-22): a THIRD line, `scraper-wake.sh closed`,
-# around 22:00 IST with a same-night retry -- prod `10,40 22,23 * * *`;
-# staging `25,55 22,23 * * *`.
+# due at 22:00 IST -- prod `10,40 0-7,14-23 * * *`; staging
+# `25,55 0-7,14-23 * * *`. A missed 22:00 run is made up at the next of these
+# wakes. None from 08:00 to 14:00, so this job never holds the lock near the
+# 09:45 opening-day check.
 # ROUND 1 FIX (Tier A finding 1): the ORIGINAL lines here were `0 22 * * *`
 # (prod) and `15 22 * * *` (staging) -- exactly the prod DATA wake's :00
 # minute and the staging DATA wake's :15 minute (SCRAPER_CRON = `*/30` / `15,45`
@@ -3065,18 +3067,19 @@ preflight_scraper_wake() {
 # The new minutes sit clear of EVERY existing wake on the box: prod data is
 # :00/:30, prod live (item 7 S1) is :05/:35 -- closed uses :10/:40. Staging
 # data is :15/:45, staging live is :20/:50 -- closed uses :25/:55.
-# SAME-NIGHT RETRY: the line now fires at both 22:xx and 23:xx. This is safe
+# LATER WAKES: the line fires well beyond 22:xx. This is safe
 # because `isClosedIpoJobDue` (scheduler/closed-ipo-job.ts) is a boundary
 # check, not a per-wake trigger -- once `markCatchUpCadenceRan` stamps the
 # 22:00-IST boundary as served, every later wake that same night (including
 # the 23:xx retry) logs "22:00 IST boundary already served" and exits 0
-# without touching `scraper:cycle`; see
+# without touching `scraper:cycle`; the ten-a-night limit is read from the
+# database, so a run that died half way is not given a fresh ten. See
 # scraper/tests/unit/index-closed-job-wiring.test.ts and
-# scripts/tests/scraper-wake.test.sh for the once-per-night proof. The retry
-# only ever helps the ONE night the first wake lost a lock race or found the
-# box unreachable -- it never runs the job twice.
+# scripts/tests/scraper-wake.test.sh for the once-per-night proof. A later
+# wake only helps the night whose run was lost to a lock race, a deploy or a
+# box that was down -- it never runs the job twice.
 # The box's crontab runs in IST (see the TIMEZONE note on
-# install_staging_window_cron below), so these lines carry no TZ prefix or
+# remove_staging_window_cron below), so these lines carry no TZ prefix or
 # translation, same as the data and live lines. `scripts/scraper-wake.sh
 # closed` itself passes `--job=closed` (item 7 S3) and reads the SAME
 # `scraper:cycle` heavy lock the data job takes -- never `scraper:live` --
@@ -3118,7 +3121,14 @@ install_scraper_cron() {
   # #663 crontab check (cadence prefix + current-symlink fragment) and the
   # marker filter below are unchanged, and an old unlabelled line is replaced
   # by marker like any other.
-  local wake_cmd="SCRAPER_WAKE_TRIGGER=schedule $wake_script"
+  # W1-15: a job switched off here gets no cron line. The running scraper must
+  # know, or its missed-job check alerts for it, so every line carries the switch.
+  local off="" job switch
+  for job in LIVE CLOSED OPENING PRICE; do
+    switch="DEPLOY_SCRAPER_${job}_JOB"
+    if [ "${!switch:-1}" = "0" ]; then off="$off $switch=0"; fi
+  done
+  local wake_cmd="SCRAPER_WAKE_TRIGGER=schedule$off $wake_script"
   # The wrapper is cwd-independent by design, so cron needs no `cd`. Output is
   # appended to a slot-scoped log because a cron job's stdout otherwise goes to
   # local mail nobody reads - and the skip/ceiling lines ARE the proof artifact
@@ -3138,14 +3148,14 @@ install_scraper_cron() {
   [ "${DEPLOY_SCRAPER_LIVE_JOB:-1}" = "0" ] && live_enabled=0
 
   local closed_marker="${SCRAPER_CLOSED_CRON_MARKER:-# ipodhan-scraper-closed:$SLOT}"
-  # Closed-IPO minutes (round 1 fix, Tier A finding 1): 22:xx + a 23:xx
-  # same-night retry, offset clear of every data/live minute on this slot
+  # Closed-IPO minutes (round 1 fix, Tier A finding 1): offset clear of every
+  # data/live minute on this slot
   # (prod data :00/:30, live :05/:35 -> closed :10/:40; staging data :15/:45,
   # live :20/:50 -> closed :25/:55). See the section comment above for why the
-  # retry never double-runs the job.
+  # later wakes never double-run the job. No hour from 8 to 13 (09:45 check).
   local closed_cron="${SCRAPER_CLOSED_CRON:-}"
   if [ -z "$closed_cron" ]; then
-    if [ "$SLOT" = "prod" ]; then closed_cron='10,40 22,23 * * *'; else closed_cron='25,55 22,23 * * *'; fi
+    if [ "$SLOT" = "prod" ]; then closed_cron='10,40 0-7,14-23 * * *'; else closed_cron='25,55 0-7,14-23 * * *'; fi
   fi
   local closed_line="$closed_cron $wake_cmd closed >> $SCRAPER_WAKE_LOG 2>&1 $closed_marker"
   local closed_enabled=1
@@ -3165,9 +3175,16 @@ install_scraper_cron() {
   # intent as prod's 09:45.
   local opening_cron="${SCRAPER_OPENING_CRON:-}"
   if [ -z "$opening_cron" ]; then
-    if [ "$SLOT" = "prod" ]; then opening_cron='45 9 * * *'; else opening_cron='40 9 * * *'; fi
+    if [ "$SLOT" = "prod" ]; then opening_cron='45,52 9 * * *'; else opening_cron='40,55 9 * * *'; fi
   fi
-  local opening_line="$opening_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker"
+  # Requirement 1.7 (D213): repeat every 15 minutes until the job marks the day
+  # done; the job itself refuses at/after 14:00 IST. Clear of :00/:30.
+  local opening_repeat_cron="${SCRAPER_OPENING_REPEAT_CRON:-}"
+  if [ -z "$opening_repeat_cron" ]; then
+    if [ "$SLOT" = "prod" ]; then opening_repeat_cron='7,22,37,52 10-13 * * *'; else opening_repeat_cron='2,17,32,47 10-13 * * *'; fi
+  fi
+  local opening_line="$opening_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker
+$opening_repeat_cron $wake_cmd opening >> $SCRAPER_WAKE_LOG 2>&1 $opening_marker"
   local opening_enabled=1
   [ "${DEPLOY_SCRAPER_OPENING_JOB:-1}" = "0" ] && opening_enabled=0
 
@@ -3196,6 +3213,19 @@ $price_close_cron $wake_cmd price >> $SCRAPER_WAKE_LOG 2>&1 $price_marker"
   local price_enabled=1
   [ "${DEPLOY_SCRAPER_PRICE_JOB:-1}" = "0" ] && price_enabled=0
 
+  # Requirement 1.11 (D216): the listing-day price reads, from 10:15 IST every 15
+  # minutes until the daily file has arrived (the job makes no exchange call
+  # before 10:15 or with nothing listing today). Its own lock, so the price
+  # job's 10:14 run never delays the 10:16 read.
+  local listing_marker="${SCRAPER_LISTING_CRON_MARKER:-# ipodhan-scraper-listing:$SLOT}"
+  local listing_cron="${SCRAPER_LISTING_CRON:-}"
+  if [ -z "$listing_cron" ]; then
+    if [ "$SLOT" = "prod" ]; then listing_cron='1,16,31,46 10-23 * * 1-5'; else listing_cron='3,18,33,48 10-23 * * 1-5'; fi
+  fi
+  local listing_line="$listing_cron $wake_cmd listing >> $SCRAPER_WAKE_LOG 2>&1 $listing_marker"
+  local listing_enabled=1
+  [ "${DEPLOY_SCRAPER_LISTING_JOB:-1}" = "0" ] && listing_enabled=0
+
   # With a job disabled its line is not written, and the marker filter below
   # still removes any previous one - so disabling is idempotent.
   local new_lines="$cron_line"
@@ -3214,6 +3244,10 @@ $opening_line"
   if (( price_enabled )); then
     new_lines="$new_lines
 $price_line"
+  fi
+  if (( listing_enabled )); then
+    new_lines="$new_lines
+$listing_line"
   fi
 
   if (( DRY_RUN )); then
@@ -3238,6 +3272,11 @@ $price_line"
     else
       log "[dry-run] DEPLOY_SCRAPER_PRICE_JOB=0: would REMOVE any '$price_marker' line"
     fi
+    if (( listing_enabled )); then
+      log "[dry-run] would install crontab line: $listing_line"
+    else
+      log "[dry-run] DEPLOY_SCRAPER_LISTING_JOB=0: would REMOVE any '$listing_marker' line"
+    fi
     return 0
   fi
 
@@ -3251,7 +3290,7 @@ $price_line"
   # Drop only this slot's previous data, live, closed, opening and price lines,
   # keep every other entry.
   local kept
-  kept="$(printf '%s\n' "$existing" | grep -vF "$SCRAPER_CRON_MARKER" | grep -vF "$live_marker" | grep -vF "$closed_marker" | grep -vF "$opening_marker" | grep -vF "$price_marker" || true)"
+  kept="$(printf '%s\n' "$existing" | grep -vF "$SCRAPER_CRON_MARKER" | grep -vF "$live_marker" | grep -vF "$closed_marker" | grep -vF "$opening_marker" | grep -vF "$price_marker" | grep -vF "$listing_marker" || true)"
 
   if printf '%s\n%s\n' "$kept" "$new_lines" | grep -v '^$' | crontab -; then
     log "install_scraper_cron: scheduled the data wake for slot '$SLOT' at '$SCRAPER_CRON' -> $wake_script"
@@ -3275,63 +3314,37 @@ $price_line"
     else
       log "install_scraper_cron: DEPLOY_SCRAPER_PRICE_JOB=0, so this slot's price line was removed"
     fi
+    if (( listing_enabled )); then
+      log "install_scraper_cron: scheduled the listing-day price reads at '$listing_cron' -> $wake_script"
+    else
+      log "install_scraper_cron: DEPLOY_SCRAPER_LISTING_JOB=0, so this slot's listing-day line was removed"
+    fi
   else
     warn "install_scraper_cron: crontab write FAILED - THE SCRAPER WILL NOT BE WOKEN on this box. Add by hand: $new_lines"
   fi
 }
 
-# Staging window deploy cron (owner standing rule 2026-09-16, "staging
-# deploys in windows, not per merge"). Mirrors install_scraper_cron's
-# idempotent, marker-scoped pattern exactly, for the same reason: this
-# function runs on EVERY staging deploy (including the failure/resume path),
-# so "install once by hand" would silently stop being true the first time
-# someone reprovisions the box.
-#
-# STAGING SLOT ONLY. A prod deploy must never install this line - prod is
-# reached only by an explicit human workflow_dispatch, never a cron window
-# (the workflow's own `decide` job also refuses mode=window against
-# slot=prod, in .github/workflows/deploy-linux.yml - this is defense in
-# depth, not the only guard).
-#
-# TIMEZONE: the box's system/crontab timezone is Asia/Calcutta (IST) - see
-# docs/ops/prod-ops-recipes.md and .claude/rules/utc-naive-timestamp-
-# normalization.md, and the existing scraper-wake cron line above, which
-# also carries no TZ prefix and is documented in IST. The window times are
-# therefore written directly as 13:30 and 21:30 IST with no CRON_TZ= prefix,
-# matching that convention. If the box's crontab timezone is ever changed to
-# UTC, this line (and the scraper-wake line) both need updating together.
+# The old staging window timer. GitHub Actions starts test-site updates now (.github/workflows/staging-auto.yml),
+# so a staging deploy removes the line earlier deploys installed. Prod never touches it.
 STAGING_WINDOW_CRON_MARKER="# ipodhan-staging-window"
-STAGING_WINDOW_CRON="${STAGING_WINDOW_CRON_OVERRIDE:-30 13,21 * * *}" # 13:30 and 21:30 IST
-STAGING_WINDOW_LOG="${DEPLOY_STAGING_WINDOW_LOG:-/var/log/ipodhan-staging-window.log}"
-install_staging_window_cron() {
+remove_staging_window_cron() {
   if [ "$SLOT" != "staging" ]; then
     return 0
   fi
 
-  local window_script="${1:-$CURRENT_LINK/scripts/ops/staging-window-deploy.sh}"
-  local cron_line="$STAGING_WINDOW_CRON $window_script >> $STAGING_WINDOW_LOG 2>&1 $STAGING_WINDOW_CRON_MARKER"
-
   if (( DRY_RUN )); then
-    log "[dry-run] would install crontab line: $cron_line"
+    log "[dry-run] would remove the crontab line marked '$STAGING_WINDOW_CRON_MARKER'"
     return 0
   fi
 
-  if ! command -v crontab >/dev/null 2>&1; then
-    warn "install_staging_window_cron: crontab not found on PATH - STAGING WILL NOT AUTO-DEPLOY ON A WINDOW. Install cron or add the line by hand: $cron_line"
-    return 0
-  fi
-
+  command -v crontab >/dev/null 2>&1 || return 0
   local existing
   existing="$(crontab -l 2>/dev/null || true)"
-  # Drop only the previous staging-window line, keep every other entry
-  # (including the scraper-wake line and any other slot's crontab entries).
-  local kept
-  kept="$(printf '%s\n' "$existing" | grep -vF "$STAGING_WINDOW_CRON_MARKER" || true)"
-
-  if printf '%s\n%s\n' "$kept" "$cron_line" | grep -v '^$' | crontab -; then
-    log "install_staging_window_cron: scheduled the staging window deploy at '$STAGING_WINDOW_CRON' -> $window_script"
+  grep -qF "$STAGING_WINDOW_CRON_MARKER" <<<"$existing" || return 0
+  if { grep -vF "$STAGING_WINDOW_CRON_MARKER" <<<"$existing" || true; } | crontab -; then
+    log "remove_staging_window_cron: removed the old staging window timer"
   else
-    warn "install_staging_window_cron: crontab write FAILED - STAGING WILL NOT AUTO-DEPLOY ON A WINDOW. Add by hand: $cron_line"
+    warn "remove_staging_window_cron: crontab write FAILED - the old timer stays; remove its line by hand"
   fi
 }
 

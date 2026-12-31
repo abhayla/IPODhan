@@ -3,6 +3,11 @@
  * column is within 0.5 points. A proven one is never blanked: a difference raises an alarm (OD-324). Chittorgarh's
  * figure is never shown or stored as ours. Runs in every slot: it decides only about our own figure.
  */
+import { chittorgarhFetch, readChittorgarhReport } from '../scrapers/nse-host-guard.js';
+import { makeNamedPageCheck, makePageJudge } from './page-link-gate.js';
+import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
+import { sqlRows } from './identity-db.js';
+import { noteJobRemark } from './job-run-record.js';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -83,6 +88,8 @@ export interface HoldingCheckDeps {
   /** The page's address in Chittorgarh's year-wise IPO list, or null when the list has no such company. */
   listedUrl(c: HoldingCandidate): Promise<string | null>;
   fetchHtml(url: string): Promise<string>;
+  /** The page judge (OD-252). False = this page gives no figure for this IPO. */
+  pageIsOwn(ipoId: string, url: string, html: string): Promise<boolean>;
   write(c: HoldingCandidate, marks: Array<{ column: HoldingColumn; mark: HoldingCheckMark }>): Promise<void>;
   now(): string;
   logger: { info(o: object, m: string): void; warn(o: object, m: string): void };
@@ -109,6 +116,7 @@ async function findPage(deps: HoldingCheckDeps, c: HoldingCandidate) {
     const name = readChittorgarhIssuerPageName(html);
     if (!name) throw new Error(`chittorgarh page ${url} answered with no issuer name`);
     if (normalizeCompanyNameForMatching(name) !== want) return null;
+    if (!(await deps.pageIsOwn(c.ipoId, url, html))) return null;
     const reads = readChittorgarhFinancialData(html);
     const figures: Partial<Record<HoldingColumn, number>> = {};
     for (const column of HOLDING_COLUMNS) {
@@ -247,8 +255,11 @@ export function holdingCheckStepResult(summary: {
   failed: string[];
   alarms?: string[];
 }): { success: boolean; errors?: string[] } {
-  const problems = [...summary.failed, ...(summary.alarms ?? [])];
-  if (problems.length === 0) return { success: true };
+  // A kept value is our own, proven by the filing: a remark on a completed run, never a failed one (1.14).
+  const alarms = summary.alarms ?? [];
+  if (alarms.length > 0) noteJobRemark(`promoter holding check kept our value: ${alarms.join('; ')}`);
+  if (summary.failed.length === 0) return { success: true };
+  const problems = [...summary.failed, ...alarms];
   return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 
@@ -263,18 +274,21 @@ export function makePromoterHoldingCheckDeps(args: {
 }): HoldingCheckDeps {
   const { db, redis } = args;
   const fieldSources = new FieldSourcesRepository(db, redis);
+  const judge = makePageJudge(db as never);
+  const namedPage = makeNamedPageCheck(db as never, undefined, undefined, undefined, args.fetchHtml);
   const lists = new Map<number, Promise<Map<string, string>>>();
   const memo = (ipoId: string) => `promoter-holding-check:${ipoId}`;
 
   const loadList = async (year: number): Promise<Map<string, string>> => {
     const urls = new Map<string, string>();
     for (let page = 1; page <= 100; page++) {
-      const res = await fetch(`${LIST_URL}/${page}/10/${year}/${year}-${String(year + 1).slice(2)}/0/all/0?search=&v=15-11`, {
+      const res = await chittorgarhFetch(`${LIST_URL}/${page}/10/${year}/${year}-${String(year + 1).slice(2)}/0/all/0?search=&v=15-11`, {
         headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://www.chittorgarh.com/' },
         signal: AbortSignal.timeout(20000),
       });
       if (!res.ok) throw new Error(`chittorgarh IPO list ${year} answered ${res.status}`);
-      const rows = ((await res.json()) as { reportTableData?: Array<Record<string, unknown>> }).reportTableData ?? [];
+      const rows = (await readChittorgarhReport<{ reportTableData: Array<Record<string, unknown>> }>(res, 'report 118'))
+        .reportTableData;
       if (page === 1 && rows.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no rows`);
       const usable = rows.filter((r) => r.Company && r['~urlrewrite_folder_name'] && r['~id']);
       if (rows.length > 0 && usable.length === 0) throw new Error(`chittorgarh IPO list ${year} answered with no usable rows`);
@@ -334,6 +348,13 @@ export function makePromoterHoldingCheckDeps(args: {
       return (await lists.get(year)!).get(normalizeCompanyNameForMatching(c.companyName)) ?? null;
     },
     fetchHtml: args.fetchHtml,
+    async pageIsOwn(ipoId, url, html) {
+      const stored = sqlRows<{ url: string | null }>(await db.execute(sql`select verifier_url as url from ipos where id = ${ipoId}`))[0]?.url ?? null;
+      // A page found in the list is judged by the name-found rule; only the stored link's page writes a verdict,
+      // so reading another page never replaces what is known about the link.
+      if (pageIdOfLink(stored) === pageIdOfLink(url)) return judge(ipoId, url, html);
+      return namedPage(ipoId, url);
+    },
     async write(c, marks) {
       for (const { column, mark } of marks) {
         await fieldSources.mergeLineage({

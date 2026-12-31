@@ -10,6 +10,7 @@
 import { useSyncExternalStore } from 'react';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { biddingEnded } from '@ipodhan/shared/utils/bidding-cutoff';
+import { readerStatus } from '@/lib/utils/reader-status';
 
 export type DisplayStatus =
   | 'open'
@@ -63,6 +64,16 @@ export function useCutoffNow(): number | null {
   return useSyncExternalStore<number | null>(subscribeToTick, minuteNow, () => null);
 }
 
+/** The served status, turned Closed on the reader's clock once bidding has ended (requirement 9.3). */
+export function useReaderStatus<S extends string>(
+  status: S,
+  closeDate?: string | Date | null,
+  upiCutoffTime?: string | null,
+): S | 'CLOSED' {
+  const now = useCutoffNow();
+  return now == null ? status : readerStatus(status, closeDate ? String(closeDate).slice(0, 10) : null, now, upiCutoffTime);
+}
+
 interface StatusMeta {
   status: DisplayStatus;
   label: string;
@@ -96,6 +107,13 @@ export function getDisplayStatus(ipo: StatusInput, nowMs?: number | null): Statu
   // #983 / OD-132: a delisted company is no longer traded; never show it as 'Closed' or 'Listed'.
   if (stored === 'DELISTED') return { status: 'delisted', label: 'Delisted' };
   if (ipo.listingNotConfirmed) return { status: 'unconfirmed', label: 'Listing not confirmed' };
+
+  // Requirement 9.3: a stored OPEN past its close (the status job has not run yet), and, until the browser clock is
+  // read, a row the server already served as CLOSED on its close day, never read as open from the dates.
+  const closeOn = ipo.closeDate ? String(ipo.closeDate).slice(0, 10) : null;
+  if (closeOn && ((stored === 'OPEN' && today > closeOn) || (nowMs == null && stored === 'CLOSED' && today === closeOn))) {
+    return { status: 'closed', label: 'Closed' };
+  }
 
   if (ipo.openDate && ipo.closeDate) {
     const openDay = String(ipo.openDate).slice(0, 10);

@@ -1,0 +1,4 @@
+TradDt,BizDt,Sgmt,Src,FinInstrmTp,FinInstrmId,ISIN,TckrSymb,SctySrs,XpryDt,FininstrmActlXpryDt,StrkPric,OptnTp,FinInstrmNm,OpnPric,HghPric,LwPric,ClsPric,LastPric,PrvsClsgPric,UndrlygPric,SttlmPric,OpnIntrst,ChngInOpnIntrst,TtlTradgVol,TtlTrfVal,TtlNbOfTxsExctd,SsnId,NewBrdLotQty,Rmks,Rsvd1,Rsvd2,Rsvd3,Rsvd4
+2026-12-30,2026-12-30,CM,BSE,STK,545092,INE0LDS01021,SUPREET,B,,,,,Supreet Chemicals Limited,155.00,162.00,141.00,143.25,143.25,0.00,,143.37,,,3509901,545524365.00,81629,F1,1,,,,,
+2026-12-30,2026-12-30,CM,BSE,STK,545093,INE1L6W01015,KBUILD,T,,,,,KRISHNA BUILDSPACE LIMITED,140.00,141.00,133.00,133.05,134.00,0.00,,132.39,,,413506,56147934.00,3343,F1,1,,,,,
+2026-12-30,2026-12-30,CM,BSE,STK,545094,INE0H1W01021,SDE,B,,,,,Sagar Defence Engineering Limi,104.90,105.00,94.79,97.11,97.11,0.00,,97.11,,,5716238,568412558.00,48133,F1,1,,,,,

@@ -1305,7 +1305,7 @@ export const scraperSteps = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     cycleId: uuid('cycle_id').notNull(), // one value per `--source=all` run, links every step of that cycle
     step: text('step').notNull(), // one of scraper/src/index.ts's exported STEP_NAMES
-    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'
+    status: text('status').notNull(), // 'ok' | 'skipped' | 'failed'; 'running' on a `job:<name>` row (job-run-record.ts) not ended yet
     reason: text('reason'), // required when status='skipped'; the failure message when status='failed'
     durationMs: integer('duration_ms').notNull(),
     // #698: what launched the run that wrote this row - 'schedule' (a cron
@@ -2795,6 +2795,10 @@ export const ipoValuation = pgTable(
     mcapAtCap: numeric('mcap_at_cap', { precision: 18, scale: 2 }),
     peAtFloor: numeric('pe_at_floor', { precision: 18, scale: 2 }),
     peAtCap: numeric('pe_at_cap', { precision: 18, scale: 2 }),
+    // Promoters plus promoter group after the issue at each end of the price band (advert table). One figure
+    // exists only once the price is fixed; that one is financial_data.promoter_holding_post_issue.
+    holdingPostPctAtFloor: numeric('holding_post_pct_at_floor', { precision: 5, scale: 2 }),
+    holdingPostPctAtCap: numeric('holding_post_pct_at_cap', { precision: 5, scale: 2 }),
     peNotAscertainableReason: text('pe_not_ascertainable_reason'),
     ronwWeighted3y: numeric('ronw_weighted_3y', { precision: 18, scale: 2 }),
     faceValueMultipleFloor: numeric('face_value_multiple_floor', { precision: 18, scale: 2 }),
@@ -3506,5 +3510,43 @@ export const identityObservations = pgTable(
   },
   (table) => ({
     claimIdx: index('idx_identity_observations_claim').on(table.kind, table.claimKey, table.observedOn),
+  })
+);
+
+/**
+ * The database guard on admin-locked values (E-lock-guard). One row: 'log' records an attempt to
+ * change a locked value and lets it through, 'enforce' also keeps the stored value.
+ */
+export const lockGuardSettings = pgTable(
+  'lock_guard_settings',
+  {
+    id: boolean('id').primaryKey().default(true),
+    mode: varchar('mode', { length: 7 }).notNull().default('log'),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    oneRow: check('lock_guard_settings_one_row', sql`${table.id}`),
+    modeCheck: check('lock_guard_settings_mode_check', sql`${table.mode} IN ('log','enforce')`),
+  })
+);
+
+/** Every attempt the guard saw: what was locked, both values, and who tried. Written by the trigger only. */
+export const lockedWriteAttempts = pgTable(
+  'locked_write_attempts',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    ipoId: uuid('ipo_id').notNull(),
+    tableName: varchar('table_name', { length: 400 }).notNull(),
+    fieldName: varchar('field_name', { length: 100 }).notNull(),
+    oldValue: jsonb('old_value'),
+    newValue: jsonb('new_value'),
+    mode: varchar('mode', { length: 7 }).notNull(),
+    program: text('program'),
+    dbUser: text('db_user'),
+    statement: text('statement'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => ({
+    createdIdx: index('idx_locked_write_attempts_created').on(table.createdAt),
   })
 );

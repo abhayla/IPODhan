@@ -100,10 +100,40 @@ export function valueRows(seenFlags, current) {
   const seen = new Set(seenFlags.map(id));
   const rows = new Map();
   for (const f of current.flagged.filter((x) => !seen.has(id(x)))) {
-    if (!rows.has(rowId(f))) rows.set(rowId(f), { id: rowId(f), field: f.key, cause: `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
+    if (!rows.has(rowId(f))) rows.set(rowId(f), { id: rowId(f), field: f.key, cause: f.verdict === 'failed' ? 'rule failed to run' : `shown value judged ${f.verdict} (${f.source})`, ipos: [] });
     rows.get(rowId(f)).ipos.push(f.slug);
   }
   return [...rows.values()].map((r) => finish(r, current.flagged.filter((f) => rowId(f) === r.id).map((f) => f.slug)));
+}
+
+// Requirement 12.6: the page tells a reader "Not stated in the offer document". Disproven when a source the nightly
+// count already reads prints the value. A source not read proves nothing either way, so that claim is only counted.
+const NOT_STATED = 'Not stated in the offer document';
+
+export function falseAbsence(current) {
+  const out = { named: [], noOtherValue: 0, notChecked: 0 };
+  for (const [slug, r] of read(current)) {
+    for (const [field, c] of Object.entries(r.fields)) {
+      if (c.class === 'value' || c.class === 'not_applicable') continue;
+      if (c.reason !== 'NOT_IN_FILING' && c.words !== NOT_STATED) continue;
+      const sources = [c.cg && 'Chittorgarh', c.ipowatch && 'ipowatch'].filter(Boolean);
+      if (sources.length) out.named.push({ slug, segment: r.segment, field, sources });
+      else if (r.chittorgarh === 'read') out.noOtherValue += 1;
+      else out.notChecked += 1;
+    }
+  }
+  return out;
+}
+
+/** One row per field with a claim the last night did not have (D101, D113: a standing one is not new again). */
+export function falseAbsenceRows(before, named) {
+  const seen = new Set((before ?? []).map((n) => `${n.slug}|${n.field}`));
+  const rows = new Map();
+  for (const n of named.filter((x) => !seen.has(`${x.slug}|${x.field}`))) {
+    if (!rows.has(n.field)) rows.set(n.field, { id: `E-npc-${n.field}-false-not-stated`, field: n.field, cause: 'page says "Not stated in the offer document" but another source shows a value', ipos: [] });
+    rows.get(n.field).ipos.push(n.slug);
+  }
+  return [...rows.values()].map((r) => finish(r, named.filter((n) => n.field === r.field).map((n) => n.slug)));
 }
 
 // Above this share of current IPOs with no readable offer document, the value check did not really run.
@@ -119,7 +149,15 @@ export function valueCheck(report) {
   const verdicts = {};
   report.rows.forEach((r) => { verdicts[r.verdict] = (verdicts[r.verdict] ?? 0) + 1; });
   const flagged = report.rows.filter((r) => r.verdict === 'wrong' || r.verdict === 'disputed').map((r) => ({ slug: r.slug, key: r.key, verdict: r.verdict, source: r.source, shown: r.after, note: r.note }));
-  return { state: 'checked', verdicts, ipoWithoutDocument, secondOpinionPages, unread: report.unread ?? [], flagged };
+  // Page rules (row E-nightly-page-rules): a 'wrong' or 'failed' one is flagged like a wrong value, so it gets a row.
+  const pageRules = {};
+  for (const f of report.pageRules ?? []) {
+    if (f.verdict === 'ok') continue;
+    pageRules[f.rule] ??= { wrong: 0, cannot_tell: 0, failed: 0 };
+    pageRules[f.rule][f.verdict] += 1;
+    if (f.verdict !== 'cannot_tell') flagged.push({ slug: f.slug, key: `rule.${f.rule}`, verdict: f.verdict, source: 'page rule', shown: f.shown, note: f.note });
+  }
+  return { state: 'checked', verdicts, ipoWithoutDocument, secondOpinionPages, unread: report.unread ?? [], flagged, pageRules };
 }
 
 /** Reasons this night cannot be trusted. An empty list is the only pass. */

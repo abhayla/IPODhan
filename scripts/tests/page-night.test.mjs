@@ -1,8 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pageText, readSitePage, classify, FIELDS } from '../lib/page-completeness.mjs';
-import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck } from '../lib/page-night.mjs';
+import { compare, counts, rowsFor, problems, mergedPrs, flagLines, snapshot, valueRows, valueCheck, falseAbsence, falseAbsenceRows } from '../lib/page-night.mjs';
 
 const html = fs.readFileSync(new URL('./fixtures/page-completeness/site-atomberg.html', import.meta.url), 'utf8');
 const TILE = '<dt>Lot size</dt><dd>118 shares</dd>';
@@ -80,5 +84,122 @@ test('a value check that read too few offer documents is not a check', () => {
 
 test('the job log carries the result, since the morning routine cannot download the artifact', () => {
   const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
-  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
+  assert.match(workflow, /echo "RESULT_JSON \$\(jq -c '\{generatedAt,ok,problems,versions,newRows,total:\.counts\.total\}' tonight\/result\.json\)"/);
+});
+
+// W12-01, requirement 12.7: the morning advert check reaches the run record and the tracker rows
+function report(record, outcome = 'success') {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'night-'));
+  const cur = join(dir, 'tonight');
+  fs.mkdirSync(cur);
+  fs.writeFileSync(join(cur, 'page-completeness.json'), JSON.stringify({ summary: { pagesRead: 1, currentIpos: 1, base: 'x' }, results: [] }));
+  const args = ['--current', cur, '--out', join(dir, 'out'), '--opening-outcome', outcome];
+  if (record) {
+    fs.writeFileSync(join(dir, 'opening.json'), JSON.stringify(record));
+    args.push('--opening', join(dir, 'opening.json'));
+  }
+  const r = spawnSync('node', [fileURLToPath(new URL('../page-night-report.mjs', import.meta.url)), ...args], { encoding: 'utf8' });
+  return { status: r.status, result: JSON.parse(fs.readFileSync(join(dir, 'out/result.json'), 'utf8')), md: fs.readFileSync(join(dir, 'out/result.md'), 'utf8') };
+}
+const field = (name, status) => ({ field: name, status, shown: 'x', note: '' });
+const opening = (...ipos) => ({ date: '2026-12-30', complete: true, ipos });
+
+test('a difference or blank against the advert gets a tracker row and the record shows every field', () => {
+  const r = report(opening(
+    { slug: 'a', unread: null, fields: [field('price band', 'OK'), field('lot size', 'DIFFERS'), field('P/E', 'NOT CHECKED')] },
+    { slug: 'b', unread: null, fields: [field('lot size', 'DIFFERS'), field('market cap', 'BLANK')] },
+  ));
+  assert.equal(r.status, 0);
+  assert.deepEqual(r.result.newRows.map((x) => [x.id, x.allIpos]), [['E-npc-advert-lot-size-differs', ['a', 'b']], ['E-npc-advert-market-cap-blank', ['b']]]);
+  assert.match(r.md, /a: price band OK, lot size DIFFERS, P\/E NOT CHECKED/);
+});
+
+test('an advert that cannot be read is a failed check with a row', () => {
+  const r = report(opening({ slug: 'c', unread: 'no price band advert', fields: [] }));
+  assert.equal(r.status, 2);
+  assert.match(r.result.problems.join(), /advert.*c/);
+  assert.equal(r.result.pagesOk, true);
+  assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-unread']);
+});
+
+test('no IPO opening is a pass; a check that did not run is not', () => {
+  assert.equal(report(opening()).status, 0);
+  for (const r of [report(null), report(opening(), 'failure')]) {
+    assert.equal(r.status, 2);
+    assert.match(r.result.problems.join(), /advert check did not finish/);
+  }
+});
+
+test('the nightly run carries the advert check, and the report waits for it', () => {
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /opening-day-check\.py/);
+  assert.match(workflow, /needs: \[probe, copies, adverts\]/);
+  assert.match(workflow, /--opening-outcome "\$\{\{ needs\.adverts\.result \}\}"/);
+});
+
+test('rows read before the job was cut off are kept, and the run is red', () => {
+  const r = report({ date: '2026-12-30', complete: false, ipos: [{ slug: 'a', unread: null, fields: [field('lot size', 'DIFFERS')] }] }, 'cancelled');
+  assert.equal(r.status, 2);
+  assert.match(r.result.problems.join(), /advert check did not finish/);
+  assert.deepEqual(r.result.newRows.map((x) => x.id), ['E-npc-advert-lot-size-differs']);
+});
+
+// Requirement 12.6 / 10.4: the page says "Not stated in the offer document" while another source prints the value.
+const SEGMENTS = [['mainboard', 'MAINBOARD'], ['nse-sme', 'SME'], ['bse-sme', 'SME']];
+// The same path as the nightly run: the page's own wording or the API reason, then classify, then the list.
+function claimNight(slug, segment, { cg = false, ipw = false, cgState = 'read', apiReason = 'NOT_IN_FILING', pageHtml = html } = {}) {
+  const ours = readSitePage(pageText(pageHtml), '2026-12-24');
+  const cell = { class: classify({ key: 'lotSize', ours: ours.lotSize, na: null, cg, ipw, apiReason }) };
+  if (cell.class !== 'value') Object.assign(cell, { words: ours.lotSize.words, reason: apiReason, cg, ipowatch: ipw });
+  return { results: [{ slug, segment, chittorgarh: cgState, fields: { lotSize: cell } }] };
+}
+const gone = blanked;
+const said = html.replace(TILE, '<dt>Lot size</dt><dd>Not stated in the offer document</dd>');
+
+for (const [slug, segment] of SEGMENTS) {
+  test(`${slug}: a "Not stated" claim another source disproves is named`, () => {
+    for (const pageHtml of [gone, said]) {
+      const out = falseAbsence(claimNight(slug, segment, { cg: true, pageHtml }));
+      assert.deepEqual(out.named, [{ slug, segment, field: 'lotSize', sources: ['Chittorgarh'] }]);
+    }
+    // the tile says it even if the API reason says otherwise
+    assert.equal(falseAbsence(claimNight(slug, segment, { ipw: true, apiReason: null, pageHtml: said })).named[0].sources[0], 'ipowatch');
+  });
+
+  test(`${slug}: a true absence is not named; a source that is down is not named and is counted`, () => {
+    assert.deepEqual(falseAbsence(claimNight(slug, segment, { pageHtml: gone })), { named: [], noOtherValue: 1, notChecked: 0 });
+    for (const cgState of ['unread', 'no page']) {
+      assert.deepEqual(falseAbsence(claimNight(slug, segment, { cgState, pageHtml: gone })), { named: [], noOtherValue: 0, notChecked: 1 });
+    }
+  });
+}
+
+test('only the "Not stated" claim is listed: a shown value or another reason is not', () => {
+  assert.deepEqual(falseAbsence(claimNight('a', 'SME', { cg: true })).named, []);
+  assert.deepEqual(falseAbsence(claimNight('a', 'SME', { cg: true, apiReason: 'UNCONFIRMED', pageHtml: gone })).named, []);
+});
+
+test('a row only when a claim is new; a standing one is not reported as new again', () => {
+  const two = [...falseAbsence(claimNight('a', 'SME', { cg: true, pageHtml: gone })).named, ...falseAbsence(claimNight('b', 'SME', { cg: true, pageHtml: gone })).named];
+  const rows = falseAbsenceRows([two[0]], two);
+  assert.deepEqual(rows.map((r) => [r.id, r.newIpos, r.allIpos, r.count]), [['E-npc-lotSize-false-not-stated', ['b'], ['a', 'b'], 2]]);
+  assert.deepEqual(falseAbsenceRows(two, two), []);
+  assert.equal(falseAbsenceRows(undefined, two)[0].newIpos.length, 2);
+});
+
+test('the report writes the list, its rows and the job-log line, and keeps the night before out of the new ones', () => {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'night-'));
+  const [cur, prev, out] = ['tonight', 'previous', 'out'].map((n) => join(dir, n));
+  for (const d of [cur, prev]) fs.mkdirSync(d);
+  const current = { summary: { currentIpos: 1, pagesRead: 1 }, ...claimNight('a', 'SME', { cg: true, pageHtml: gone }) };
+  fs.writeFileSync(join(cur, 'page-completeness.json'), JSON.stringify(current));
+  const run = () => spawnSync(process.execPath, [fileURLToPath(new URL('../page-night-report.mjs', import.meta.url)), '--current', cur, '--previous', join(prev, 'page-completeness.json'), '--out', out], { encoding: 'utf8' });
+  const read = () => JSON.parse(fs.readFileSync(join(out, 'result.json'), 'utf8'));
+  const first = run();
+  assert.match(first.stdout, /FALSE_ABSENCE \{"named":\[\{"slug":"a"/);
+  assert.deepEqual(read().newRows.map((r) => r.id), ['E-npc-lotSize-false-not-stated']);
+  assert.match(fs.readFileSync(join(out, 'result.md'), 'utf8'), /a: lotSize \(Chittorgarh shows a value\)/);
+  fs.writeFileSync(join(prev, 'result.json'), JSON.stringify(read()));
+  run();
+  assert.deepEqual([read().newRows, read().falseAbsence.named.length], [[], 1]);
 });

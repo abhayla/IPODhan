@@ -1,5 +1,6 @@
 'use client';
 
+import { useReaderStatus } from '@/components/listing/ipo-status';
 import { IPO, IPOStatus, ListingPerformance, IPOScore, Subscription, FinancialData } from '@/lib/db/types';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { Card, CardContent } from '@/components/ui/card';
@@ -80,9 +81,10 @@ const getStatusDotConfig = (status: IPOStatus) => {
  * - Layer 2 reveals advanced data on hover
  */
 export function IPOCardEnhanced({ ipo, searchQuery, onClick }: IPOCardEnhancedProps) {
+  const status = useReaderStatus(ipo.status, ipo.closeDate);
   const statusConfig = ipo.listingNotConfirmed
     ? { dotColor: 'bg-amber-600', label: 'Listing not confirmed', textColor: 'text-amber-800' }
-    : getStatusDotConfig(ipo.status);
+    : getStatusDotConfig(status);
 
   // Magnetic hover effect for premium feel (200ms transition, 8px max movement)
   const { ref: magneticRef, style: magneticStyle } = useMagneticHover<HTMLDivElement>({

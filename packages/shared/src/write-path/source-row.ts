@@ -61,6 +61,75 @@ export function checkNewFieldCell(name: string, cell: z.infer<typeof fieldCellSh
   return bad ? { code: bad.code === 'CONTRACT_SHAPE' ? 'CONTRACT_SHAPE' : 'WRITE_CHECK', field: name, message: bad.message } : null;
 }
 
+type Cell = z.infer<typeof fieldCellShape>;
+
+// An exchange prints its share count as one number or digits with commas; the field's contract names it the total.
+const shareTotal = (name: string, value: unknown): { total: unknown } | null =>
+  name === 'issue_size_shares' && (typeof value === 'number' || typeof value === 'string')
+    ? { total: typeof value === 'string' ? Number(value.replace(/,/g, '')) : value }
+    : null;
+
+const blankValue = (v: unknown): boolean =>
+  v === null || v === undefined || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && v.length === 0);
+
+/**
+ * The write check of one cell, by itself (requirement 5.3). A web value needs its link and read time (D48), a
+ * document value its line and page number (D36), and every other status carries no value (D25).
+ */
+export function checkSourceCell(
+  name: string,
+  cell: Cell,
+  row: { sourceType: SourceType | null; link?: string | null; readAt?: string | null },
+  context: NewFieldContext = {},
+  flags: WritePathIssue[] = []
+): WritePathIssue | null {
+  const type = row.sourceType;
+  // D13 / D23: an ADMIN or LEGACY cell is justified by a stated reason, not by a quote from a document.
+  if (type === 'ADMIN' || type === 'LEGACY') return checkAdminCell(name, cell);
+  const stated = cell.status === 'STATED';
+  if (stated && blankValue(cell.value) && blankValue(cell.items)) {
+    return { code: 'STATED_VALUE_MISSING', field: name, message: `${name}: STATED needs a value` };
+  }
+  const total = stated && isWebApiSource(type) ? shareTotal(name, cell.value) : null;
+  const checked = total ? { ...cell, value: total } : cell;
+  const issue = checkNewFieldCell(name, checked, row.link, row.readAt, { ...context, sourceType: type }, flags);
+  if (issue || !stated || !type || !DOCUMENT_SOURCE_TYPES.includes(type)) return issue;
+  const located = cell.items?.length ? cell.items.every((i) => i.page) : !!cell.page;
+  return located ? null : { code: 'STATED_LOCATION_MISSING', field: name, message: `${name}: a document value needs its page number` };
+}
+
+// The values read beside a cell, for its cross-checks. Money printed in another unit than rupees is left out.
+function rowContext(fields: SourceRowInput['fields'], type: SourceType | null): NewFieldContext {
+  const stated = Object.entries(fields)
+    .filter(([, c]) => c.status === 'STATED' && (!c.unit || c.unit === 'RUPEE'))
+    .map(([n, c]) => [n, shareTotal(n, c.value) ?? c.value] as const);
+  return { ...newFieldContext(Object.fromEntries(stated)), sourceType: type };
+}
+
+const knownType = (value: string): SourceType | null =>
+  (SOURCE_TYPES as readonly string[]).includes(value) ? (value as SourceType) : null;
+
+/**
+ * The row's cells, each checked alone, for a writer that must not lose an answer to one bad value: a refused
+ * cell becomes FAILED with no value and the others stand.
+ */
+export function checkSourceCells(row: SourceRowInput): { fields: SourceRowInput['fields']; issues: WritePathIssue[] } {
+  const type = knownType(row.sourceType);
+  const context = rowContext(row.fields, type);
+  const issues: WritePathIssue[] = [];
+  const fields: SourceRowInput['fields'] = {};
+  for (const [name, cell] of Object.entries(row.fields)) {
+    const issue = checkSourceCell(name, cell, { sourceType: type, link: row.link, readAt: row.readAt }, context);
+    if (!issue) {
+      fields[name] = cell;
+      continue;
+    }
+    issues.push(issue);
+    fields[name] = { status: 'FAILED', errorCode: issue.code, reason: issue.message, ...(cell.readAt ? { readAt: cell.readAt } : {}) };
+  }
+  return { fields, issues };
+}
+
 export type SourceRowCheck =
   // flags: kept findings, for review (D62). Present only when there is one.
   | { ok: true; row: SourceRowInput; flags?: WritePathIssue[] }
@@ -81,7 +150,7 @@ export function checkSourceRow(raw: unknown): SourceRowCheck {
   const issues: WritePathIssue[] = [];
   const add = (code: WritePathIssue['code'], message: string) => issues.push({ code, message });
   if (!row.ipoId) add('SOURCE_IPO_UNMATCHED', 'no IPO match (D12)');
-  const type = (SOURCE_TYPES as readonly string[]).includes(row.sourceType) ? (row.sourceType as SourceType) : null;
+  const type = knownType(row.sourceType);
   if (!type) add('SOURCE_TYPE_UNKNOWN', `unknown source type ${row.sourceType}`);
   if (!row.link?.trim()) add('SOURCE_LINK_MISSING', 'link missing');
   if (!row.publishedDate && !row.dateUnknown) add('SOURCE_DATE_MISSING', 'published date missing and not marked unknown');
@@ -90,14 +159,9 @@ export function checkSourceRow(raw: unknown): SourceRowCheck {
   }
   if (!row.readAt) add('SOURCE_READ_TIME_MISSING', 'read time missing');
   const flags: WritePathIssue[] = [];
-  const stated = Object.entries(row.fields).filter(([, c]) => c.status === 'STATED').map(([n, c]) => [n, c.value] as const);
-  const context: NewFieldContext = { ...newFieldContext(Object.fromEntries(stated)), sourceType: type };
+  const context = rowContext(row.fields, type);
   for (const [name, cell] of Object.entries(row.fields)) {
-    // D13 / D23: an ADMIN or LEGACY cell is justified by a stated reason, not by a quote from a document.
-    // D48: NSE, BSE and Chittorgarh rows are web/API reads; the row's own link + read time are their provenance.
-    const issue = type === 'ADMIN' || type === 'LEGACY'
-      ? checkAdminCell(name, cell)
-      : checkNewFieldCell(name, cell, row.link, row.readAt, context, flags);
+    const issue = checkSourceCell(name, cell, { sourceType: type, link: row.link, readAt: row.readAt }, context, flags);
     if (issue) issues.push(issue);
   }
   return issues.length === 0 ? { ok: true, row, ...(flags.length ? { flags } : {}) } : { ok: false, issues };

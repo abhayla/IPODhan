@@ -50,6 +50,7 @@ describe('value fill when the reader cannot run', () => {
       pageIsOwn: async () => true,
       loadStored: async () => ({ financialData: null, statements: [], provenance: new Map() }) as never,
       loadFilingPages: async () => [PAGE],
+      loadNewestFilingPages: async () => [PAGE],
       loadFilingReadings: () => {
         throw failure;
       },

@@ -9,6 +9,7 @@
  */
 
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
+import { withServedQuotes } from '@ipodhan/shared/utils/current-quote';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -105,8 +106,11 @@ export async function GET(
 
     // Fetch listing performance
     // §9.2 item 18 / §1.11: a field the IPO's type makes not applicable never reaches a reader.
-    const listingPerformance = servedListingDay(
-      hideNotApplicableRows(ipo, 'listing_performance', await listingPerformanceRepository.findByIPO(ipo.id))
+    const listingPerformance = withServedQuotes(
+      servedListingDay(
+        hideNotApplicableRows(ipo, 'listing_performance', await listingPerformanceRepository.findByIPO(ipo.id))
+      ),
+      new Date()
     );
 
     if (!listingPerformance) {

@@ -3,8 +3,11 @@
 // database, and from other sites only "has a value: yes/no" is kept (never their numbers, never GMP).
 //
 //   node scripts/audit-page-completeness.mjs [--base https://ipodhan.com] [--out dir] [--days 30] [--gate]
+//                                           [--save dir]
 //
 // --days  how long a closed or listed IPO stays "current" (default 30; open and upcoming are always current)
+// --save  keep each page's text (ours and Chittorgarh's) for scripts/page_score.py; keep it outside --out, the
+//         folder a workflow uploads
 // --gate  exit 1 when any field fails. Exit 2 when the run itself cannot be trusted.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -19,6 +22,7 @@ const { values: args } = parseArgs({
     out: { type: 'string', default: 'page-completeness-report' },
     days: { type: 'string', default: '30' },
     gate: { type: 'boolean', default: false },
+    save: { type: 'string' },
   },
 });
 const UA = 'Mozilla/5.0 (compatible; data-completeness-check)';
@@ -83,17 +87,25 @@ async function referenceRows() {
   return out;
 }
 
-async function other(url, site) {
+function save(path, content) {
+  if (args.save) writeFileSync(`${args.save}/${path}`, content);
+}
+
+async function other(url, site, keepAs) {
   if (!url) return { state: 'no page', has: {} };
   const r = await get(url);
   if (!r.body) return { state: r.status === 404 ? 'no page' : 'unread', has: {} };
-  return { state: 'read', has: readOtherSite(pageText(r.body), site, today) };
+  const text = pageText(r.body);
+  if (keepAs) save(keepAs, text);
+  return { state: 'read', has: readOtherSite(text, site, today) };
 }
 
 const ipos = await currentIpos();
 if (ipos.length === 0) { console.error('no current IPO found: the run proves nothing'); process.exit(2); }
 const mapped = attachReferencePages(ipos, await referenceRows());
 const results = [];
+const saved = [];
+if (args.save) for (const d of ['pg', 'cg']) mkdirSync(`${args.save}/${d}`, { recursive: true });
 const unknownWording = new Set();
 for (const ipo of mapped) {
   const page = await get(`${args.base}/ipos/${ipo.slug}`);
@@ -102,11 +114,16 @@ for (const ipo of mapped) {
   const detail = api.data ?? api;
   const reasons = detail.blankReasons ?? detail.ipo?.blankReasons ?? detail.metadata?.blankReasons ?? {};
   const text = pageText(page.body);
+  save(`pg/${ipo.slug}.txt`, text);
+  saved.push({
+    slug: ipo.slug, segment: ipo.segment, exchanges: detail.ipo?.listingExchanges ?? ipo.listingExchanges ?? [],
+    open: day(ipo.openDate), issueType: detail.ipoDetails?.issueType ?? null,
+  });
   const ours = readSitePage(text, today);
   unknownNoteWording(text).forEach((w) => unknownWording.add(w));
   Object.values(ours).forEach((v) => { if (v.unknown) unknownWording.add(v.words); });
   Object.values(reasons).forEach((r) => { const code = r?.reason ?? r; if (typeof code === 'string' && !REASON_TEXT[code]) unknownWording.add(`reason code ${code}`); });
-  const cg = await other(ipo.verifierUrl, 'cg');
+  const cg = await other(ipo.verifierUrl, 'cg', `cg/${ipo.slug}.txt`);
   const ipw = await other(`https://ipowatch.in/${ipo.slug.replace(/-ltd$|-limited$/, '')}-ipo-details/`, 'ipowatch');
   const ctx = {
     today, segment: ipo.segment, status: ipo.status, openDate: day(ipo.openDate), listingDate: day(ipo.listingDate),
@@ -125,6 +142,8 @@ for (const ipo of mapped) {
   results.push({ slug: ipo.slug, status: ipo.status, segment: ipo.segment, chittorgarh: cg.state, ipowatch: ipw.state, fields, anchorList: anchorListProblems(page.body), snapshot: snapshot(detail) });
   await sleep(200);
 }
+
+save('ipos.json', JSON.stringify(saved));
 
 const read = results.filter((r) => r.fields);
 const empty = () => Object.fromEntries(CLASSES.map((c) => [c, 0]));

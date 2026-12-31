@@ -152,3 +152,21 @@ describe('IpoStatusChip clock (OD-220): first render is the day rule, then the c
     }
   });
 });
+
+describe('requirement 9.3: the label never says open after bidding has ended', () => {
+  const row = { openDate: '2026-12-13', closeDate: '2026-12-15', status: 'OPEN' };
+
+  it('a stale status job: stored OPEN the day after the close day reads Closed', () => {
+    expect(getDisplayStatus(row, Date.parse('2026-12-16T03:00:00Z')).status).toBe('closed');
+  });
+
+  it('a row served as CLOSED on its close day reads Closed before the browser clock is read', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-15T11:31:00Z'));
+      expect(getDisplayStatus({ ...row, status: 'CLOSED' }).status).toBe('closed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

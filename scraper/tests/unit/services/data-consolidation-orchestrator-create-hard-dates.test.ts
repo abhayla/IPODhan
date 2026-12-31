@@ -52,13 +52,15 @@ describe('orchestrator create door, hard dates (OD-202)', () => {
     expect(h.created[0].listingDate).toBeUndefined();
   });
 
-  it('CHITTORGARH, UPCOMING: all three dates dropped', async () => {
-    const row = { ...closedRow, status: 'UPCOMING', openDate: '2027-01-20', closeDate: '2027-01-24', listingDate: '2027-01-28' };
+  it('CHITTORGARH, UPCOMING: keeps open and close date from the first read, drops listing date', async () => {
+    // IST calendar days from now, so the window never falls into the past.
+    const day = (offset: number) => new Date(Date.now() + 330 * 60_000 + offset * 86_400_000).toISOString().slice(0, 10);
+    const row = { ...closedRow, status: 'UPCOMING', openDate: day(3), closeDate: day(7), listingDate: day(11) };
     const h = build(row);
     await h.orchestrator.consolidatedUpsertIPO(row as any, 'CHITTORGARH', 100, null);
     expect(h.created).toHaveLength(1);
-    expect(h.created[0].openDate).toBeUndefined();
-    expect(h.created[0].closeDate).toBeUndefined();
+    expect(String(h.created[0].openDate).slice(0, 10)).toBe(day(3));
+    expect(String(h.created[0].closeDate).slice(0, 10)).toBe(day(7));
     expect(h.created[0].listingDate).toBeUndefined();
   });
 

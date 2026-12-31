@@ -12,6 +12,7 @@ export * from './write-gate';
 export * from './rank-rules';
 export * from './legacy-rows';
 export * from './source-row-store';
+export { dbLimitsLoader } from './field-rule-shadow';
 export * from './winner';
 export * from './shadow-winner-compare';
 export * from './db-lock';

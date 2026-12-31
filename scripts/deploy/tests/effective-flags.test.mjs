@@ -63,3 +63,11 @@ test('a switch proven in production with no line is on in both slots; a false li
   assert.deepEqual(compareSlots(src, '', ''), []);
   assert.deepEqual(compareSlots(src, '', 'ENABLE_PROVEN=false\n').map((x) => [x.flag, x.staging, x.prod]), [['ENABLE_PROVEN', 'on', 'off']]);
 });
+
+test('early-page join: the pre-flight sees the site difference in the real code and the real list accepts it (W1-20)', () => {
+  const src = fs.readFileSync('scraper/src/config/feature-flags.ts', 'utf8');
+  const diff = compareSlots(src, '', '').find((d) => d.flag === 'ENABLE_EARLY_PAGE_JOIN');
+  assert.deepEqual(diff, { flag: 'ENABLE_EARLY_PAGE_JOIN', staging: 'on', prod: 'off', slotAware: true });
+  const accepted = JSON.parse(fs.readFileSync('docs/ops/accepted-flag-differences.json', 'utf8')).find((e) => e.flag === diff.flag);
+  assert.deepEqual([accepted?.staging, accepted?.prod], [diff.staging, diff.prod]);
+});

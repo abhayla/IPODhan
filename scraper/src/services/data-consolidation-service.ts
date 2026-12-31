@@ -22,12 +22,15 @@
  * - Redis caching for frequently accessed data
  */
 
+import { statedNoticeBeatsList } from './stated-pull-notice.js';
 import type {
   ScraperSource,
   FieldRules,
 } from '../config/field-priority-matrix';
 import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } from '@ipodhan/shared/write-path';
 import { judgeByOwnersOrder } from './rank-order-live.js';
+import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories';
+import { refusesLiveIdentityChange } from './live-same-ipo-rules.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
@@ -66,7 +69,12 @@ import logger from '../utils/logger.js';
 import { resolveTradingHolidays, type TradingCalendar } from './trading-calendar.js';
 import type { FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { OUTCOME_CODE, outcomeCategoryOf, outcomeCodeNameOf } from './consolidation-outcome-codes.js';
+import { sql } from 'drizzle-orm';
+import { decideHardDate, exchangeOrder, hardDatePlace, type Exchange } from '../utils/hard-date-order.js';
+import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import {
+  DATE_DIFFERS_SOURCE_ORDER,
   SOURCE_CHANGED_OWN_VALUE,
   UNTRACKED_STORED_VALUE_DIFFERS,
   isBehaviourConflict,
@@ -81,6 +89,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { statusRunsAheadOfWindow, type StoredBiddingDates } from './website-status-guard.js';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { documentBidDateRefused } from './document-bid-date-guard.js';
 import { validateFieldValue, type ValidationRule } from './field-extraction-validation.js';
@@ -225,6 +234,7 @@ export interface DeferredProvenanceWrite {
   confirmations?: number;
   previousValue?: any;
   previousSource?: ScraperSource;
+  takeOverSource?: boolean;
 }
 
 /**
@@ -242,6 +252,8 @@ export interface ConsolidateIPODataInput {
    * Only the field-plan walk sets it, and only after reading the open queue item.
    */
   planRankWinnerFields?: readonly string[];
+  /** Requirement 1.9: set only by the pull-notice check (see `stated-pull-notice.ts`). */
+  statedPullNotice?: boolean;
   /**
    * F-233: a stored value with NO field_sources row has an unknown owner. When set, such a value is KEPT
    * (an equal value is still confirmed) -- the field-plan walk sets it for an answer that is not the
@@ -569,52 +581,6 @@ export function isPriorityLossReason(reason: unknown): boolean {
   return outcomeCodeNameOf(reason) !== null && outcomeCategoryOf(reason) === 'KEEP';
 }
 
-const DATE_FIELDS_WITH_TZ_TIEBREAK = new Set<string>(['openDate', 'closeDate']);
-
-/**
- * T-328 interim tie-break for the known NSE timezone-parsing signature
- * (root cause owned by T-327, `nse-api-client.ts`): when NSE and a non-NSE
- * source disagree on a date field by EXACTLY one calendar day, prefer the
- * non-NSE value rather than falling through to HOLD — this is a resolvable
- * case, not a genuine dispute. Returns null when the delta isn't the 1-day
- * signature (falls through to normal resolution / HOLD).
- *
- * REMOVAL CONDITION: once T-327 fixes nse-api-client.ts's date parsing, this
- * branch should stop triggering (NSE will report the correct date and the
- * two sources will agree, hitting the Case-2 equivalence path upstream
- * instead). Re-run the Lumino-shape RED test in
- * scraper/tests/unit/services/data-consolidation-hold-disputed.test.ts after
- * T-327 lands — it should still pass (this tie-break simply won't fire), and
- * once confidently dead, delete this function and DATE_FIELDS_WITH_TZ_TIEBREAK.
- */
-function resolveTzSignatureTiebreak(
-  fieldName: string,
-  existingValue: any,
-  existingSource: ScraperSource,
-  incomingValue: any,
-  incomingSource: ScraperSource
-): { chosenValue: any; chosenSource: ScraperSource } | null {
-  if (!DATE_FIELDS_WITH_TZ_TIEBREAK.has(fieldName)) return null;
-  if (existingSource !== 'NSE' && incomingSource !== 'NSE') return null;
-  if (existingSource === incomingSource) return null;
-
-  // W-160b: was `new Date(existingValue/incomingValue)` — a bound local-TZ
-  // parse of raw date strings (T-327 class); `toUtcEpochMs` computes the
-  // UTC instant explicitly and never re-parses via `new Date(rawString)`.
-  const existingMs = toUtcEpochMs(existingValue);
-  const incomingMs = toUtcEpochMs(incomingValue);
-  if (existingMs === null || incomingMs === null) return null;
-
-  const deltaDays = Math.abs(existingMs - incomingMs) / (24 * 60 * 60 * 1000);
-  if (Math.abs(deltaDays - 1) > 1e-6) return null;
-
-  // Prefer whichever side is NOT NSE.
-  return existingSource === 'NSE'
-    ? { chosenValue: incomingValue, chosenSource: incomingSource }
-    : { chosenValue: existingValue, chosenSource: existingSource };
-}
-
-
 /**
  * `field_sources.previous_value` is a text column; `String(['BSE','NSE'])`
  * writes the lossy `BSE,NSE`, so objects/arrays are JSON-encoded (matching how
@@ -729,10 +695,23 @@ export function fallbackDoorMayReplaceStoredValue(params: {
   ipoStatus: string | null | undefined;
   storedValue: unknown;
   incomingValue: unknown;
+  storedDates?: StoredBiddingDates;
+  storedName?: unknown;
+  incomingName?: unknown;
 }): { allowed: boolean; reason: string } {
   const { fieldName, holderSource, incomingSource } = params;
+  if (refusesLiveIdentityChange({
+    field: fieldName, incoming: incomingSource, proven: exchangeRevisionProvenFor(params.ipoId),
+    storedValue: params.storedValue, incomingValue: params.incomingValue,
+    storedName: params.storedName, incomingName: params.incomingName,
+  })) {
+    return { allowed: false, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO };
+  }
   if (fieldName === 'status' && incomingSource !== 'ADMIN' && isBackwardMove(params.storedValue, params.incomingValue)) {
     return { allowed: false, reason: 'BACKWARD_STATUS_NEEDS_EVIDENCE' };
+  }
+  if (fieldName === 'status' && statusRunsAheadOfWindow(incomingSource, params.incomingValue, params.storedDates ?? {})) {
+    return { allowed: false, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES };
   }
   // This door does not know the document type, so it refuses even a later advertisement date; the next consolidated write decides.
   if (
@@ -1733,6 +1712,8 @@ export class DataConsolidationService {
         segment: heldDates.segment,
       };
 
+      const designatedExchange = await this.readDesignatedExchange(input);
+
       // #1256: the field_sources rows the forward-only status rule reads (spec row 8, OD-83),
       // collected once per call from the rows already loaded above — `ipos` singleton row only.
       const ladderEvidence: StatusEvidence[] =
@@ -1815,6 +1796,30 @@ export class DataConsolidationService {
           continue;
         }
 
+        // Ahead of every branch, the untracked one included: who the page is about is not an unproven record's to change.
+        if (
+          input.tableName === 'ipos' &&
+          refusesLiveIdentityChange({
+            field: fieldName,
+            incoming: input.source,
+            storedValue: input.existingData?.[fieldName],
+            incomingValue,
+            storedName: input.existingData?.companyName,
+            incomingName: input.incomingData.companyName,
+            proven: exchangeRevisionProvenFor(input.ipoId),
+          })
+        ) {
+          result.fieldResults.push(await this.holdUnprovenValue({
+            ipoId: input.ipoId, fieldName, incomingSource: input.source, incomingValue,
+            existingSource: existingSourceMap.get(fieldName)?.source ?? input.source,
+            existingValue: input.existingData?.[fieldName],
+            tracked: existingSourceMap.has(fieldName),
+          }));
+          result.conflictsDetected++;
+          result.conflictsBySeverity.CRITICAL++;
+          continue;
+        }
+
         try {
           const fieldResult = await this.consolidateField({
             incoming,
@@ -1861,6 +1866,8 @@ export class DataConsolidationService {
             // ipoType resolution above already uses.
             listingExchanges: storedExchanges ?? input.incomingData?.listingExchanges ?? null,
             planRankWins: input.planRankWinnerFields?.includes(fieldName) ?? false,
+            statedPullNotice: input.statedPullNotice ?? false,
+            designatedExchange,
             keepUntrackedStoredValue: input.keepUntrackedStoredValue ?? false,
           });
 
@@ -2009,6 +2016,8 @@ export class DataConsolidationService {
   private async consolidateField(params: {
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    statedPullNotice?: boolean;
+    designatedExchange?: string | null;
     /** F-233: see `ConsolidateIPODataInput.keepUntrackedStoredValue`. */
     keepUntrackedStoredValue?: boolean;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
@@ -2709,6 +2718,33 @@ export class DataConsolidationService {
         }
       }
 
+      // Requirement 1.5: on a live IPO's open and close date the one exception to the rule below: a source
+      // higher in the order that states the stored date takes it over, so a source between the two
+      // cannot replace a date the higher one states.
+      const order = this.dateOrderFor(params);
+      if (order && existingSource) {
+        await this.resolveOpenRows(ipoId, tableName, rowKey, fieldName, existingSource, (row) =>
+          row.resolutionReason === DATE_DIFFERS_SOURCE_ORDER && row.source2 === incomingSource
+        );
+        if (
+          decideHardDate(existingSource, incomingSource, order.own, order.listed) === 'REPLACE' &&
+          hardDatePlace(incomingSource, order.own, order.listed) < hardDatePlace(existingSource, order.own, order.listed)
+        ) {
+          await this.trackFieldSource({
+            sink: params.provenanceSink,
+            incoming: params.incoming,
+            ipoId,
+            tableName,
+            rowKey,
+            fieldName,
+            value: existingValue,
+            source: incomingSource,
+            takeOverSource: true,
+          });
+          return { fieldName, finalValue: existingValue, chosenSource: incomingSource, hadConflict: false };
+        }
+      }
+
       // OD-73 (owner, 2026-09-23): "An identical incoming value is never written and never
       // re-stamps provenance." This branch used to re-write the `field_sources` row as an F6
       // "confirmation" whenever a DIFFERENT source repeated the stored value — on every cycle,
@@ -2768,11 +2804,53 @@ export class DataConsolidationService {
         evidence: params.ladderEvidence ?? [],
       });
       if (refused) return refused;
+
+      const stored = { openDate: params.heldDates?.openDate, closeDate: params.heldDates?.closeDate };
+      if (statusRunsAheadOfWindow(incomingSource, incomingValue, stored)) {
+        logger.warn(
+          { counter: 'website_status_ahead_of_dates', ipoId, from: storedValue, to: incomingValue, source: incomingSource, ...stored },
+          'website status refused: the stored bidding dates do not support it'
+        );
+        const keptSource = existingSource ?? incomingSource;
+        // Spec row 8: a status that contradicts the dates is a conflict (same shape as BACKWARD_STATUS_KEPT).
+        if (FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode && keptSource !== incomingSource) {
+          try {
+            await this.dataConflictsRepository.upsertConflict({
+              ipoId,
+              tableName,
+              rowKey,
+              fieldName,
+              source1: keptSource,
+              value1: String(storedValue),
+              source2: incomingSource,
+              value2: String(incomingValue),
+              resolvedSource: keptSource,
+              resolutionReason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES,
+              severity: 'WARNING',
+            });
+          } catch (error) {
+            logger.warn(
+              { ipoId, error: error instanceof Error ? error.message : String(error) },
+              'STATUS_AHEAD_OF_DATES conflict row not written (non-fatal)'
+            );
+          }
+        }
+        return {
+          fieldName,
+          finalValue: storedValue,
+          chosenSource: keptSource,
+          hadConflict: false,
+          rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.STATUS_AHEAD_OF_DATES }],
+        };
+      }
     }
 
     // Case 3: Conflict detected - resolve based on priority
     const conflict = await this.resolveConflict({
       planRankWins: params.planRankWins,
+      statedPullNotice: params.statedPullNotice,
+      designatedExchange: params.designatedExchange,
+      segment: params.segment,
       incoming: params.incoming,
       provenanceSink: params.provenanceSink,
       ipoId,
@@ -2807,6 +2885,109 @@ export class DataConsolidationService {
    * provenance repository writes to. 'UNKNOWN' when that database is not reachable from here or the
    * read fails — the caller then keeps POSTPONED (fail closed).
    */
+  /** D27: the RHP's designated exchange of a live mainboard IPO, read only when a date is offered. */
+  private async readDesignatedExchange(input: ConsolidateIPODataInput): Promise<string | null> {
+    const exec = this.fieldSourcesRepository?.db;
+    const hasDate = 'openDate' in input.incomingData || 'closeDate' in input.incomingData;
+    if (!hasDate || input.ipoId === 'new' || input.existingData?.segment !== 'MAINBOARD' ||
+        !LIVE_STATUSES.has(input.existingData?.status) || !exec || typeof exec.execute !== 'function') {
+      return null;
+    }
+    try {
+      const res: any = await exec.execute(sql`SELECT designated_exchange AS "designatedExchange" FROM ipo_details WHERE ipo_id = ${input.ipoId}::uuid`);
+      return (res?.rows ?? res ?? [])[0]?.designatedExchange ?? null;
+    } catch (error) {
+      logger.warn({ ipoId: input.ipoId, error: error instanceof Error ? error.message : String(error) }, 'designated exchange unreadable - default exchange order used');
+      return null;
+    }
+  }
+
+  /**
+   * The first exchange and the listed ones for this IPO's open and close date, or null when the order
+   * does not apply. A mainboard IPO can list on both, so an exchange that is reading counts as one it lists on: a row
+   * first made from BSE's list does not put BSE ahead of NSE.
+   */
+  private dateOrderFor(params: {
+    tableName: string; fieldName: string; ipoStatus?: string; segment?: string | null;
+    listingExchanges?: readonly string[] | null; designatedExchange?: string | null; incomingSource: string;
+  }): { own: Exchange; listed: string[] } | null {
+    if (params.tableName !== 'ipos' || (params.fieldName !== 'openDate' && params.fieldName !== 'closeDate')) return null;
+    if (!params.ipoStatus || !LIVE_STATUSES.has(params.ipoStatus)) return null;
+    const listed = params.listingExchanges ?? [];
+    const reading = params.segment === 'MAINBOARD' && EXCHANGE_SOURCES.has(params.incomingSource as ScraperSource);
+    const known = reading ? [...new Set([...listed, params.incomingSource])] : [...listed];
+    return { own: exchangeOrder({ ...params, listingExchanges: known })[0], listed: known };
+  }
+
+  /**
+   * Requirement 1.5 (D202): what the source order says about a date offered against a stored one. null
+   * leaves the older rules in charge: not a live IPO's date, an admin, two documents, a winner that would
+   * put the timetable out of order, or a stored pair that is already impossible and the offer repairs.
+   */
+  private orderedDateVerdict(params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]): 'REPLACE' | 'KEEP' | null {
+    const order = this.dateOrderFor(params);
+    if (!order || !params.existingSource) return null;
+    const verdict = decideHardDate(params.existingSource, params.incomingSource, order.own, order.listed);
+    const possible = (d?: { openDate: any; closeDate: any; listingDate: any; segment: any }) =>
+      !d || datesSatisfyOrderInvariant(d.openDate, d.closeDate, d.listingDate, d.segment);
+    if (verdict === 'REPLACE' && !possible(params.incomingDates)) return null;
+    // A website's one-off odd window stays held: the same test a new row's dates pass (OD-202).
+    if (verdict === 'REPLACE' && hardDatePlace(params.incomingSource, order.own, order.listed) === 3 && !this.websiteDateIsPlausible(params)) {
+      return null;
+    }
+    if (!possible(params.heldDates) && possible(params.incomingDates)) return null;
+    return verdict;
+  }
+
+  private websiteDateIsPlausible(params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]): boolean {
+    // The day of the reading itself, so the answer does not depend on when it is judged.
+    const today = istDayIso(params.scrapedAt);
+    const { openDate, closeDate } = params.incomingDates ?? { openDate: undefined, closeDate: undefined };
+    // With one date unknown there is no window to judge, only the offered day.
+    const keep = hardDatesToKeepOnCreate(
+      params.incomingSource,
+      { status: params.ipoStatus, openDate: openDate || closeDate, closeDate: closeDate || openDate },
+      today
+    );
+    if (!keep[params.fieldName as 'openDate' | 'closeDate']) return false;
+    const offered = toEpochDay(params.incomingValue);
+    return !(params.fieldName === 'openDate' && params.ipoStatus === 'UPCOMING' && offered !== null && offered < toEpochDay(today)!);
+  }
+
+  /**
+   * A date the order decided leaves no dispute behind: an open one would stop the status updater from
+   * following the shown close date. A lower source's differing date is kept as one admin-list row.
+   */
+  private async recordOrderedDate(
+    params: Parameters<DataConsolidationService['resolveConflictByRules']>[0],
+    verdict: 'REPLACE' | 'KEEP'
+  ): Promise<void> {
+    const { ipoId, tableName, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
+    const rowKey = params.rowKey ?? '';
+    const winner = verdict === 'REPLACE' ? incomingSource : existingSource;
+    await this.resolveOpenRows(ipoId, tableName, rowKey, fieldName, winner, (row) =>
+      isBehaviourConflict(row) || (verdict === 'REPLACE' && row.resolutionReason === DATE_DIFFERS_SOURCE_ORDER)
+    );
+    if (verdict === 'REPLACE' || this.currentShadowMode) return;
+    try {
+      await this.dataConflictsRepository.upsertConflict({
+        ipoId,
+        tableName,
+        rowKey,
+        fieldName,
+        source1: existingSource,
+        value1: serializeFieldValue(existingValue),
+        source2: incomingSource,
+        value2: serializeFieldValue(incomingValue),
+        resolvedSource: existingSource,
+        resolutionReason: DATE_DIFFERS_SOURCE_ORDER,
+        severity: 'INFO',
+      });
+    } catch (error) {
+      logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, 'could not record the differing date');
+    }
+  }
+
   private async readPostponedRelaunchState(ipoId: string): Promise<'NOT_POSTPONED' | 'RELAUNCHED' | 'NO_RELAUNCH' | 'UNKNOWN'> {
     const exec = this.fieldSourcesRepository?.db;
     if (!exec || typeof exec.execute !== 'function') return 'UNKNOWN';
@@ -2934,6 +3115,27 @@ export class DataConsolidationService {
    * itself still applies. Returns null when neither escape fires (the
    * caller falls through to the ordinary HOLD).
    */
+  private async resolveOpenRows(ipoId: string, tableName: string, rowKey: string, fieldName: string, winner: ScraperSource,
+    matches: (row: any) => boolean
+  ): Promise<void> {
+    if (this.currentShadowMode) return;
+    try {
+      const open = ((await this.dataConflictsRepository.findUnresolvedForIPO(ipoId)) ?? []).filter(
+        (row: any) =>
+          row.tableName === tableName && (row.rowKey ?? '') === rowKey && row.fieldName === fieldName && matches(row)
+      );
+      for (const row of open) {
+        await this.dataConflictsRepository.resolveConflict(row.id, {
+          resolvedSource: winner,
+          resolutionReason: OUTCOME_CODE.SOURCE_PRIORITY,
+          resolvedBy: 'SYSTEM',
+        });
+      }
+    } catch (error) {
+      console.error('[DataConsolidation] Failed to resolve open date rows (non-fatal):', error);
+    }
+  }
+
   private async resolveHighValueHoldEscape(params: {
     ipoId: string;
     tableName: string;
@@ -3121,6 +3323,7 @@ export class DataConsolidationService {
     params: Parameters<DataConsolidationService['resolveConflictByRules']>[0]
   ): Promise<FieldConsolidationResult> {
     const { ipoId, fieldName, existingSource, incomingSource, existingValue, incomingValue } = params;
+    if (statedNoticeBeatsList(params)) return this.resolveConflictByRules({ ...params, ownersWinner: 'INCOMING' });
     if (exchangeHasNoValue(fieldName, incomingSource, this.currentValidationContext.offeringType)) return this.resolveConflictByRules({ ...params, ownersWinner: 'EXISTING' });
     const judged = await judgeByOwnersOrder({
       ipoId,
@@ -3175,6 +3378,9 @@ export class DataConsolidationService {
     ownersWinner?: OrderWinner;
     /** OD-144: see `ConsolidateIPODataInput.planRankWinnerFields`. */
     planRankWins?: boolean;
+    statedPullNotice?: boolean;
+    designatedExchange?: string | null;
+    segment?: string | null;
     /** #993: the incoming caller's lineage (see `ConsolidateIPODataInput.incomingLineage`). */
     incoming?: IncomingLineage;
     /** OD-131: collect provenance writes here instead of writing them (`deferProvenance`). */
@@ -3269,8 +3475,16 @@ export class DataConsolidationService {
     // hold; it is the answer OD-142 waits for.
     const planRankWins = params.planRankWins === true && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
     const ownersWinner = params.ownersWinner;
-    if (ownersWinner === 'HELD') return this.holdExchangeAgainstDocument(params);
+    const ordered = this.orderedDateVerdict(params);
+    if (ordered) {
+      chosenSource = ordered === 'REPLACE' ? incomingSource : existingSource;
+      chosenValue = ordered === 'REPLACE' ? incomingValue : existingValue;
+      resolutionReason = existingSource === incomingSource ? OUTCOME_CODE.SAME_SOURCE_REFRESH : OUTCOME_CODE.SOURCE_PRIORITY;
+      tiebreakResolved = true;
+    }
+    if (!ordered && ownersWinner === 'HELD') return this.holdExchangeAgainstDocument(params);
     if (
+      !ordered &&
       !ownersWinner &&
       !planRankWins &&
       HIGH_VALUE_LIVE_FIELDS.has(fieldName) &&
@@ -3280,14 +3494,6 @@ export class DataConsolidationService {
       existingSource !== 'ADMIN' &&
       incomingSource !== 'ADMIN'
     ) {
-      const tiebreak = resolveTzSignatureTiebreak(
-        fieldName,
-        existingValue,
-        existingSource,
-        incomingValue,
-        incomingSource
-      );
-
       // W-160: the HOLD below is right to protect a published value against
       // ONE disagreeing source, but must yield when either (a) NSE and BSE —
       // the two primary exchanges — independently agree with each other on
@@ -3308,26 +3514,19 @@ export class DataConsolidationService {
         segment: undefined,
       };
 
-      const holdEscape = tiebreak
-        ? null
-        : await this.resolveHighValueHoldEscape({
-            ipoId,
-            tableName,
-            rowKey,
-            fieldName,
-            incomingValue,
-            incomingSource,
-            rules,
-            heldDates,
-            incomingDates,
-          });
+      const holdEscape = await this.resolveHighValueHoldEscape({
+        ipoId,
+        tableName,
+        rowKey,
+        fieldName,
+        incomingValue,
+        incomingSource,
+        rules,
+        heldDates,
+        incomingDates,
+      });
 
-      if (tiebreak) {
-        chosenSource = tiebreak.chosenSource;
-        chosenValue = tiebreak.chosenValue;
-        resolutionReason = OUTCOME_CODE.TZ_SIGNATURE_TIEBREAK_PREFER_NON_NSE;
-        tiebreakResolved = true;
-      } else if (holdEscape) {
+      if (holdEscape) {
         chosenSource = holdEscape.chosenSource;
         chosenValue = holdEscape.chosenValue;
         resolutionReason = holdEscape.resolutionReason;
@@ -3689,7 +3888,9 @@ export class DataConsolidationService {
     // has no refresh right — under its own reason and INFO severity. Every other same-source
     // resolution (a granted refresh, a time-based update) stays out of the table (T-286).
     const selfChange = resolutionReason === SOURCE_CHANGED_OWN_VALUE;
+    if (ordered) await this.recordOrderedDate(params, ordered);
     if (
+      !ordered &&
       FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION &&
       !this.currentShadowMode &&
       // OD-144: the OD-142 queue item already records the kept value and its source; a planned
@@ -3803,6 +4004,53 @@ export class DataConsolidationService {
     };
   }
 
+  /** Keeps the stored `ipos` value and records the difference for the admin. */
+  private async holdUnprovenValue(params: {
+    ipoId: string;
+    fieldName: string;
+    existingSource: ScraperSource;
+    existingValue: unknown;
+    incomingSource: ScraperSource;
+    incomingValue: unknown;
+    /** False when the stored value has no provenance, so `existingSource` is only the incoming one. */
+    tracked: boolean;
+  }): Promise<FieldConsolidationResult> {
+    const { ipoId, fieldName, existingSource, existingValue, incomingSource, incomingValue } = params;
+    const reason = OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO;
+    // W-79: the table refuses a row naming one source twice unless it carries one of these two reasons (OD-75).
+    const holder = existingSource === incomingSource ? undefined : existingSource;
+    const recordedAs = holder
+      ? reason
+      : params.tracked ? SOURCE_CHANGED_OWN_VALUE : UNTRACKED_STORED_VALUE_DIFFERS;
+    if (!this.currentShadowMode) {
+      try {
+        await this.dataConflictsRepository.upsertConflict({
+          ipoId, tableName: 'ipos', rowKey: '', fieldName,
+          source1: existingSource,
+          value1: existingValue === null || existingValue === undefined ? null : serializeFieldValue(existingValue),
+          source2: incomingSource,
+          value2: serializeFieldValue(incomingValue),
+          resolvedSource: existingSource,
+          resolutionReason: recordedAs,
+          severity: 'CRITICAL',
+        });
+      } catch (error) {
+        logger.error({ ipoId, fieldName, cause: error instanceof Error ? error.message : String(error) }, '[live hold] could not record the difference');
+      }
+    }
+    return {
+      fieldName,
+      finalValue: existingValue,
+      chosenSource: existingSource,
+      hadConflict: true,
+      conflictSeverity: 'CRITICAL',
+      conflictReason: reason,
+      rejectedSources: [{ source: incomingSource, value: incomingValue, reason: OUTCOME_CODE.HELD_UNPROVEN_SAME_IPO }],
+      // A blank stays blank: nothing here may write it back.
+      notAWrite: existingValue === null || existingValue === undefined,
+    };
+  }
+
   /**
    * Track field source for audit trail
    */
@@ -3822,6 +4070,8 @@ export class DataConsolidationService {
     confirmations?: number;
     previousValue?: any;
     previousSource?: ScraperSource;
+    /** Requirement 1.5: the value is unchanged; only its source moves up the order. */
+    takeOverSource?: boolean;
     /** OD-131: when set, the write is collected here instead of written (`deferProvenance`). */
     sink?: DeferredProvenanceWrite[];
   }): Promise<void> {
@@ -3856,6 +4106,7 @@ export class DataConsolidationService {
       const policyOrigin = computePolicyOrigin(params.fieldName, params.tableName);
 
       await this.fieldSourcesRepository.trackFieldUpdate({
+        ...(params.takeOverSource ? { takeOverSource: true } : {}),
         ipoId: params.ipoId,
         tableName: params.tableName,
         fieldName: params.fieldName,

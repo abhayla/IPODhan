@@ -75,4 +75,10 @@ describe.skipIf(!DATABASE_URL)('the registrar contact an offer document printed'
     await repo().fillRegistrarContact(IPO, row({ name: 'KFin Technologies Limited', normalizedName: 'kfin technologies', phone: '1' }));
     expect(await stored()).toHaveLength(1);
   });
+
+  it('adds the row for this IPO when the caller passes no IPO id (the persister does not)', async () => {
+    const { ipoId: _omitted, ...noId } = printed;
+    await repo().fillRegistrarContact(IPO, noId as IpoIntermediaryInsert);
+    expect((await stored())[0]).toMatchObject({ ipoId: IPO, phone: printed.phone });
+  });
 });

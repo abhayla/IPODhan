@@ -45,6 +45,31 @@ function isoDate(v) {
   return m ? m[1] : null;
 }
 
+// D223: the comparison covers open, upcoming and closed-within-7-days IPOs only. This is the one home of the window.
+export const CLOSED_WITHIN_DAYS = 7;
+
+const IST_OFFSET_MS = 330 * 60_000;
+
+/** The earliest last-bid day (an IST date) that is still inside the window. */
+export function windowStart(now) {
+  return new Date(now.getTime() + IST_OFFSET_MS - CLOSED_WITHIN_DAYS * 86_400_000).toISOString().slice(0, 10);
+}
+
+/**
+ * Whether a reference row, site row or stored result is inside the window. A site row the site itself shows as
+ * open or upcoming is inside whatever its dates say; a row with no date at all is not.
+ */
+export function isCurrentIpo(row, since) {
+  if (row?.status === 'OPEN' || row?.status === 'UPCOMING') return true;
+  const lastBid = isoDate(row?.closeDate) ?? isoDate(row?.openDate) ?? isoDate(row?.listingDate);
+  return lastBid !== null && lastBid >= since;
+}
+
+/** Keep the invariants of in-window site rows; a shared reference page counts when either row is inside. */
+export function currentInvariants(invariants, slugs) {
+  return invariants.filter((v) => slugs.has(v.slug) || (v.check === 'duplicate_reference_page' && slugs.has(/ as (\S+)$/.exec(String(v.detail ?? ''))?.[1])));
+}
+
 /** "184.00 to 194.00" -> [184, 194]; "95.00" -> [95, 95]; "" -> [null, null]. */
 export function parsePrice(text) {
   const parts = String(text ?? '')
@@ -192,10 +217,14 @@ export function attachReferencePages(siteRows, refs) {
 }
 
 const KPI_JUDGED_FLOOR = 0.8;
+// The D223 window holds a handful of closed pages, some with no KPI table: a share is noise there, so a small
+// sample fails only when nothing at all was judged. Unread pages fail by name whatever the sample.
+const KPI_FLOOR_MIN_SAMPLE = 20;
 
 /** A KPI check that judged almost nothing proves nothing: it must fail, not pass silently. */
 export function kpiCoverageShortfall({ total, judged }) {
   if (total === 0 || judged >= total * KPI_JUDGED_FLOOR) return null;
+  if (total < KPI_FLOOR_MIN_SAMPLE && (judged > 0 || total < 3)) return null;
   return `KPI check judged ${judged} of ${total} CLOSED/LISTED pages, under ${KPI_JUDGED_FLOOR * 100}%`;
 }
 
@@ -515,9 +544,24 @@ export function failureItems(report) {
   for (const v of report?.invariants ?? []) {
     // The duplicate check names whichever row the list returned second; the page is the identity.
     const page = v.check === 'duplicate_reference_page' ? /page (\d+)/.exec(String(v.detail ?? ''))?.[1] : null;
-    items.set(`invariant ${v.check} | ${page ? `page ${page}` : v.slug}`, { label: v.slug });
+    items.set(`invariant ${v.check} | ${page ? `page ${page}` : v.slug}`, { label: v.slug, detail: page ? null : (v.detail ?? null) });
   }
   return items;
+}
+
+/**
+ * ` [site: "..."]` for every item whose wrong value can move: a differing field or an invariant's detail (D175).
+ * Keyed both as printed by NEW (`key`) and by WORSE (`key (label)`).
+ */
+export function siteValueSuffixes(report) {
+  const out = new Map();
+  for (const [key, v] of failureItems(report)) {
+    const value = v.site ?? v.detail;
+    if (value === undefined || value === null) continue;
+    const suffix = ` [site: ${JSON.stringify(String(value))}]`;
+    out.set(key, suffix).set(`${key} (${v.label})`, suffix);
+  }
+  return out;
 }
 
 const comparedIds = (report) => new Set((report?.results ?? []).map((r) => r.refSlug ?? r.name));
@@ -534,6 +578,9 @@ export function diffAgainstBaseline(current, baseline) {
   const before = failureItems(baseline);
   const stillCompared = comparedIds(current);
   const gone = [...before.keys()].filter((k) => !now.has(k)).sort();
+  // An invariant of an IPO that has left the window is no longer compared; that is not a fix (D223).
+  const inScope = current.scopeSlugs ? new Set(current.scopeSlugs) : null;
+  const left = (k) => (k.startsWith('invariant ') ? Boolean(inScope) && !k.startsWith('invariant duplicate_reference_page ') && !inScope.has(ipoOf(k)) : !stillCompared.has(ipoOf(k)));
   const changed = [];
   for (const [k, v] of now) {
     const b = before.get(k);
@@ -553,8 +600,8 @@ export function diffAgainstBaseline(current, baseline) {
   return {
     added: addedAll.filter((k) => !isNewIpo(k)),
     newIpos: [...byIpo.values()],
-    fixed: gone.filter((k) => k.startsWith('invariant ') || stillCompared.has(ipoOf(k))),
-    notCompared: gone.filter((k) => !k.startsWith('invariant ') && !stillCompared.has(ipoOf(k))),
+    fixed: gone.filter((k) => !left(k)),
+    notCompared: gone.filter(left),
     changed: changed.sort(),
     same: [...now.keys()].filter((k) => before.has(k)).length,
   };
@@ -592,10 +639,25 @@ export function fieldCountDelta(current, earlier) {
     .map((g) => ({ ...g, worse: g.worse.sort(), newEntities: g.newEntities.sort() }));
 }
 
+/**
+ * IPOs of the accepted run that are still inside today's window and are not compared now. A baseline written
+ * before the window existed carries none to judge.
+ */
+export function lostFromWindow(current, baseline) {
+  if (!current?.window || !baseline?.window) return [];
+  const compared = comparedIds(current);
+  return (baseline.results ?? [])
+    .filter((r) => isCurrentIpo({ openDate: r.openDate, closeDate: r.closeDate }, current.window.since))
+    .map((r) => r.refSlug ?? r.name)
+    .filter((id) => !compared.has(id))
+    .sort();
+}
+
 /** Rows read on each side; a run that read far fewer than the accepted one compared less, it did not fix more. */
 export function coverageShrank(current, baseline) {
   const out = [];
-  const pairs = [['referenceRows', 0.9], ['siteRows', 0.95]];
+  // With a rolling window (D223) the reference count moves on its own; lostFromWindow judges it by identity.
+  const pairs = current?.window ? [['siteRows', 0.95]] : [['referenceRows', 0.9], ['siteRows', 0.95]];
   for (const [name, floor] of pairs) {
     const was = baseline?.coverage?.[name];
     const is = current?.coverage?.[name];

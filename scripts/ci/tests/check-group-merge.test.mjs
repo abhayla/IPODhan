@@ -177,3 +177,10 @@ test('a held PR never merges, alone or in a group', async () => {
   assert.deepEqual(waitingPrs([held, pr(2)]), [2]);
   assert.equal(holdReason('<!-- Hold: x -->'), null);
 });
+
+test('a hold written as bold, list item, quote, heading or with no reason still holds', () => {
+  for (const line of ['**Hold:** x', '**Hold**: x', '- Hold: x', '> Hold: x', '## Hold: x', 'Hold:', 'hold : x']) {
+    assert.notEqual(holdReason(`text\n${line}\nmore`), null, line);
+  }
+  for (const line of ['Holding table: fixed', 'This PR does not hold: it merges', 'Hold lines are new']) assert.equal(holdReason(line), null, line);
+});

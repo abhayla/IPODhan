@@ -2,7 +2,7 @@
 // document (unzipping a zip member when needed), checks its sha256 against the manifest and caches it.
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, mkdtempSync, readdirSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -37,7 +37,11 @@ export function pdfFromZip(zipBuf, member) {
   try {
     writeFileSync(path.join(dir, 'in.zip'), zipBuf);
     execFileSync('unzip', ['-o', '-q', path.join(dir, 'in.zip'), '-d', path.join(dir, 'out')], { stdio: 'ignore' });
-    const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    // Some NSE zips carry read-only folders: unzip keeps those modes and a non-root user could not delete them after.
+    const walk = (d) => {
+      chmodSync(d, 0o700);
+      return readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+    };
     const pdfs = walk(path.join(dir, 'out')).filter((f) => f.toLowerCase().endsWith('.pdf'));
     const pick = member ? pdfs.find((f) => path.basename(f) === path.basename(member)) : pdfs.sort((a, b) => statSync(b).size - statSync(a).size)[0];
     if (!pick) throw new Error(`zip has no PDF member ${member || ''}`);

@@ -85,7 +85,7 @@ const planRecord = {
   matchMethod: 'isin',
 };
 
-vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), listingDayWriter: () => vi.fn() }));
+vi.mock('../../../src/services/listing-day-price-store.js', () => ({ loadListingDayRows: vi.fn(async () => []), loadListingPriceBlockedIds: vi.fn(async () => new Set()), listingDayWriter: () => vi.fn() }));
 vi.mock('../../../src/services/daily-close-store.js', () => ({ loadDailyCloseCandidates: vi.fn(async () => []), dailyCloseWriter: () => vi.fn() }));
 vi.mock('../../../src/services/share-action-store.js', () => ({ loadShareActionCandidates: vi.fn(async () => []), shareActionDeps: () => ({}) }));
 vi.mock('../../../src/services/page-link-gate.js', () => ({ makePageJudge: () => vi.fn(async () => true) }));
@@ -100,6 +100,7 @@ let planResult: { records: unknown[]; skipped: Array<{ reason: string }> } = {
 };
 
 vi.mock('../../../src/scrapers/listing-performance-plan.js', () => ({
+  withoutBlockedListingPrices: (plan: unknown) => plan,
   planListingPerformanceUpdates: vi.fn(() => planResult),
 }));
 
@@ -155,5 +156,40 @@ describe('updateListingPerformance — history cache invalidation (F1)', () => {
     expect(result.newRecordsCreated).toBe(0);
     expect(result.recordsUpdated).toBe(0);
     expect(invalidateHistoryCache).not.toHaveBeenCalled();
+  });
+
+  it('a failed listing report read still reads daily closes and purges, and is reported (W2A-13)', async () => {
+    const { fetchChittorgarhListingRows } = await import('../../../src/scrapers/chittorgarh-listing-scraper.js');
+    const { loadDailyCloseCandidates } = await import('../../../src/services/daily-close-store.js');
+    const { loadShareActionCandidates } = await import('../../../src/services/share-action-store.js');
+    vi.mocked(fetchChittorgarhListingRows).mockRejectedValueOnce(
+      new Error('Chittorgarh listing report read failed', { cause: new Error('no table') })
+    );
+    planResult = { records: [planRecord], skipped: [] };
+
+    const { updateListingPerformance } = await import('../../../src/scrapers/listing-performance-updater.js');
+    const result = await updateListingPerformance();
+
+    expect(result.sourceReadFailure).toBe('Chittorgarh listing report read failed: no table');
+    expect(loadShareActionCandidates).toHaveBeenCalled();
+    expect(loadDailyCloseCandidates).toHaveBeenCalled();
+    expect(invalidateHistoryCache).toHaveBeenCalledTimes(1);
+  });
+
+  it('a partly failed listing report still plans from the rows that arrived, and is reported (W2A-13)', async () => {
+    const { fetchChittorgarhListingRows } = await import('../../../src/scrapers/chittorgarh-listing-scraper.js');
+    const { ChittorgarhPartialReadError } = await import('../../../src/scrapers/nse-host-guard.js');
+    const { planListingPerformanceUpdates } = await import('../../../src/scrapers/listing-performance-plan.js');
+    const rows = [{ companyName: 'A Ltd' }];
+    vi.mocked(fetchChittorgarhListingRows).mockRejectedValueOnce(
+      new ChittorgarhPartialReadError('Chittorgarh listing report read failed', rows, new Error('no table'))
+    );
+    planResult = { records: [planRecord], skipped: [] };
+
+    const { updateListingPerformance } = await import('../../../src/scrapers/listing-performance-updater.js');
+    const result = await updateListingPerformance();
+
+    expect(result.sourceReadFailure).toBe('Chittorgarh listing report read failed: no table');
+    expect(vi.mocked(planListingPerformanceUpdates).mock.calls.at(-1)?.[1]).toEqual(rows);
   });
 });

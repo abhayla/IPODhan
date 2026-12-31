@@ -22,6 +22,7 @@ import {
 } from '../../../src/scrapers/bse-api-scraper.js';
 import { validateIPOData, validateSubscriptionData } from '../../../src/utils/validators.js';
 import { istDateIso } from '../../../src/scheduler/due-step-cycle.js';
+import { logger } from '../../../src/utils/logger.js';
 import { checkIssueSizeSegmentFloor, ISSUE_SIZE_FLOOR_RUPEES } from '../../../../scripts/lib/detection-floor-checks.mjs';
 
 /** Real-shaped fixtures from the live BSE JSON API (Susan Electricals, IPO_NO 7770). */
@@ -71,6 +72,51 @@ describe('parsePriceBand', () => {
   it('fixedPrice never invents a price from blank or dash', () => {
     expect(parsePriceBand('', { fixedPrice: true })).toEqual({});
     expect(parsePriceBand('-', { fixedPrice: true })).toEqual({});
+  });
+});
+
+describe('a reversed band is refused, never turned round (requirement 4.3)', () => {
+  const REVERSED: BSEDetailRow = { ...DETAIL_ROW, Price_Band: '120.00-100.00' };
+  const REASON = 'BAND_MAX_BELOW_MIN: band max 100 is below min 120';
+
+  it('yields no price, with the reason, for a book-built and a fixed-price issue', () => {
+    expect(parsePriceBand('120.00-100.00')).toEqual({ refused: REASON });
+    expect(parsePriceBand('120.00-100.00', { fixedPrice: true })).toEqual({ refused: REASON });
+  });
+
+  it('saves the rest of the record without a band and records the refusal', () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const ipo = mapBSEToScrapedIPO(LIST_ROW, REVERSED);
+    expect(ipo.priceRangeMin).toBeUndefined();
+    expect(ipo.priceRangeMax).toBeUndefined();
+    expect(ipo.issueSize).toBeUndefined();
+    expect(ipo.lotSize).toBe(1000);
+    expect(ipo.sourceKeys?.[0].attrs).toMatchObject({ priceMin: null, priceMax: null });
+    expect(warn).toHaveBeenCalledWith(
+      expect.objectContaining({ ipoNo: '7770', priceBand: '120.00-100.00', reason: REASON }),
+      expect.stringContaining('price band refused')
+    );
+    warn.mockRestore();
+  });
+
+  it('keeps the record on the detail-only path, without a band', () => {
+    const ipo = mapBSEDetailToScrapedIPO(REVERSED);
+    expect(ipo?.companyName).toBe('SUSAN ELECTRICALS INDIA LIMITED');
+    expect(ipo?.priceRangeMin).toBeUndefined();
+  });
+});
+
+describe('a comma inside a number never cuts the band (requirement 4.3)', () => {
+  it('reads both ends of a band printed with thousands commas', () => {
+    expect(parsePriceBand('980-1,080')).toEqual({ min: 980, max: 1080 });
+    expect(parsePriceBand('1,020.00-1,080.00')).toEqual({ min: 1020, max: 1080 });
+    expect(parsePriceBand('1,00,000-1,05,000')).toEqual({ min: 100000, max: 105000 });
+    expect(parsePriceBand('1,080', { fixedPrice: true })).toEqual({ min: 1080, max: 1080 });
+  });
+
+  it('refuses a reversed band printed with thousands commas', () => {
+    expect(parsePriceBand('1,080-980')).toEqual({ refused: 'BAND_MAX_BELOW_MIN: band max 980 is below min 1080' });
+    expect(parsePriceBand('1,080-1,020').refused).toContain('BAND_MAX_BELOW_MIN');
   });
 });
 
@@ -521,7 +567,7 @@ describe('bse-api-scraper today derivation uses the IST day (#687 slice 2)', () 
     expect(ipo.openDate).toBe('2026-09-16');
   });
 
-  it('falls back to the IST today, not the UTC today, when no open date can be parsed', () => {
+  it('invents no date when none can be parsed (2A.3, D25)', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-09-15T20:30:00Z'));
 
@@ -535,8 +581,8 @@ describe('bse-api-scraper today derivation uses the IST day (#687 slice 2)', () 
       End_Dt: 'not-a-date',
     };
     const ipo = mapBSEToScrapedIPO(listRow, detailRow);
-    expect(ipo.openDate).toBe('2026-09-16');
-    expect(ipo.closeDate).toBe('2026-09-16');
+    expect(ipo.openDate).toBeUndefined();
+    expect(ipo.closeDate).toBeUndefined();
   });
 });
 

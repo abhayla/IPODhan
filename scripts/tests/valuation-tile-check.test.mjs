@@ -59,3 +59,9 @@ test('the line fails on a mismatch, a failed read, or an API that gives no figur
   assert.match(valuationLine({ checked: 0, ipos: 2, mismatches: [], failed: 0, without: 2 }), /NOT CHECKED \(the API gave no statement figures for 2 of 2/);
   assert.match(valuationLine({ checked: 0, ipos: 2, mismatches: [], failed: 2, without: 0 }), /NOT CHECKED \(2 of 2 pages could not be read/);
 });
+
+test('a printed P/E within 1% of our division is not a mismatch (OD-392)', () => {
+  // 81 / 8.57 = 9.45; a document that divides by the unrounded EPS can print 9.52.
+  const printed = card('Price-to-Earnings (P/E), FY2026, restated', '9.52x');
+  assert.deepEqual(checkValuationTiles(page, printed, today).mismatches, []);
+});

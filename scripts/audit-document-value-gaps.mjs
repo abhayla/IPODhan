@@ -55,6 +55,7 @@ try {
   // Current IPOs here also include the recently listed (30 days), whose pages hide unconfirmed figures.
   const finals = await pool.query(
     `SELECT i.slug, i.status::text AS status, i.id::text AS ipo_id, d.type::text AS doc_type, d.sha256, d.extraction_error,
+            i.close_date::text AS close_date,
             s.extractor_version AS version, s.read_switches AS switches
        FROM documents d JOIN ipos i ON i.id = d.ipo_id
        LEFT JOIN LATERAL (SELECT f.extractor_version, f.read_switches FROM document_fetch_state f
@@ -73,6 +74,8 @@ try {
     process.env.DEPLOY_SLOT ||= process.env.SLOT;
   }
   const { needsReread } = await tsImport('../scraper/src/services/reread-pending.ts', import.meta.url);
+  const { inRereadWindow } = await tsImport('../scraper/src/services/reread-window.ts', import.meta.url);
+  const inWindow = (r) => inRereadWindow({ status: r.status, closeDate: r.close_date }, new Date());
   // An unreadable folder only loses the file check, never the whole list.
   const holdsIpoFolders = (dir) => {
     try {
@@ -94,7 +97,7 @@ try {
   };
   console.log(formatGaps([
     ...classifyGaps(failures.rows, unread.rows, figures.rows, tables.rows),
-    ...rereadGaps(finals.rows, { needsReread, hasFile }),
+    ...rereadGaps(finals.rows, { needsReread, hasFile, inWindow }),
   ]));
 } catch (err) {
   console.error(`audit-document-value-gaps: could not run: ${err?.message ?? String(err)}`);

@@ -16,6 +16,8 @@
  * 8. Release lock
  */
 
+import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
 import type {
   IPORepository,
@@ -25,7 +27,7 @@ import type {
 } from '@ipodhan/shared';
 import { resolveIpoRow } from '@ipodhan/shared/repositories';
 import { freshIpoRow, keptValuesOmitter } from './fresh-ipo-row.js';
-import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, type FieldEvidence } from '@ipodhan/shared/write-path';
+import { doorMode, evaluateWrite, fieldsToDrop, isDocumentClaim, shadowGate, gateNewFieldWrite, gateStoredNewFields, gateStoredChildColumns, newFieldContext, withoutRefused, winnerCompareFromRow, type FieldEvidence } from '@ipodhan/shared/write-path';
 import { clearRefusedValuation } from './refused-valuation-clear.js';
 import { IpoValuationRepository } from '@ipodhan/shared/repositories/ipo-valuation-repository';
 import logger from '../utils/logger.js';
@@ -308,6 +310,7 @@ export class DataConsolidationOrchestrator {
             isin: scrapedIPO.isin,
             symbol: scrapedIPO.symbol,
             openDate: scrapedIPO.openDate ?? null,
+            closeDate: scrapedIPO.closeDate ?? null,
             priceRangeMin: scrapedIPO.priceRangeMin ?? null,
             priceRangeMax: scrapedIPO.priceRangeMax ?? null,
             segment: scrapedIPO.segment ?? null,
@@ -315,12 +318,17 @@ export class DataConsolidationOrchestrator {
             // guards identity — see BaseScraperOrchestrator.ts for the
             // full rationale.
             offeringType: (scrapedIPO as any).offeringTypeExplicit ? scrapedIPO.offeringType : undefined,
+            detectedOfferingType: scrapedIPO.offeringType ?? null,
             // OD-85: the record's own source numbers, tried before every other step.
             sourceKeys: (scrapedIPO as any).sourceKeys ?? null,
           }) as IPO | null;
       // The update is built on the row as stored now, never on the cached copy identity resolution gave.
       const existingIPO = await freshIpoRow(this.ipoRepository, resolvedIPO);
       const isNew = !existingIPO;
+      if (refusesOneDayWindow(source, scrapedIPO, existingIPO)) {
+        reportRefusedWindow(source, scrapedIPO, existingIPO);
+        scrapedIPO = withoutRefusedWindow(scrapedIPO, existingIPO);
+      }
 
       if (FEATURE_FLAGS.DEBUG_DATA_FLOW) {
         logger.debug({
@@ -379,6 +387,17 @@ export class DataConsolidationOrchestrator {
           for (const key of refused) delete (incomingData as any)[key];
           refusedDateFields = [...refused];
         }
+      }
+
+      // E-one-day-window-sets-closed: judged on the STORED open date, since this record's own open date
+      // may not be written (a higher source holds it) while its earlier close date fills a blank.
+      if (websiteCloseBeforeStoredOpen(source, incomingData.closeDate, existingIPO?.openDate)) {
+        logger.warn(
+          { counter: 'website_close_before_stored_open', slug, ipoId: existingIPO?.id ?? null, source, refusedClose: incomingData.closeDate, storedOpen: existingIPO?.openDate },
+          'website close date refused: before the stored open date'
+        );
+        delete (incomingData as any).closeDate;
+        refusedDateFields = [...refusedDateFields, 'closeDate'];
       }
 
       // #721 (OD-131, review r2): spec §1.2 row 4 lot economics (Rule 9) on the MERGED view of the
@@ -521,7 +540,7 @@ export class DataConsolidationOrchestrator {
       // #180 Tier-A round (T-459): same create-only hard-date trust guard as
       // data-persister.ts's upsertIPO — a brand-new row here had NO equivalent
       // protection at all.
-      // OD-202: a CHITTORGARH list row for an issue that already closed keeps its open and close date.
+      // OD-202: a CHITTORGARH row with a whole, plausible date window keeps its open and close date.
       const keep = isNew ? hardDatesToKeepOnCreate(source, consolidatedIPOData as any, istDayIso(new Date())) : null;
       if (keep) {
         if (!keep.openDate) delete (consolidatedIPOData as any).openDate;
@@ -558,7 +577,8 @@ export class DataConsolidationOrchestrator {
           ? createProvenanceFields(consolidatedIPOData as Record<string, unknown>, source)
           : [];
         // D50: a new row is not gated yet; count what the gate would say so the gap is measured. Never blocks.
-        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown> });
+        const createDb = (this.ipoRepository as unknown as { db: never }).db;
+        shadowGate({ door: 'ipo-repository.create', source, fields: consolidatedIPOData as Record<string, unknown>, winnerCompare: winnerCompareFromRow(null, 'NEW_IPO', createDb), skipWinnerCompare: true });
         let newIPO: { id: string };
         try {
           newIPO = await this.ipoRepository.create({

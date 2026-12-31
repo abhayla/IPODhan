@@ -22,6 +22,7 @@
  * still detected; the provenance timestamp changes on every scraper write that records provenance.
  * Neither depends on the value, and no migration is needed.
  */
+import { markAdminTransaction } from './admin-txn-mark';
 import { gateStoredNewFields } from '../write-path/new-field-context-db';
 import { isHiddenIpo, IPO_HIDDEN_ADMIN_REASON } from './scraper-write-block';
 import { and, desc, eq, getTableColumns, sql } from 'drizzle-orm';
@@ -433,6 +434,7 @@ async function readCurrentValue(tx: Db, ipoId: string, tableName: string, fieldN
   return rows[0]?.v ?? null;
 }
 
+const QUOTE_TIME_FIELD: Record<string, string> = { currentPriceNse: 'currentPriceNseAsOf', currentPriceBse: 'currentPriceBseAsOf' };
 const isListingPriceField = (tableName: string, fieldName: string) =>
   tableName === 'listing_performance' && (fieldName === 'listingPrice' || fieldName === 'listingOpenPrice');
 
@@ -733,6 +735,7 @@ export async function writeAdminFieldValue(
   try {
     return await db.transaction(async (txRaw) => {
       const tx = txRaw as unknown as Db;
+      await markAdminTransaction(tx as never);
       const locked = await tx.execute(sql`SELECT slug, hidden_at FROM ipos WHERE id = ${ipoId}::uuid FOR NO KEY UPDATE`);
       const lockedRow = locked.rows[0] as { slug?: string; hidden_at?: Date | string | null } | undefined;
       const slug = lockedRow?.slug;
@@ -842,6 +845,8 @@ export async function writeAdminFieldValue(
           ? await tx.select({ segment: schema.ipos.segment, listingExchanges: schema.ipos.listingExchanges, offeringType: schema.ipos.offeringType }).from(schema.ipos).where(eq(schema.ipos.id, ipoId)).limit(1)
           : [];
         await IPORepository.applyAdminCorrigendumValue(tx, ipoId, fieldName, newValue);
+        // Requirement 1.29: the stored time belonged to the replaced price. The admin may save a time next.
+        if (fieldName === 'currentPrice' && mode.kind !== 'holdShown') await IPORepository.applyAdminCorrigendumValue(tx, ipoId, 'currentPriceUpdatedAt', null);
         if (rebuildsPlan) {
           // §2.8 / §9.2 item 18: the SAME row is corrected (OD-35's new-row rule is for a new offering),
           // and its plan is rebuilt before commit so no walk ever reads ranks for the old type.
@@ -894,6 +899,8 @@ export async function writeAdminFieldValue(
             .set({ kpiPeriods: sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb) || ${stamp}::jsonb` })
             .where(eq(financialData.ipoId, ipoId));
         }
+        const quoteTime = tableName === 'listing_performance' && mode.kind !== 'holdShown' ? QUOTE_TIME_FIELD[fieldName] : undefined;
+        if (quoteTime) await tx.update(t).set({ [quoteTime]: null } as never).where(eq(tcols.ipoId, ipoId));
         if (isListingPriceField(tableName, fieldName)) await writeAdminListingFigures(tx, ipoId, newValue);
         else if (tableName === 'listing_performance' && fieldName === 'issuePrice') await reworkListingGain(tx, ipoId);
       }

@@ -101,10 +101,23 @@ export const FEATURE_FLAGS = {
   ENABLE_VERDICT_WRITER: process.env.ENABLE_VERDICT_WRITER === 'true',
 
   /**
+   * W5-01 (requirement 5.2, D203): each source's own answer is kept in `ipo_source_rows`
+   * (services/source-answers.ts). No reader calls it yet. Default: false.
+   */
+  ENABLE_SOURCE_ROWS: process.env.ENABLE_SOURCE_ROWS === 'true',
+
+  /**
    * E-DOC-pr2: blank a document financial figure that disagrees with the second-site table (up to 30 days
    * after listing). Default OFF in every slot: mismatches are only listed until that list is checked against documents.
    */
   ENABLE_SECOND_SITE_HOLD: process.env.ENABLE_SECOND_SITE_HOLD === 'true',
+
+  /**
+   * OD-255 / OD-256 (requirement 1.18): an exchange record joins the early Chittorgarh page, or is
+   * held. Read by `resolveIpoRow` in @ipodhan/shared through the same slot rule. Unset means ON in
+   * staging (the requirement 1.20 trial) and OFF on production or an unknown slot, until 1.20 is right.
+   */
+  ENABLE_EARLY_PAGE_JOIN: slotAwareFlagDefault('ENABLE_EARLY_PAGE_JOIN'),
 
   /**
    * D94 / OD-296: fill blank figures of current IPOs from their Chittorgarh page when no document or exchange
@@ -131,6 +144,13 @@ export const FEATURE_FLAGS = {
    * owner sets `ENABLE_HOLIDAY_LIST_SYNC=true` on the server.
    */
   ENABLE_HOLIDAY_LIST_SYNC: slotAwareFlagDefault('ENABLE_HOLIDAY_LIST_SYNC'),
+
+  /**
+   * W11-01 (requirement 11.3): the daily run clears what another company's document wrote
+   * (scheduler/jobs/foreign-document-job.ts). OFF: it only lists what it would clear. On by default on staging,
+   * off on production until the test-site list has been checked row by row.
+   */
+  ENABLE_FOREIGN_DOCUMENT_CLEAR: slotAwareFlagDefault('ENABLE_FOREIGN_DOCUMENT_CLEAR'),
 
   /**
    * OD-187 (owner, 2026-12-13): the daily reconcile also re-corrects value fields (issue size first) of
@@ -774,6 +794,7 @@ export function getFeatureStatus(): Record<string, boolean | number | string[]> 
     // which of the three gates a quiet cycle came from.
     CHILD_TABLE_CONSOLIDATION: FEATURE_FLAGS.ENABLE_CHILD_TABLE_CONSOLIDATION,
     SECOND_SITE_HOLD: FEATURE_FLAGS.ENABLE_SECOND_SITE_HOLD,
+    EARLY_PAGE_JOIN: FEATURE_FLAGS.ENABLE_EARLY_PAGE_JOIN,
     FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_FILING_AUTO_PERSIST,
     LINKED_DOC_FETCH: FEATURE_FLAGS.ENABLE_LINKED_DOC_FETCH,
     SME_FILING_AUTO_PERSIST: FEATURE_FLAGS.ENABLE_SME_FILING_AUTO_PERSIST,

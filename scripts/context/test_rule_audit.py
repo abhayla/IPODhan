@@ -258,6 +258,16 @@ class Gate(unittest.TestCase):
         r = subprocess.run([sys.executable, nl, "main", "HEAD"], cwd=self.d, capture_output=True, text=True)
         self.assertEqual(r.returncode, 1); self.assertIn("keepme", r.stdout); self.assertIn("agentline", r.stdout)
 
+    def test_retired_name_cannot_come_back_or_be_dropped(self):
+        self.write("scripts/context/retired-context.txt", "skills/vue-dev/\nagents/old-agent.md\n"); self.commit(); sh(self.d, "git", "branch", "-f", "main")
+        self.write("docs/archived-skills/vue-dev/SKILL.md", "---\nname: vue-dev\ndescription: d\n---\n"); self.commit()
+        self.assertEqual(self.run_check()[0], 0)
+        self.write("web/.claude/skills/vue-dev/SKILL.md", "---\nname: vue-dev\ndescription: d\n---\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("skills/vue-dev/ is retired", out)
+        os.remove(f"{self.d}/web/.claude/skills/vue-dev/SKILL.md"); self.write("scripts/context/retired-context.txt", "agents/old-agent.md\n"); self.commit()
+        code, out = self.run_check(); self.assertEqual(code, 1); self.assertIn("Lean-gate change: retired", out)
+        self.assertEqual(self.run_with("retired vue is now used").returncode, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

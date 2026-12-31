@@ -97,4 +97,19 @@ describe.skipIf(!DATABASE_URL)('Chittorgarh SME category fill on real Postgres',
     expect(row).toMatchObject({ qibSubscription: null, qibSharesBid: null, niiSubscription: '33.96' });
     expect((await sources()).map((r) => r.fieldName).sort()).toEqual(['niiSubscription', 'retailSubscription']);
   });
+
+  // Requirement 1.17 with the lock rule: Chittorgarh fills blanks up to 30 days after closing, no later.
+  it.each([
+    ['closed 7 days ago', '2026-12-17', true],
+    ['closed 30 days ago', '2026-11-24', true],
+    ['closed 31 days ago', '2026-11-23', false],
+    ['with no closing date', null, false],
+  ])('an SME issue %s is a candidate: %s %s', async (_label, closeDate, expected) => {
+    for (const exchange of ['NSE', 'BSE']) {
+      await db.update(schema.ipos).set({ closeDate, listingExchanges: [exchange] } as never).where(eq(schema.ipos.id, IPO_ID));
+      const deps = makeChittorgarhSmeCategoryDeps({ db: db as never, redis: noRedis, fetchHtml: async () => '', logger: silent });
+      const found = (await deps.loadCandidates('2026-12-24')).some((c) => c.ipoId === IPO_ID);
+      expect(found, exchange).toBe(expected);
+    }
+  });
 });

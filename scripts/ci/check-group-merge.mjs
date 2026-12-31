@@ -33,9 +33,13 @@ export function singleMergeReason(body) {
   return linesStarting(body, /^\s{0,3}single merge\s*:\s*(\S.*?)\s*,\s*approved by coordinator\.?\s*$/i)[0]?.[1] ?? null;
 }
 
-/** The reason on a "Hold:" line, or null. */
+// Also as a heading, list item, quote or bold; a hold with no reason still holds (fails closed).
+const HOLD_LINE = /^\s{0,3}(?:(?:#{1,6}|[-*+>])\s+)?(?:\*\*|__)?hold\s*(?:\*\*|__)?\s*:(?:\*\*|__)?(.*)$/i;
+
+/** The reason on a "Hold:" line, or null when the PR is not held. */
 export function holdReason(body) {
-  return linesStarting(body, /^\s{0,3}hold\s*:\s*(\S.*)$/i)[0]?.[1].trim() ?? null;
+  const found = linesStarting(body, HOLD_LINE)[0];
+  return found ? found[1].trim() || 'no reason given' : null;
 }
 
 /**

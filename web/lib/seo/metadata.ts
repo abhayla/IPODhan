@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import type { IPO } from '../db/types';
+import { isPulledStatus } from '../ipo-detail/pulled-status';
 
 /**
  * Base URL for the application
@@ -38,6 +39,7 @@ export interface IPOMetadataParams {
   openDate?: Date | string | null;
   closeDate?: Date | string | null;
   sector?: string | null;
+  status?: string | null;
 }
 
 /**
@@ -136,12 +138,12 @@ export function generateIPOListingMetadata(): Metadata {
       'IPO calendar',
     ],
     alternates: {
-      canonical: `${BASE_URL}/ipos`,
+      canonical: `${BASE_URL}/dashboard`,
     },
     openGraph: {
       type: 'website',
       locale: 'en_IN',
-      url: `${BASE_URL}/ipos`,
+      url: `${BASE_URL}/dashboard`,
       siteName: 'IPO Dhan',
       title: 'Current IPOs - Live Subscription Data',
       description,
@@ -171,11 +173,42 @@ export function truncateAtWord(text: string, max: number): string {
   return (lastSpace > max * 0.6 ? cut.slice(0, lastSpace) : cut).replace(/[\s,;:-]+$/, '');
 }
 
+/** Requirement 9.6: a pulled offer's title and share text say so, with no invitation, dates or price. */
+function pulledIPOMetadata({ companyName, slug, description, status }: IPOMetadataParams): Metadata {
+  const word = (status || '').toLowerCase();
+  const fact =
+    word === 'delisted' ? `${companyName} has been delisted.` : `The ${companyName} IPO has been ${word}.`;
+  const label = `${companyName} IPO - ${word.charAt(0).toUpperCase()}${word.slice(1)}`;
+  const fullTitle = `${label} | IPO Dhan`;
+  const title = fullTitle.length <= 60 ? fullTitle : label;
+  const metaDescription = truncateAtWord(description ? `${fact} ${description}` : fact, 160);
+  const url = `${BASE_URL}/ipos/${slug}`;
+  const image = { url: DEFAULT_OG_IMAGE, width: 1200, height: 630, alt: label };
+
+  return {
+    title,
+    description: metaDescription,
+    keywords: [`${companyName} IPO`, `${companyName} IPO ${word}`],
+    alternates: { canonical: url },
+    openGraph: {
+      type: 'website',
+      locale: 'en_IN',
+      url,
+      siteName: 'IPO Dhan',
+      title: label,
+      description: metaDescription,
+      images: [image],
+    },
+    twitter: { card: 'summary_large_image', title: label, description: metaDescription, images: [DEFAULT_OG_IMAGE] },
+  };
+}
+
 /**
  * Generate metadata for IPO detail page
  */
 export function generateIPODetailMetadata(params: IPOMetadataParams): Metadata {
   const { companyName, slug, description, priceMin, priceMax, openDate } = params;
+  if (isPulledStatus(params.status)) return pulledIPOMetadata(params);
 
   // Format price range if available
   const priceRange =
@@ -562,5 +595,6 @@ export function ipoToMetadataParams(ipo: IPO): IPOMetadataParams {
     openDate: ipo.openDate,
     closeDate: ipo.closeDate,
     sector: ipo.sector,
+    status: ipo.status,
   };
 }

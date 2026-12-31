@@ -165,7 +165,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             </CardContent>
 
             <CardFooter className="text-center text-sm text-muted-foreground">
-              If this problem persists, please contact our support team
+              If this problem persists, please try again later
             </CardFooter>
           </Card>
         </div>

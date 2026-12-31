@@ -27,8 +27,9 @@ export interface ExchangeBandReaderDeps {
 }
 export type ExchangeBand =
   | { status: 'read'; exchange: 'NSE' | 'BSE'; min: number | null; max: number | null }
-  /** `noKey`: the row has nothing to ask (no NSE key, no BSE number); no request was made, so it is not a failed read. */
-  | { status: 'unavailable'; cause: string; noKey?: true };
+  /** `noKey`: the row has nothing to ask (no NSE key, no BSE number); no request was made, so it is not a failed read.
+   *  `answered`: the exchange returned this company's record and we refused its band; not a failed read either. */
+  | { status: 'unavailable'; cause: string; noKey?: true; answered?: true };
 
 const unavailable = (cause: string, noKey = false): ExchangeBand => (noKey ? { status: 'unavailable', cause, noKey: true } : { status: 'unavailable', cause });
 const whole = (v: unknown): number | null => (typeof v === 'number' && Number.isInteger(v) && v > 0 ? v : null);
@@ -62,6 +63,7 @@ export async function readExchangeBand(deps: ExchangeBandReaderDeps, row: Exchan
       return unavailable(`BSE detail is for "${String(detail.ScripName ?? '')}", not this company`);
     }
     const band = parsePriceBand(String(detail.Price_Band ?? ''), { fixedPrice: row.issueType === 'FIXED_PRICE' });
+    if (band.refused) return { status: 'unavailable', cause: `BSE price band ${detail.Price_Band} ${band.refused}`, answered: true };
     return { status: 'read', exchange, min: whole(band.min), max: whole(band.max) };
   } catch (e) {
     return unavailable(`${exchange} read failed: ${e instanceof Error ? e.message : String(e)}`);

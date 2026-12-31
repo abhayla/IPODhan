@@ -18,6 +18,7 @@
  * job's verifier hint.
  */
 
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from '../services/one-day-exchange-window.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { logger } from '../utils/logger.js';
 import type { ScrapedIPO } from '../utils/validators.js';
@@ -25,12 +26,15 @@ import { validateIPOData } from '../utils/validators.js';
 import type { BSEListRow } from '../scrapers/bse-api-scraper.js';
 import { bseSourceKeys, deriveBSEStatus } from '../scrapers/bse-api-scraper.js';
 import { bseBiddingWindow } from '../services/bse-bidding-window.js';
+import { boundedListRead } from './opening-day-repeat.js';
 import { writeOpeningDayIpoFields } from '../services/data-persister.js';
 import { recordDeferredFailures, logUndeliveredFailures, type FailureRecorder } from '../services/new-ipo-failure-records.js';
 import type { DeferredFailureRecord } from '../services/data-consolidation-service.js';
 
 /** The only fields this job claims (OD-87). Keys are the consolidation input's camelCase names. */
 export const OPENING_DAY_FIELDS = ['companyName', 'status', 'openDate', 'closeDate'] as const;
+
+import type { RecordFacts } from './live-dates-name-proof.js';
 
 export type OpeningDaySource = 'NSE' | 'BSE';
 
@@ -51,6 +55,8 @@ export interface OpeningDayPayload {
   /** NSE: the offeringType NSE's own mapper derived; BSE board: 'IPO'. Only 'IPO' is ever written. */
   offeringType: string;
   sourceKeys: NonNullable<ScrapedIPO['sourceKeys']>;
+  /** Price and lot as the list states them; read only by the live dates step's name proof. */
+  listFacts?: RecordFacts | null;
 }
 
 /**
@@ -118,6 +124,17 @@ function narrowBse(row: BSEListRow, todayIso: string): OpeningDayPayload | null 
   };
 }
 
+/** One exchange list row narrowed to the OD-87 payload; null = no company name or no bidding window. */
+export function listRowPayload(source: 'NSE', row: ScrapedIPO, todayIso: string): OpeningDayPayload | null;
+export function listRowPayload(source: 'BSE', row: BSEListRow, todayIso: string): OpeningDayPayload | null;
+export function listRowPayload(source: OpeningDaySource, row: ScrapedIPO | BSEListRow, todayIso: string): OpeningDayPayload | null {
+  if (source === 'BSE') return narrowBse(row as BSEListRow, todayIso);
+  const r = row as ScrapedIPO;
+  const p = narrowNse(r);
+  if (!p || p.offeringType !== 'IPO') return null;
+  return { ...p, listFacts: { priceRangeMin: r.priceRangeMin, priceRangeMax: r.priceRangeMax, lotSize: r.lotSize, issueSize: r.issueSize } };
+}
+
 /**
  * Rows whose listed open date is `todayIso`, narrowed to the OD-87 payload.
  * A non-IPO NSE offering opening today is not returned; it is pushed onto
@@ -154,7 +171,7 @@ export function selectOpeningToday(
 export async function runOpeningDayDiscovery(deps: OpeningDayDeps, now: Date = new Date()): Promise<OpeningDaySummary> {
   const todayIso = istDayIso(now);
   const failures: string[] = [];
-  const [nse, bse] = await Promise.allSettled([deps.fetchNseList(), deps.fetchBseList()]);
+  const [nse, bse] = await Promise.allSettled([boundedListRead(deps.fetchNseList), boundedListRead(deps.fetchBseList)]);
   const nseRows = nse.status === 'fulfilled' ? nse.value : [];
   const bseRows = bse.status === 'fulfilled' ? bse.value : [];
   if (nse.status === 'rejected') failures.push(`NSE list: ${nse.reason instanceof Error ? nse.reason.message : String(nse.reason)}`);
@@ -297,6 +314,36 @@ export function createProvenanceRecorder<R extends object>(repo: R): { repo: R; 
 /** Same per-source confidence BaseScraperOrchestrator.getConfidenceScore gives the exchanges. */
 const CONFIDENCE: Record<OpeningDaySource, number> = { NSE: 95, BSE: 90 };
 
+/** A narrower write by another job over the same door (the live dates step, requirement 1.8). */
+export interface OpeningDayWriteOptions {
+  /** The fields this call may SET; default: all four OD-87 fields. */
+  fields?: readonly (typeof OPENING_DAY_FIELDS)[number][];
+  /** When given: only an existing row it accepts is touched. Nothing is created or bound otherwise. */
+  mayWrite?: (existing: { id: string }) => boolean;
+  /** Requirement 1.9: the status is one an exchange states in its own notice about this IPO. */
+  statedPullNotice?: boolean;
+}
+
+/** The identity claim one list row makes, as handed to `resolveIpoRow`. */
+export function openingDayIdentity(
+  c: Pick<OpeningDayWriterCollaborators, 'normalizeName' | 'identitySlug'>,
+  payload: OpeningDayPayload
+) {
+  return {
+    companyName: payload.companyName,
+    normalizedName: c.normalizeName(payload.companyName),
+    slug: c.identitySlug(payload),
+    cin: null,
+    isin: undefined,
+    symbol: payload.symbol ?? undefined,
+    openDate: payload.openDate,
+    priceRangeMin: null,
+    segment: payload.segment ?? null,
+    offeringType: undefined,
+    sourceKeys: payload.sourceKeys.length > 0 ? payload.sourceKeys : null,
+  };
+}
+
 function sameValue(a: unknown, b: unknown): boolean {
   const norm = (v: unknown) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v ?? ''));
   return norm(a) === norm(b);
@@ -325,7 +372,7 @@ function sameValue(a: unknown, b: unknown): boolean {
  * has one: the decision call's own row where it wrote one, else the writer's.
  */
 export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
-  return async (source: OpeningDaySource, payload: OpeningDayPayload): Promise<OpeningDayWriteOutcome> => {
+  return async (source: OpeningDaySource, payload: OpeningDayPayload, options: OpeningDayWriteOptions = {}): Promise<OpeningDayWriteOutcome> => {
     if (payload.offeringType !== 'IPO') return 'skipped';
     const validation = validateIPOData(payload);
     if (!validation.success) return 'skipped';
@@ -334,22 +381,12 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
       const keys = payload.sourceKeys.length > 0 ? payload.sourceKeys : null;
       let existing: any;
       try {
-        existing = await c.resolveIpoRow(c.ipoRepository, {
-          companyName: payload.companyName,
-          normalizedName: c.normalizeName(payload.companyName),
-          slug,
-          cin: null,
-          isin: undefined,
-          symbol: payload.symbol ?? undefined,
-          openDate: payload.openDate,
-          priceRangeMin: null,
-          segment: payload.segment ?? null,
-          offeringType: undefined,
-          sourceKeys: keys,
-        });
+        existing = await c.resolveIpoRow(c.ipoRepository, openingDayIdentity(c, payload));
+        if (options.mayWrite && (!existing || !options.mayWrite(existing))) return 'skipped';
         if (existing) {
           if (await c.fieldProtection.isIPOLocked(existing.id)) return 'skipped';
-          if (keys) {
+          // A narrower write (mayWrite) binds nothing: a name-only match must not become a code match.
+          if (keys && !options.mayWrite) {
             // OD-83 + OD-120: a bind that supersedes an older key is a relaunch; it clears admin values.
             const { bindSourceKeysClearingOnRelaunch } = await import('../services/relaunch-clear.js');
             await bindSourceKeysClearingOnRelaunch(c.ipoRepository as never, existing.id, keys, {
@@ -379,11 +416,16 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         }
       }
 
-      let fields: string[] = [...OPENING_DAY_FIELDS];
+      let fields: string[] = [...(options.fields ?? OPENING_DAY_FIELDS)];
       if (existing) {
         const { filtered } = await c.fieldProtection.filterProtectedFields(existing.id, 'ipos', payload, source);
         fields = fields.filter((f) => f in filtered);
         if (fields.length === 0) return 'skipped';
+      }
+
+      if (refusesOneDayWindow(source, payload, existing)) {
+        reportRefusedWindow(source, payload, existing!);
+        fields = Object.keys(withoutRefusedWindow(Object.fromEntries(fields.map((f) => [f, (payload as any)[f]]))));
       }
 
       if (existing) c.decisionProvenance?.take(existing.id);
@@ -392,6 +434,7 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
         tableName: 'ipos',
         incomingData: Object.fromEntries(fields.map((f) => [f, (payload as any)[f]])),
         source,
+        ...(options.statedPullNotice ? { statedPullNotice: true } : {}),
         existingData: existing
           ? Object.fromEntries([...OPENING_DAY_FIELDS, 'offeringType', 'segment'].map((f) => [f, existing[f]]))
           : undefined,
@@ -402,7 +445,8 @@ export function createOpeningDayWriter(c: OpeningDayWriterCollaborators) {
       const set: Record<string, unknown> = {};
       for (const r of decision.fieldResults) {
         if (!fields.includes(r.fieldName)) continue;
-        if (r.rejectedSources?.some((x) => x.source === source)) continue;
+        // Refused = THIS value lost. A same-source revision also lists the source, with the value it replaces.
+        if (r.rejectedSources?.some((x) => x.source === source && sameValue((x as { value?: unknown }).value, (payload as any)[r.fieldName]))) continue;
         if (r.finalValue === undefined || r.finalValue === null || r.finalValue === '') continue;
         if (existing && sameValue(r.finalValue, existing[r.fieldName])) continue;
         set[r.fieldName] = r.finalValue;

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { classifyFiles, hunkRanges, safePath, SPEC_FILE, specSectionRange } from '../review-tiers.mjs';
-import { checkBody, parseBody, RULE_CUTOFF } from '../require-review-lines.mjs';
+import { checkBody, needsTester, parseBody, RULE_CUTOFF, sameTestedFiles, testerErrors } from '../require-review-lines.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const none = { readBase: async () => null, readHead: async () => null };
@@ -241,8 +241,277 @@ test('wiring: review-gate.yml uses pull_request, checks out main only, no pull_r
 test('paperwork is asked at merge only of PRs opened from 28 Dec', () => {
   const C = { tier: '1', rank: 2, scriptOnly: false };
   const at = (createdAt, b) => check(b, C, { createdAt, title: 'fix(scraper): x', filenames: ['scraper/src/a.ts'] }).errors.join('; ');
-  const bare = `Review tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}`;
+  const bare = `Tester: PASS @ ${SHA.slice(0, 12)}\nReview tier: 1\nTracker row: B26\nReview: PASS @ ${SHA.slice(0, 12)}\nLive values: PASS @ ${SHA.slice(0, 12)}`;
   assert.equal(at('2026-12-27T10:00:00Z', bare), '');
   assert.match(at('2026-12-28T10:00:00Z', bare), /Self-check.*Fix kind/);
-  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSelf-check: n/a: gate only`), '');
+  assert.equal(at('2026-12-28T10:00:00Z', `${bare}\nFix kind: BOTH\nSpec case: none - gate only\nSelf-check: n/a: gate only`), '');
+});
+
+// W13-01 (requirement 13.7, D179): the required check asks for the live values result, not only reads its format.
+const LV = body('Review tier: 1', 'Tracker row: W13-01', `Review: PASS @ ${SHA.slice(0, 9)}`, `Tester: PASS @ ${SHA.slice(0, 9)}`);
+const READ = { filenames: ['scraper/src/services/save-step.ts'] };
+const lv = (extraLines, extra = READ) => check(body(LV, ...extraLines), C1, extra);
+
+test('live values: a read or save change is refused without a result for this head', () => {
+  for (const filenames of [['scraper/src/services/save-step.ts'], ['scraper/scripts/persist-filing.ts'],
+    ['scraper/scripts/reader/table.py'], ['packages/shared/src/write-path/gate.ts']]) {
+    const r = lv([], { filenames });
+    assert.equal(r.ok, false, filenames[0]);
+    assert.match(r.errors.join(' '), /live-value-check/);
+  }
+  assert.match(lv(['Live values: PASS @ abcdef999999']).errors.join(' '), /not the head/);
+  assert.equal(lv(['Live values: PARTIAL-PASS @ abcdef1']).ok, false);
+  assert.equal(lv(['Live values: CANNOT-JUDGE @ abcdef1']).ok, false);
+  assert.equal(lv([`Live values: PASS @ ${SHA.slice(0, 12)}`]).ok, true);
+});
+
+test('live values: a waiver must name every value', () => {
+  const at = SHA.slice(0, 12);
+  const head = [`Live values: WAIVED @ ${at} - 2 values, the reader now takes the newer figure coordinator (owner) 10:30 IST`,
+    `Live values run: @ ${at} 2 values need a waiver; IPOs not judged: none`];
+  const one = (name) => `Live value waived @ ${at}: ${name} :: the offer document prints the new figure, page 12 coordinator (owner) 10:31 IST`;
+  assert.equal(lv([...head, one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, true);
+  assert.equal(lv([...head, one('alpha lot size 100 -> 120')]).ok, false);
+  assert.equal(lv([head[0], one('alpha lot size 100 -> 120'), one('beta lot size 10 -> 12')]).ok, false);
+});
+
+// Row E-live-check-waiver-hides-unjudged (requirement 13.7): a waiver for 0 values let a change merge without
+// naming the IPOs the run could not judge.
+test('live values: a waiver names every IPO the run did not judge, with its reason', () => {
+  const at = SHA.slice(0, 12);
+  const waived = `Live values: WAIVED @ ${at} - 0 values, the run could not judge two IPOs coordinator (owner) 10:30 IST`;
+  const run = `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: alpha-ipo, beta-ipo`;
+  const ipo = (slug, sha = at, why = 'its advert is a scan the reader cannot open here') =>
+    `Live IPO not judged @ ${sha}: ${slug} :: ${why} coordinator (owner) 10:31 IST`;
+  assert.equal(lv([waived, `Live values run: @ ${at} 0 values need a waiver`]).ok, false, 'a run line that does not say what was judged');
+  assert.equal(lv([waived, run]).ok, false, 'no IPO named');
+  assert.match(lv([waived, run]).errors.join(' '), /alpha-ipo, beta-ipo/);
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo')]).ok, true);
+  const one = lv([waived, run, ipo('alpha-ipo'), ipo('alpha-ipo')]);
+  assert.equal(one.ok, false);
+  assert.match(one.errors.join(' '), /beta-ipo/);
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', '1111111')]).ok, false, 'a line for another head');
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', at, 'short')]).ok, false, 'no reason');
+  assert.equal(lv([waived, run, ipo('alpha-ipo'), ipo('beta-ipo', at, '<why this IPO was not judged, from the NOT JUDGED line>')]).ok, false, 'the placeholder');
+  // A second run line on the same head cannot drop an IPO the first one named.
+  assert.equal(lv([waived, run, `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: none`]).ok, false);
+});
+
+test('live values: every run line for the head must read in full, and PASS must agree with it', () => {
+  const at = SHA.slice(0, 12);
+  const waived = `Live values: WAIVED @ ${at} - 0 values, the run could not judge two IPOs coordinator (owner) 10:30 IST`;
+  const run = (tail) => `Live values run: @ ${at} 0 values need a waiver${tail}`;
+  const why = `Live IPO not judged @ ${at}: alpha :: its advert is a scan the reader cannot open coordinator (owner) 10:31 IST`;
+  const none = run('; IPOs not judged: none');
+  for (const [name, lines] of [
+    ['trailing text then none', [run('; IPOs not judged: alpha, beta; note'), none]],
+    ['old format then none', [run(''), none]],
+    ['wrapped list', [run('; IPOs not judged: alpha,'), 'beta', why]],
+    ['only a comma', [run('; IPOs not judged: ,')]],
+    ['unreadable sha then none', ['Live values run: the head 0 values need a waiver', none]],
+  ]) assert.equal(lv([waived, ...lines]).ok, false, name);
+  assert.equal(lv([waived, run('; IPOs not judged: alpha; cannot judge'), why]).ok, true);
+  const pass = `Live values: PASS @ ${at}`;
+  assert.equal(lv([pass, run('; IPOs not judged: no-document-ipo')]).ok, true, 'a PASS may list an IPO with no document');
+  assert.equal(lv([pass, `Live values run: @ ${at} 2 values need a waiver; IPOs not judged: none`]).ok, false);
+  assert.equal(lv([pass, run('; IPOs not judged: alpha; cannot judge')]).ok, false);
+  assert.equal(lv([pass, run('; IPOs not judged: none; try-out only')]).ok, false);
+});
+
+test('live values: a try-out run (--slugs or --base) cannot be waived', () => {
+  const at = SHA.slice(0, 12);
+  const r = lv([`Live values: WAIVED @ ${at} - 0 values, tried out on one IPO only coordinator (owner) 10:30 IST`,
+    `Live values run: @ ${at} 0 values need a waiver; IPOs not judged: none; try-out only`]);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(' '), /try-out/);
+});
+
+test('live values: a PR opened before the review rule cannot carry two conflicting result lines', () => {
+  const old = { ...READ, createdAt: '2026-12-13T00:00:00Z' };
+  const r = check(body(`Live values: PASS @ ${SHA.slice(0, 12)}`, 'Live values: CANNOT-JUDGE @ abcdef1'), C1, old);
+  assert.equal(r.ok, false);
+  assert.match(r.errors.join(' '), /conflicting 'live values'/);
+});
+
+test('live values: test-only, docs, web and group PRs are not stopped; a file moved out of the read path is', () => {
+  assert.equal(lv([], { filenames: ['scraper/src/services/save-step.test.ts', 'scraper/scripts/test_reader.py'] }).ok, true);
+  assert.equal(lv([], { filenames: ['docs/ops/notes.md'] }).ok, true);
+  assert.equal(lv([], { filenames: ['web/app/page.tsx', 'scripts/ci/review-mechanical.mjs'] }).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3'], { filenames: ['web/app/page.tsx'] }).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3', `Live values: PASS @ ${SHA.slice(0, 12)}`]).ok, true);
+  assert.equal(lv(['Group members: #1, #2, #3']).ok, false);
+  assert.equal(lv([], { filenames: ['web/lib/moved.ts'], previousFilenames: ['scraper/src/moved.ts'] }).ok, false);
+});
+
+test('body: backlog ids W<workflow>-<number> are read; unknown or badly written ones are refused', () => {
+  const mk = (id) => T1.replace('Tracker row: B26', `Tracker row: ${id}`).replace('D-B26-4', `D-${id}-4`);
+  for (const id of ['W5-01', 'W2A-07', 'W2B-01', 'W13-01', 'W14-12', 'W1-21', 'W9-100']) {
+    assert.equal(check(mk(id), C1).ok, true, id);
+    assert.equal(parseBody(mk(id)).lines['tracker row'].row, id);
+  }
+  assert.equal(parseBody('Tracker row: w13-01').lines['tracker row'].row, 'W13-01');
+  for (const id of ['W0-01', 'W15-01', 'W2-01', 'W2C-01', 'W13A-01', 'W13-1', 'W13-0001', 'W13-01x', 'W13', 'W-01', 'W13_01', 'X13-01']) {
+    const r = check(mk(id), C1);
+    assert.equal(r.ok, false, id);
+    assert.match(JSON.stringify(r), /Tracker row/, id);
+  }
+  assert.equal(check('Review tier: 1\nTracker row: W13-01', C1).ok, false, 'a review record is still required');
+});
+
+test('live values: a PR opened before the review rule is exempt from the review lines, not from the live values result', () => {
+  const old = { ...READ, createdAt: '2026-12-13T00:00:00Z' };
+  const without = check('', C1, old);
+  assert.equal(without.ok, false);
+  assert.match(without.errors.join(' '), /live-value-check/);
+  assert.equal(check(`Live values: PASS @ ${SHA.slice(0, 12)}\nTester: PASS @ ${SHA.slice(0, 12)}`, C1, old).ok, true);
+});
+
+// Row E-reader-merge-order (D180): a document reader change goes live in its own release, and releases are cut from
+// main, so it must not merge without naming that release. PR 2341 merged on 30 Dec 2026 ahead of PR 2436 and had to
+// be taken back out of main. Both file lists below are the real ones.
+const PR_2341 = [
+  'docs/design/comparison-family-decisions.mjs',
+  'docs/design/data-sourcing-pull-model.md',
+  'docs/design/field-source-resolution.spec.mjs',
+  'packages/shared/src/db/schema.ts',
+  'packages/shared/src/repositories/ipo-valuation-repository.ts',
+  'packages/shared/src/write-path/new-field-registry.test.ts',
+  'scraper/config/document-only-columns.json',
+  'scraper/config/field-manifest.json',
+  'scraper/config/manifest-rank-coverage-gaps.baseline.json',
+  'scraper/scripts/advert_market_cap.py',
+  'scraper/scripts/extract_filing.py',
+  'scraper/scripts/kpi_table.py',
+  'scraper/scripts/post_issue_holding.py',
+  'scraper/scripts/test_advert_holding.py',
+  'scraper/scripts/test_advert_market_cap_ocr.py',
+  'scraper/scripts/test_kpi_wrapped_borrowings.py',
+  'scraper/src/services/cross-document-agreement.ts',
+  'scraper/src/services/document-only-fields.ts',
+  'scraper/src/services/document-refusals.ts',
+  'scraper/src/services/filing-persister.ts',
+  'scraper/src/services/holding-stale-clear.ts',
+  'scraper/src/services/ocr-value-mark.ts',
+  'scraper/src/services/step-ledger-recorders.ts',
+  'scraper/tests/unit/config/field-manifest-comparison-family.test.ts',
+  'scraper/tests/unit/config/field-name-case.test.ts',
+  'scraper/tests/unit/pipeline-stages/fixtures/stage-0/expected-schema.json',
+  'scraper/tests/unit/scripts/extract-filing.test.ts',
+  'scraper/tests/unit/services/cross-document-agreement.test.ts',
+  'scraper/tests/unit/services/filing-persister-advert-holding.test.ts',
+  'scripts/ops/build-plan-board.mjs',
+  'web/drizzle/migrations/20261230064746_military_terrax.sql',
+  'web/drizzle/migrations/meta/20261230064746_snapshot.json',
+  'web/drizzle/migrations/meta/_journal.json',
+  'web/lib/services/provenance-field-groups.ts',
+];
+const PR_2436 = [
+  '.github/workflows/pr-gate.yml',
+  'packages/shared/src/services/exchange-override.ts',
+  'packages/shared/src/write-path/new-field-writers.test.ts',
+  'scraper/src/index.ts',
+  'scraper/src/scheduler/listing-day-quote-wake.ts',
+  'scraper/src/scrapers/listing-day-price-step.ts',
+  'scraper/src/scrapers/listing-day-quote.ts',
+  'scraper/src/scrapers/listing-performance-updater.ts',
+  'scraper/src/services/admin-alerts.ts',
+  'scraper/src/services/job-failure-alerts.ts',
+  'scraper/src/services/listing-day-price-store.ts',
+  'scraper/src/services/listing-day-price.ts',
+  'scraper/src/services/listing-price-unconfirmed.ts',
+  'scraper/tests/integration/listing-day-quote.integration.test.ts',
+  'scraper/tests/integration/listing-price-admin-hold.integration.test.ts',
+  'scraper/tests/unit/scrapers/listing-day-quote.test.ts',
+  'scraper/tests/unit/services/listing-day-first-day-proof.test.ts',
+  'scraper/tests/unit/services/listing-price-unconfirmed.test.ts',
+  'scripts/deploy-linux.sh',
+  'scripts/scraper-wake.sh',
+  'scripts/tests/scraper-wake.test.sh',
+];
+const replay = (filenames, extraLines = [], createdAt = '2026-12-26T07:02:43Z') => check(
+  body('Review tier: 1', 'Tracker row: E-advert-holding-shares-borrowings', 'Fix kind: LIVE-PATH',
+    `Review: PASS @ ${SHA.slice(0, 12)}`, `Live values: PASS @ ${SHA.slice(0, 12)}`, 'Spec case: none - replay',
+    'Self-check: replay', `Tester: PASS @ ${SHA.slice(0, 12)}`, ...extraLines), C1, { createdAt, filenames });
+const readerRefusal = (r) => r.errors.filter((e) => /Reader release:/.test(e));
+
+test('reader release: PR 2341 as it was merged is refused, and the refusal says what to write', () => {
+  const r = replay(PR_2341);
+  assert.equal(r.ok, false);
+  assert.equal(r.errors.length, 1, r.errors.join('; '));
+  assert.match(r.errors[0], /scraper\/scripts\/extract_filing\.py/);
+  assert.match(r.errors[0], /'Reader release: <tracker row of that release>'/);
+});
+
+test('reader release: PR 2436 as it was merged passes', () => {
+  const r = replay(PR_2436, [], '2026-12-29T12:01:12Z');
+  assert.equal(r.ok, true, r.errors.join('; '));
+});
+
+test('reader release: the line naming the release row lets a reader change through', () => {
+  assert.equal(replay(PR_2341, ['Reader release: E-release-2']).ok, true);
+  for (const v of ['TBD', 'none', 'later', '']) {
+    assert.equal(readerRefusal(replay(PR_2341, [`Reader release: ${v}`])).length, 1, `'${v}' is not a release row`);
+  }
+  assert.equal(replay(PR_2341, ['Reader release: E-release-2', 'Reader release: E-release-3']).ok, false);
+  assert.equal(readerRefusal(replay(PR_2341, ['<!-- Reader release: E-release-2 -->'])).length, 1);
+});
+
+test('reader release: every kind of reader file asks, also when renamed away and on an old PR', () => {
+  for (const p of ['scraper/scripts/extract_filing.py', 'scraper/scripts/requirements.txt', 'scraper/src/services/extractor-version-floors.ts']) {
+    assert.equal(readerRefusal(replay([p])).length, 1, p);
+  }
+  assert.equal(readerRefusal(check('x', C1, { filenames: ['docs/a.md'], previousFilenames: ['scraper/scripts/a.py'] })).length, 1);
+  assert.equal(readerRefusal(replay(['scraper/scripts/a.py'], [], '2026-12-01T00:00:00Z')).length, 1);
+});
+
+test('reader release: a reader test file, documentation and a web change are not asked', () => {
+  for (const p of ['scraper/scripts/test_advert_holding.py', 'scraper/tests/unit/scripts/extract-filing.test.ts',
+    'docs/design/data-sourcing-pull-model.md', 'web/lib/services/provenance-field-groups.ts']) {
+    assert.deepEqual(readerRefusal(replay([p])), [], p);
+  }
+});
+
+const tested = (body, filenames, extra = {}) => testerErrors({ body, filenames, headSha: SHA, ...extra });
+
+test('tester: a data or web page change is refused without a pass for this head, and with an old one', () => {
+  for (const file of ['scraper/src/a.ts', 'packages/shared/src/db/schema.ts', 'web/app/ipo/page.tsx', 'web/components/Foo.tsx',
+    'web/app/globals.css', 'web/drizzle/migrations/1.sql', 'scraper/scripts/persist-filing.ts', 'scripts/fix-lot-size.ts', 'web/package.json']) {
+    assert.match(tested('', [file])[0], /Tester: PASS @ abcdef123456/, file);
+    assert.match(tested('Tester: PASS @ 1234567', [file])[0], /not for this version/, file);
+    assert.deepEqual(tested(`Tester: PASS @ ${SHA.slice(0, 12)}`, [file]), [], file);
+  }
+});
+
+test('tester: test-only, script-only and docs-only changes are not asked', () => {
+  const files = ['scraper/tests/unit/a.test.ts', 'web/tests/e2e/a.spec.ts', 'scraper/src/a.test.ts', 'scraper/scripts/test_reader.py',
+    'scraper/tests/fixtures/a.json', 'web/lib/services/README.md', 'docs/ops/a.md', 'scripts/ci/require-repair-tool-module.mjs',
+    'scripts/ops/reading.mjs', 'scripts/deploy-linux.sh', '.github/workflows/pr-gate.yml'];
+  assert.deepEqual(files.filter(needsTester), []);
+  assert.deepEqual(tested('', files), []);
+});
+
+test('tester: a failed version is refused, and the live values "Tester ran" line is not a pass', () => {
+  const files = ['scraper/src/a.ts'];
+  assert.match(tested(`Tester: FAIL @ ${SHA.slice(0, 9)}\nTester: PASS @ ${SHA.slice(0, 9)}`, files)[0], /tester failed/);
+  assert.deepEqual(tested(`Tester: FAIL @ 1234567\nTester: PASS @ ${SHA.slice(0, 9)}`, files), []);
+  assert.equal(tested(`Tester ran @ ${SHA}: scraper/src/a.ts :: ran the night job on a local copy, rows right`, files).length, 1);
+  assert.equal(tested(`<!-- Tester: PASS @ ${SHA} -->`, files).length, 1);
+});
+
+test('tester: an older tested commit stands only while the asked files are unchanged', () => {
+  const file = (filename, sha) => ({ filename, sha, status: 'modified' });
+  const head = [file('scraper/src/a.ts', 'aaa'), file('scraper/tests/unit/a.test.ts', 'new')];
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'aaa')]), true);
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'bbb')]), false);
+  assert.equal(sameTestedFiles(head, [file('scraper/src/a.ts', 'aaa'), file('web/app/page.tsx', 'ccc')]), false);
+  assert.equal(sameTestedFiles(head, []), false);
+  assert.deepEqual(tested('Tester: PASS @ 1234567', ['scraper/src/a.ts'], { held: ['1234567'] }), []);
+});
+
+test('tester: the merge check itself refuses, on new and old PRs', () => {
+  const pr = { filenames: ['web/components/Foo.tsx'] };
+  const b = body('Review tier: 2', 'Tracker row: B26', `Review: PASS @ ${SHA.slice(0, 9)}`);
+  assert.match(check(b, C2, pr).errors.join(), /Tester: PASS/);
+  assert.equal(check(body(b, `Tester: PASS @ ${SHA.slice(0, 9)}`), C2, pr).ok, true);
+  assert.equal(check(b, C2, { ...pr, createdAt: '2026-12-01T00:00:00Z' }).ok, false);
 });

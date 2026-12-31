@@ -45,7 +45,7 @@ export function BrokerGrid({ brokers }: BrokerGridProps) {
               <strong>Broker details are being updated.</strong>
             </p>
             <p className="text-yellow-700 dark:text-yellow-300 mt-2">
-              Please check back later or contact support for assistance.
+              Please check back later.
             </p>
           </div>
         </div>

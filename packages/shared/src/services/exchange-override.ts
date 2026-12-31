@@ -26,11 +26,11 @@
  * The alert is NOT sent here: a rolled-back release must not alert. The caller sends it after
  * commit from the returned facts (`scraper/src/services/exchange-override-hook.ts`).
  */
-import { and, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type { PgTable } from 'drizzle-orm/pg-core';
 import * as schema from '../db/schema';
-import { auditLogs, fieldProtectionMetadata, fieldSources, ipoDetails } from '../db/schema';
+import { auditLogs, fieldProtectionMetadata, fieldSources, ipoDetails, listingPerformance } from '../db/schema';
 import { createHash } from 'node:crypto';
 import { readDatabaseNow } from '../db/database-clock';
 import { protectionTableName } from './field-hold';
@@ -45,6 +45,7 @@ import {
   type ExchangeBaselineOrigin,
   type ExchangeOverrideSource,
 } from './exchange-override-rule';
+import { scraperWriteBlockSqlColumns, scraperWriteBlockedRaw } from './scraper-write-block';
 
 type Db = NodePgDatabase<typeof schema>;
 
@@ -264,11 +265,6 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
       } as const;
     }
 
-    await tx
-      .update(table as never)
-      .set({ [fieldName]: exchangeValue, updatedAt: now } as never)
-      .where(rowWhere);
-
     const overrideLineage = {
       method: 'EXCHANGE_OVERRIDE',
       rule: 'OD-106',
@@ -320,6 +316,11 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
         updatedAt: now,
       })
       .where(eq(fieldProtectionMetadata.id, hold.id));
+    // Written after the release, so the database guard sees an unlocked value.
+    await tx
+      .update(table as never)
+      .set({ [fieldName]: exchangeValue, updatedAt: now } as never)
+      .where(rowWhere);
     await clearHeldReadStamps(tx as never, ipoId, { tableName, fieldName, rowKey });
 
     const [audit] = await tx
@@ -353,5 +354,234 @@ export async function applyExchangeOverride(db: Db, input: ExchangeOverrideInput
       exchangeAtSave,
       auditId: audit.id,
     } as const;
+  });
+}
+
+/** The listing price fields an exchange takes back together: the price, its twin and the gain worked from it. */
+const LISTING_PRICE_FIELDS = ['listingPrice', 'listingOpenPrice', 'listingGainPercent'];
+
+export interface ExchangeListingPriceInput {
+  ipoId: string;
+  /** The daily file's opening price on listing day. */
+  open: number;
+  gainPercent: number | null;
+  source: ExchangeOverrideSource;
+  url: string;
+  tool: string;
+  /** The file's other figures for the day; a locked IPO takes only the ones it has blank. */
+  day: { symbol: string | null; listingDate: string; issuePrice: number | null; high: number; low: number; close: number };
+}
+
+export interface ExchangeListingPriceResult {
+  /** An admin hid the IPO: nothing may be written. */
+  hidden: boolean;
+  /** An admin locked the IPO: its listing price and blank day figures are written here and nowhere else. */
+  ipoLocked: boolean;
+  /** An admin holds the listing price field. */
+  fieldHeld: boolean;
+  replaced: { slug: string; companyName: string; oldPrice: number | null; newPrice: number; auditId: string } | null;
+  /** Blank figures of a locked IPO that were filled. Not a replacement: no alert. */
+  filled: { price: boolean; high: boolean; low: boolean; close: boolean };
+}
+
+const DAY_FIGURES = [
+  ['high', 'listingHighPrice'],
+  ['low', 'listingLowPrice'],
+  ['close', 'listingClosePrice'],
+] as const;
+
+/** An admin field record, a hold (released ones too) or an admin's audit row on the listing price. */
+async function adminTouchedListingPrice(db: Db, ipoId: string): Promise<boolean> {
+  const found = await db.execute(sql`
+    SELECT 1 FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance'
+       AND field_name IN ('listingPrice', 'listingOpenPrice') AND source = 'ADMIN'
+    UNION ALL SELECT 1 FROM field_protection_metadata WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance'
+       AND field_name IN ('listingPrice', 'listingOpenPrice')
+    UNION ALL SELECT 1 FROM audit_logs WHERE ipo_id = ${ipoId}::uuid AND table_name IN ('listing_performance', 'listingPerformance')
+       AND (field_name IS NULL OR field_name IN ('listingPrice', 'listingOpenPrice')) AND admin_user <> ${EXCHANGE_OVERRIDE_ACTOR}
+    LIMIT 1`);
+  return found.rows.length > 0;
+}
+
+/**
+ * The daily file agrees with the stored price: recorded on the price's field record without changing who set it.
+ * The value is stored with the mark, so a price saved later is read again.
+ */
+async function confirmListingPrice(db: Db, ipoId: string, source: ExchangeOverrideSource, price: number, tool: string, url: string): Promise<void> {
+  const mark = JSON.stringify({ confirmedBy: source, confirmedValue: price.toFixed(2), confirmedUrl: url });
+  await db
+    .insert(fieldSources)
+    .values({ ipoId, tableName: 'listing_performance', rowKey: '', fieldName: 'listingPrice', source, confidence: 95, dataLineage: JSON.parse(mark), updatedBy: tool } as never)
+    .onConflictDoUpdate({
+      target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName],
+      set: { dataLineage: sql`COALESCE(${fieldSources.dataLineage}, '{}'::jsonb) || ${mark}::jsonb` },
+    });
+}
+
+/**
+ * D136 / D233 (OD-384): the exchange's listing price replaces an admin's, whether the admin holds the field or locked
+ * the IPO. In one transaction under the `ipos` row lock: release the field holds, then write (the write comes after the
+ * release so the database guard sees an unheld value), record the exchange as the source and audit it. The IPO lock
+ * stays, and so does every stored value. A lock protects values, not blanks: a locked IPO's blank price, high, low or
+ * close is filled here. With no admin hold or lock this does nothing: the normal write path applies.
+ *
+ * On a locked IPO a price with no open price and no trace of an admin is one the report step wrote (the day-1 close):
+ * it is filled over like a blank, so no alert or audit row names an admin who never typed it. A held or locked price
+ * that already equals the file is marked as confirmed, so the daily file is not read for it again.
+ */
+export async function applyExchangeListingPrice(db: Db, input: ExchangeListingPriceInput): Promise<ExchangeListingPriceResult> {
+  const { ipoId, open, gainPercent, source, url, tool, day } = input;
+  return db.transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Db;
+    const locked = await tx.execute(
+      sql`SELECT slug, company_name, ${scraperWriteBlockSqlColumns()} FROM ipos WHERE id = ${ipoId}::uuid FOR NO KEY UPDATE`
+    );
+    const ipo = locked.rows[0] as unknown as ({ slug: string; company_name: string } & Parameters<typeof scraperWriteBlockedRaw>[0]) | undefined;
+    const block = scraperWriteBlockedRaw(ipo);
+    const holds = await tx.execute(sql`
+      SELECT field_name FROM field_protection_metadata
+       WHERE ipo_id = ${ipoId}::uuid AND table_name = 'listing_performance' AND is_protected = true`);
+    const held = new Set((holds.rows as Array<{ field_name: string }>).map((r) => r.field_name));
+    const state = { hidden: block.hidden, ipoLocked: block.locked, fieldHeld: held.has('listingPrice') || held.has('listingOpenPrice') };
+    const filled = { price: false, high: false, low: false, close: false };
+    const none = { ...state, replaced: null, filled };
+    if (!ipo || state.hidden || !(open > 0)) return none;
+    // The gain is worked from the price, so it follows the price wherever the price is written: a hold on the gain
+    // alone never leaves an old percentage beside a new price.
+    const releaseGainHold = async (): Promise<void> => {
+      if (!held.has('listingGainPercent') || gainPercent === null) return;
+      await tx
+        .update(fieldProtectionMetadata)
+        .set({ isProtected: false, autoProtected: false, editNote: `Released: the gain follows the ${source} listing price ${open.toFixed(2)}`, updatedAt: await readDatabaseNow(tx as never) })
+        .where(
+          and(
+            eq(fieldProtectionMetadata.ipoId, ipoId),
+            eq(fieldProtectionMetadata.tableName, 'listing_performance'),
+            eq(fieldProtectionMetadata.fieldName, 'listingGainPercent'),
+            eq(fieldProtectionMetadata.isProtected, true)
+          )
+        );
+    };
+    if (!(state.fieldHeld || state.ipoLocked)) {
+      await releaseGainHold();
+      return none;
+    }
+
+    const found = await tx.execute(sql`
+      SELECT listing_price::float8 AS price, listing_open_price::float8 AS open, listing_high_price::float8 AS high,
+             listing_low_price::float8 AS low, listing_close_price::float8 AS close, data_source::text AS data_source
+        FROM listing_performance WHERE ipo_id = ${ipoId}::uuid FOR UPDATE`);
+    const stored = found.rows[0] as
+      | (Record<'price' | 'open' | 'high' | 'low' | 'close', number | null> & { data_source: string | null })
+      | undefined;
+    if (!stored && !state.ipoLocked) return none;
+    const oldPrice = Number(stored?.open) > 0 ? Number(stored?.open) : Number(stored?.price) > 0 ? Number(stored?.price) : null;
+    // Every admin save leaves a hand-entered row, a field record, a hold or an audit row.
+    const reportWritten =
+      !!stored && state.ipoLocked && !state.fieldHeld && !(Number(stored.open) > 0) && stored.data_source !== 'MANUAL' &&
+      !(await adminTouchedListingPrice(tx, ipoId));
+    // A held blank is an admin's value and is replaced like any other; a blank under a lock alone is only filled.
+    const fillPrice = state.ipoLocked && (!stored || reportWritten || (oldPrice === null && !state.fieldHeld));
+    const replacePrice =
+      !fillPrice && !!stored && (oldPrice !== null || state.fieldHeld) && !(Number(stored.price) === open && Number(stored.open) === open);
+    const figures: Partial<Record<'listingHighPrice' | 'listingLowPrice' | 'listingClosePrice', string>> = {};
+    if (state.ipoLocked) {
+      for (const [key, field] of DAY_FIGURES) {
+        if (held.has(field) || Number(stored?.[key]) > 0 || !(day[key] > 0)) continue;
+        figures[field] = day[key].toFixed(2);
+        filled[key] = true;
+      }
+    }
+    filled.price = fillPrice;
+    if (!fillPrice && !replacePrice && !!stored && Number(stored.price) === open && Number(stored.open) === open) {
+      await confirmListingPrice(tx, ipoId, source, open, tool, url);
+    }
+    if (!fillPrice && !replacePrice && Object.keys(figures).length === 0) return none;
+
+    const now = await readDatabaseNow(tx as never);
+    const newText = open.toFixed(2);
+    const oldText = oldPrice === null ? null : oldPrice.toFixed(2);
+    if (replacePrice) {
+      await tx
+        .update(fieldProtectionMetadata)
+        .set({ isProtected: false, autoProtected: false, editNote: `Released by D233: ${source} listing price is ${newText} (admin had ${oldText ?? 'empty'})`, updatedAt: now })
+        .where(
+          and(
+            eq(fieldProtectionMetadata.ipoId, ipoId),
+            eq(fieldProtectionMetadata.tableName, 'listing_performance'),
+            inArray(fieldProtectionMetadata.fieldName, LISTING_PRICE_FIELDS),
+            eq(fieldProtectionMetadata.isProtected, true)
+          )
+        );
+    }
+    if (fillPrice) await releaseGainHold();
+    const priceValues =
+      fillPrice || replacePrice
+        ? {
+            listingPrice: open,
+            listingOpenPrice: newText,
+            // A filled price with no gain to work keeps what is stored; a replaced price takes the new gain, or none.
+            ...(fillPrice && gainPercent === null ? {} : { listingGainPercent: gainPercent === null ? null : gainPercent.toFixed(2) }),
+          }
+        : {};
+    if (stored) {
+      await tx
+        .update(listingPerformance)
+        .set({ ...priceValues, ...figures, lastUpdated: now })
+        .where(eq(listingPerformance.ipoId, ipoId));
+    } else {
+      await tx.insert(listingPerformance).values({
+        ipoId,
+        symbol: day.symbol,
+        companyName: ipo.company_name,
+        listingDate: day.listingDate,
+        ...(day.issuePrice === null ? {} : { issuePrice: day.issuePrice }),
+        ...priceValues,
+        ...figures,
+        dataSource: 'SCRAPER',
+        lastUpdated: now,
+      });
+    }
+
+    const lineage = replacePrice
+      ? { tool, url, method: 'EXCHANGE_OVERRIDE', rule: 'D233', adminValue: oldText, exchangeValue: newText }
+      : { tool, url };
+    const sourced: Array<[string, string | null]> = [
+      ...(fillPrice || replacePrice ? ([['listingPrice', oldText], ['listingOpenPrice', oldText]] as Array<[string, string | null]>) : []),
+      ...(filled.close ? ([['listingClosePrice', null]] as Array<[string, string | null]>) : []),
+    ];
+    for (const [fieldName, previousValue] of sourced) {
+      const set = {
+        source,
+        confidence: replacePrice && previousValue !== null ? 100 : 95,
+        previousValue,
+        previousSource: previousValue === null ? null : sql`${fieldSources.source}`,
+        dataLineage: sql`COALESCE(${fieldSources.dataLineage}, '{}'::jsonb) || ${JSON.stringify(lineage)}::jsonb`,
+        updatedBy: replacePrice ? EXCHANGE_OVERRIDE_ACTOR : tool,
+        updatedAt: now,
+      };
+      await tx
+        .insert(fieldSources)
+        .values({ ipoId, tableName: 'listing_performance', rowKey: '', fieldName, ...set, previousSource: null, dataLineage: lineage, createdAt: now } as never)
+        .onConflictDoUpdate({ target: [fieldSources.ipoId, fieldSources.tableName, fieldSources.rowKey, fieldSources.fieldName], set: set as never });
+    }
+    if (!replacePrice) return { ...state, replaced: null, filled };
+    const [audit] = await tx
+      .insert(auditLogs)
+      .values({
+        timestamp: now,
+        adminUser: EXCHANGE_OVERRIDE_ACTOR,
+        actionType: EXCHANGE_OVERRIDE_AUDIT_ACTION,
+        ipoId,
+        tableName: 'listing_performance',
+        fieldName: 'listingPrice',
+        oldValue: oldText,
+        newValue: newText,
+        details: { reason: 'D233', ...lineage, ipoLocked: state.ipoLocked, releasedFieldHold: state.fieldHeld },
+        success: true,
+        createdAt: now,
+      })
+      .returning({ id: auditLogs.id });
+    return { ...state, filled, replaced: { slug: ipo.slug, companyName: ipo.company_name, oldPrice, newPrice: open, auditId: audit.id } };
   });
 }

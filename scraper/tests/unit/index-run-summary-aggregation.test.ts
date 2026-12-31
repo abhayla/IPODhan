@@ -135,6 +135,7 @@ vi.mock('@ipodhan/shared/repositories', () => ({
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
+  lockedWriteAttempts: {},
   scraperSteps: {},
 }));
 vi.mock('drizzle-orm', () => ({

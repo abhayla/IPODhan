@@ -141,6 +141,7 @@ vi.mock('@ipodhan/shared', () => ({
 }));
 vi.mock('@ipodhan/shared/db/schema', () => ({
   scraperLogs: { createdAt: 'created_at' },
+  lockedWriteAttempts: {},
   scraperSteps: {},
   ipos: { status: 'status' },
   ipoStatusEnum: ipoStatusEnumMock,
@@ -429,6 +430,10 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
      * logs an error naming the slot + sources + attempts, and alerts (OD-72).
      */
     describe('issue #943 — per-slot discovery-attempts cap', () => {
+      // A failed source fails the data run, which raises the job-failure alert (requirement 1.14).
+      const alertTitles = () => sendOwnerAlertMock.mock.calls.map((call) => String(call[1]));
+      const JOB_FAILED = expect.stringContaining('Data job failed');
+
       it('attempt 1 and 2 in the same slot: leaves the slot open, no alert, no error log', async () => {
         isDiscoveryDueMock.mockReturnValue(true);
         runBSEScraperMock.mockResolvedValueOnce({ ...baseScraperResult, success: false, iposMerged: 0, smeCount: 0, mainboardCount: 0 });
@@ -437,7 +442,7 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
         await main1();
 
         expect(redisSetMock).not.toHaveBeenCalledWith('due-step:last-discovery', expect.any(String));
-        expect(sendOwnerAlertMock).not.toHaveBeenCalled();
+        expect(alertTitles()).toEqual([JOB_FAILED]);
 
         vi.resetModules();
         runBSEScraperMock.mockResolvedValueOnce({ ...baseScraperResult, success: false, iposMerged: 0, smeCount: 0, mainboardCount: 0 });
@@ -446,7 +451,7 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
         await main2();
 
         expect(redisSetMock).not.toHaveBeenCalledWith('due-step:last-discovery', expect.any(String));
-        expect(sendOwnerAlertMock).not.toHaveBeenCalled();
+        expect(alertTitles()).toEqual([JOB_FAILED, JOB_FAILED]);
       });
 
       it('attempt 3 (MAX_DISCOVERY_ATTEMPTS) in the same slot: stamps the slot closed, logs an error, and alerts', async () => {
@@ -457,8 +462,9 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
         await main();
 
         expect(redisSetMock).toHaveBeenCalledWith('due-step:last-discovery', expect.any(String));
-        expect(sendOwnerAlertMock).toHaveBeenCalledTimes(1);
-        const [severity, title, opts] = sendOwnerAlertMock.mock.calls[0];
+        expect(sendOwnerAlertMock).toHaveBeenCalledTimes(2);
+        expect(alertTitles().filter((t) => t.includes('Data job failed'))).toHaveLength(1);
+        const [severity, title, opts] = sendOwnerAlertMock.mock.calls.find((call) => !String(call[1]).includes('Data job failed'))!;
         expect(severity).toBe('P1');
         expect(title).toMatch(/slot closed/i);
         expect(opts.body).toContain('attempts=3');
@@ -485,7 +491,7 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
 
         expect(redisIncrMock).toHaveBeenCalledWith('due-step:discovery-attempts:99999');
         expect(redisSetMock).not.toHaveBeenCalledWith('due-step:last-discovery', expect.any(String));
-        expect(sendOwnerAlertMock).not.toHaveBeenCalled();
+        expect(alertTitles()).toEqual([JOB_FAILED]);
       });
 
       it('Redis INCR failing keeps the old retry-next-wake behaviour (no stamp, no alert)', async () => {
@@ -496,7 +502,7 @@ describe('scraper/src/index.ts one-shot --source=all path (due-step scheduler wi
         await main();
 
         expect(redisSetMock).not.toHaveBeenCalledWith('due-step:last-discovery', expect.any(String));
-        expect(sendOwnerAlertMock).not.toHaveBeenCalled();
+        expect(alertTitles()).toEqual([JOB_FAILED]);
       });
     });
 

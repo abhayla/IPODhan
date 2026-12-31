@@ -192,7 +192,7 @@ describe.skipIf(!DATABASE_URL)('§9.2 item 23: a hidden IPO scraper writes are d
     );
     const ref = (keyValue: string) => ({ source: 'BSE', keyType: 'BSE_IPO_NO', keyValue });
     await expect(resolveIpoRow(repo as never, { companyName: 'Totally Different Name Ltd', sourceKeys: [ref('I23HKEY')] } as never)).rejects.toMatchObject({ name: 'IpoHiddenError', ipoId: HIDDEN });
-    await expect(resolveIpoRow(repo as never, { companyName: 'Totally Different Name Ltd', sourceKeys: [ref('I23VKEY')] } as never)).resolves.toMatchObject({ id: VISIBLE });
+    await expect(resolveIpoRow(repo as never, { companyName: 'Item23 Write Probe Visible Ltd', sourceKeys: [ref('I23VKEY')] } as never)).resolves.toMatchObject({ id: VISIBLE });
     const n = await pool.query(`SELECT count(*)::int AS n FROM ipos WHERE id IN ($1, $2) OR company_name LIKE 'Totally Different%'`, [HIDDEN, VISIBLE]);
     expect(n.rows[0].n).toBe(2);
   });

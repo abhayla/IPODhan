@@ -53,6 +53,8 @@ describe('the pass on an answer with no exchange time (W3)', () => {
   it('does not call a figure final on the strength of it', async () => {
     const confirmed: string[] = [];
     const deps: FinalPassDeps = {
+      heldCorrection: vi.fn().mockResolvedValue(null),
+      holdCorrection: vi.fn().mockResolvedValue(undefined),
       loadCandidates: async () => [{ id: 'a', companyName: 'X', symbol: 'X', closeDate: '2026-12-10' }],
       isDone: async () => false,
       claimAttempt: async () => 1,

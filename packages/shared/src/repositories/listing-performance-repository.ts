@@ -120,7 +120,7 @@ export class ListingPerformanceRepository
         dayVolume: view.volume,
         sinceListingLowPrice: view.sinceListing?.low.toFixed(2) ?? null,
         sinceListingHighPrice: view.sinceListing?.high.toFixed(2) ?? null,
-      }, refused.length > 0 ? Object.keys(block) : []));
+      }, refused.length > 0 ? Object.keys(block) : []), { honourScraperLock: true });
       if (hold?.hidden || Object.keys(patch).length === 0) return;
       await tx
         .update(listingPerformance)
@@ -130,13 +130,35 @@ export class ListingPerformanceRepository
     await this.deleteCache(getListingPerformanceKey(ipoId));
   }
 
-  /** The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row. */
-  async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<void> {
-    await this.db
-      .update(listingPerformance)
-      .set({ shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null, updatedAt: sql`now()` })
-      .where(eq(listingPerformance.ipoId, ipoId));
-    await this.deleteCache(getListingPerformanceKey(ipoId));
+  /** True when an admin holds either half of the share action (or the IPO is hidden). */
+  async isShareActionHeld(ipoId: string): Promise<boolean> {
+    return this.db.transaction(async (tx) => this.shareActionHeldIn(tx, ipoId));
+  }
+
+  /** The date and the note describe one bonus or split, so a hold on either keeps both. */
+  private async shareActionHeldIn(tx: unknown, ipoId: string): Promise<boolean> {
+    const { dropped } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+      shareActionExDate: null,
+      shareActionNote: null,
+    });
+    return dropped.length > 0;
+  }
+
+  /**
+   * The bonus or split since listing, or null once withdrawn. UPDATE-only: the listing step creates the row.
+   * False when an admin hold kept the stored pair.
+   */
+  async writeShareAction(ipoId: string, action: { exDate: string; note: string } | null): Promise<boolean> {
+    const written = await this.db.transaction(async (tx) => {
+      if (await this.shareActionHeldIn(tx, ipoId)) return false;
+      await tx
+        .update(listingPerformance)
+        .set({ shareActionExDate: action?.exDate ?? null, shareActionNote: action?.note ?? null, updatedAt: sql`now()` })
+        .where(eq(listingPerformance.ipoId, ipoId));
+      return true;
+    });
+    if (written) await this.deleteCache(getListingPerformanceKey(ipoId));
+    return written;
   }
 
   /**
@@ -216,17 +238,26 @@ export class ListingPerformanceRepository
           patch.currentPriceBseAsOf = params.bse.asOf;
         }
         if (Object.keys(patch).length === 0) return [] as string[];
-        const served = servedCurrentQuotes({ ...cur, ...patch }, now);
-        patch.currentPrice = served.price;
+        // Requirement 1.29: a locked IPO gets no new price, and a hold on a price or on its time keeps both.
+        const quotes = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', patch, { honourScraperLock: true });
+        const taken = quotes.patch as Record<string, unknown>;
+        for (const [price, asOf] of [['currentPriceNse', 'currentPriceNseAsOf'], ['currentPriceBse', 'currentPriceBseAsOf']]) {
+          if (quotes.dropped.includes(price) || quotes.dropped.includes(asOf)) {
+            delete taken[price];
+            delete taken[asOf];
+          }
+        }
+        if (Object.keys(taken).length === 0) return [] as string[];
+        // The headline is worked from what is really stored, never from a refused quote.
+        const served = servedCurrentQuotes({ ...cur, ...taken }, now);
         const issue = cur.issuePrice === null ? null : Number(cur.issuePrice);
-        patch.currentGainPercent =
-          served.price !== null && issue !== null && issue > 0 ? (((served.price - issue) / issue) * 100).toFixed(2) : null;
-        const { patch: kept, dropped } = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', patch);
-        // A held price keeps its as-of too: a stored price must never wear a newer exchange time.
-        if (dropped.includes('currentPriceNse')) delete (kept as Record<string, unknown>).currentPriceNseAsOf;
-        if (dropped.includes('currentPriceBse')) delete (kept as Record<string, unknown>).currentPriceBseAsOf;
+        const headline = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
+          currentPrice: served.price,
+          currentGainPercent:
+            served.price !== null && issue !== null && issue > 0 ? (((served.price - issue) / issue) * 100).toFixed(2) : null,
+        }, { honourScraperLock: true });
+        const kept = { ...taken, ...headline.patch };
         const keys = Object.keys(kept);
-        if (keys.length === 0 || dropped.length === Object.keys(patch).length) return [] as string[];
         await tx
           .update(listingPerformance)
           .set({ ...(kept as Partial<ListingPerformanceInsert>), lastUpdated: now })

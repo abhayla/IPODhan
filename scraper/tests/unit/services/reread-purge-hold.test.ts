@@ -86,7 +86,7 @@ describe('runDocumentPurge with re-reads pending', () => {
   const setFlag = (v: boolean) => ((FEATURE_FLAGS as { ENABLE_FILING_AUTO_PERSIST: boolean }).ENABLE_FILING_AUTO_PERSIST = v);
   const real = () => new Date();
   const purgeRow = (id: string, extractedDaysAgo: number) => ({
-    id, close_date: ago(40, real()), status: 'LISTED', unread_count: 0, textless_count: 0,
+    id, close_date: ago(20, real()), status: 'LISTED', unread_count: 0, textless_count: 0,
     latest_extracted_at: ago(extractedDaysAgo, real()), document_count: 1, unextracted_count: 0, purge_eligible: true,
   });
   /** Answers the three queries by their text: the documents to re-read, their purge inputs, the purge candidates. */

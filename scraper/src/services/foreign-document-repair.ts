@@ -19,10 +19,12 @@
  * OD-73, so the value is the IPO's own).
  * Not cleared, recorded as residue in field_extraction_failures: derived and per-FY columns
  * (ipos.issueSize, the listing-sentence columns, financial_data series). Child tables are not touched.
- * Run it outside the scraper's wake: a writer that stores its provenance row in a later transaction
+ * The daily run calls this through scheduler/jobs/foreign-document-job.ts (W11-01), one step at a time inside the wake.
+ * Run the manual tool outside the scraper's wake: a writer that stores its provenance row in a later transaction
  * than its value could otherwise be read half-way (the same exposure clearRereadAnswers has).
  */
 import { sql } from 'drizzle-orm';
+import { cinRegistration } from '@ipodhan/shared/utils/cin';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { getTableColumns } from 'drizzle-orm';
@@ -30,6 +32,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
 import { otherIpoOwningDocument, sameCompany, TWIN_OPEN_WINDOW_DAYS, type GuardIpo, type OtherIpoOwner } from './document-other-ipo-guard.js';
 import { readCins } from './document-identity-binding.js';
+import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import { decideSharedBytesOwner, decideByValueEvidence, decideUncertainOwner, type EvidenceField, type SharedBytesVerdict } from './shared-bytes-owner.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
@@ -119,6 +122,12 @@ export interface ForeignDocumentRepairResult {
   reopenedPlanRows: number;
 }
 
+/** sameCinCompany() in SQL, the same expression as scripts/lib/document-of-another-ipo.mjs. `col` is a literal column name. */
+const cinCompanySql = (col: string) => {
+  const cin = `upper(regexp_replace(${col}, '\\s+', '', 'g'))`;
+  return sql.raw(`CASE WHEN length(${cin}) = 21 THEN substr(${cin}, 7, 6) || substr(${cin}, 16, 6) ELSE ${cin} END`);
+};
+
 type Row = Record<string, unknown>;
 const rowsOf = (res: { rows: unknown[] }): Row[] => res.rows as Row[];
 const text = (v: unknown): string | null => (v == null ? null : v instanceof Date ? v.toISOString().slice(0, 10) : String(v));
@@ -140,7 +149,7 @@ export async function findForeignDocuments(db: RereadExecutor, sharedPairs?: Sha
     rowsOf(
       await db.execute(sql`
         SELECT id, cin, slug, company_name, to_char(open_date, 'YYYY-MM-DD') AS open_date
-          FROM ipos WHERE upper(regexp_replace(cin, '\s+', '', 'g')) = ${cin}`)
+          FROM ipos WHERE ${cinCompanySql('cin')} = ${cinRegistration(cin)}`)
     ).map((h) => ({ id: String(h.id), cin: text(h.cin), slug: text(h.slug), companyName: text(h.company_name), openDate: text(h.open_date) }));
 
   const found: ForeignDocument[] = [];
@@ -215,7 +224,7 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
         JOIN ipos o ON o.id = od.ipo_id
        WHERE d.sha256 IS NOT NULL AND d.is_active IS NOT FALSE
          AND i.cin IS NOT NULL AND o.cin IS NOT NULL
-         AND upper(regexp_replace(i.cin, '\s+', '', 'g')) <> upper(regexp_replace(o.cin, '\s+', '', 'g'))
+         AND ${cinCompanySql('i.cin')} <> ${cinCompanySql('o.cin')}
          AND i.open_date IS NOT NULL AND o.open_date IS NOT NULL
          AND abs(i.open_date::date - o.open_date::date) <= ${TWIN_OPEN_WINDOW_DAYS}
        ORDER BY i.slug, d.id`)
@@ -252,6 +261,40 @@ export async function findSharedBytesPairs(db: RereadExecutor): Promise<SharedBy
     pairs.push(pair);
   }
   return pairs;
+}
+
+/** OCR swaps and separators folded away, so a badly read own CIN is still found. Folding only ever keeps a document. */
+const foldCinText = (s: string): string =>
+  s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1').replace(/S/g, '5').replace(/B/g, '8');
+
+/** Does `text` print this company's registration (state, year, serial) anywhere, whatever the listing letter or industry code? */
+export function printsCinRegistration(text: string, cin: string | null | undefined): boolean {
+  const reg = cinRegistration(cin);
+  if (!reg) return false;
+  return new RegExp(`${foldCinText(reg.slice(0, 6))}[A-Z0-9]{3}${foldCinText(reg.slice(6))}`).test(foldCinText(text));
+}
+
+/**
+ * W11-01: why the daily run may NOT clear a found document by itself, or null when the printed CIN proves it.
+ * A price band advert is a whole newspaper page and prints other advertisers' CINs (E-od177-ownpage), so another
+ * company's CIN is proof only when the IPO's own CIN and name are printed nowhere in any stored page of these bytes.
+ */
+export async function dailyClearRefusal(db: RereadExecutor, doc: ForeignDocument): Promise<string | null> {
+  if (doc.by !== 'cin') return 'no printed-CIN proof';
+  if (!cinRegistration(doc.ipo.cin)) return 'this IPO has no stored CIN, so its own CIN cannot be ruled out';
+  const pages = rowsOf(
+    await db.execute(sql`
+      SELECT p.text FROM document_pages p JOIN documents d ON d.id = p.document_id
+       WHERE d.id = ${doc.documentId}::uuid OR d.sha256 = ${doc.sha256}
+       ORDER BY d.id, p.page_number`)
+  );
+  const text = pages.map((r) => String(r.text ?? '')).join('\n');
+  if (text.trim() === '') return 'no page text stored, so its own CIN cannot be ruled out';
+  if (printsCinRegistration(text, doc.ipo.cin)) return "the document also prints this IPO's own CIN";
+  // OCR can add or drop a digit of the own CIN (Glass Wall and Veegaland adverts), so the name is asked too.
+  const name = doc.ipo.companyName ?? '';
+  if (!coverNameJudgeable(name)) return 'the company name is too short to search the document for';
+  return coverNamesCompany(text, name) ? 'the document also names this company' : null;
 }
 
 /** Repair one foreign document. `apply: false` reads the same rows and writes nothing. */

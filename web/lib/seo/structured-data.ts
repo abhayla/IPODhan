@@ -1,4 +1,5 @@
 import type { IPO } from '../db/types';
+import { isPulledStatus } from '../ipo-detail/pulled-status';
 
 /**
  * Base URL for the application
@@ -25,11 +26,6 @@ export interface OrganizationSchema {
   logo: string;
   description: string;
   sameAs: string[];
-  contactPoint?: {
-    '@type': 'ContactPoint';
-    contactType: string;
-    email: string;
-  };
 }
 
 /**
@@ -103,18 +99,13 @@ export function generateOrganizationSchema(): OrganizationSchema {
     '@type': 'Organization',
     name: 'IPODhan',
     url: BASE_URL,
-    logo: `${BASE_URL}/logo.png`,
+    logo: `${BASE_URL}/icons/icon-512x512.png`,
     description: 'Real-time IPO tracking and analysis platform for Indian stock markets',
     sameAs: [
       'https://twitter.com/ipodhan',
       'https://facebook.com/ipodhan',
       'https://linkedin.com/company/ipodhan',
     ],
-    contactPoint: {
-      '@type': 'ContactPoint',
-      contactType: 'Customer Support',
-      email: 'support@ipodhan.com',
-    },
   };
 }
 
@@ -137,7 +128,8 @@ export function generateFinancialProductSchema(ipo: IPO): FinancialProductSchema
   };
 
   // Add offer details if price range is available
-  if (ipo.priceRangeMin && ipo.priceRangeMax) {
+  // OD-388, requirement 9.6: a pulled offer advertises no offer.
+  if (ipo.priceRangeMin && ipo.priceRangeMax && !isPulledStatus(ipo.status)) {
     const priceRange = `₹${ipo.priceRangeMin}-₹${ipo.priceRangeMax}`;
 
     // Determine availability status based on IPO status
@@ -254,7 +246,7 @@ export function generateIPODetailBreadcrumbs(
 ): BreadcrumbItem[] {
   return [
     { name: 'Home', url: `${BASE_URL}/` },
-    { name: 'IPOs', url: `${BASE_URL}/ipos` },
+    { name: 'IPOs', url: `${BASE_URL}/dashboard` },
     { name: `${companyName} IPO`, url: `${BASE_URL}/ipos/${slug}` },
   ];
 }

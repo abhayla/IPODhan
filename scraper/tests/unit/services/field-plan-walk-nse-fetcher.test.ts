@@ -133,3 +133,26 @@ describe('NSE fetcher — outcome contract (item 6)', () => {
     expect(spy).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('NSE walk: a one-day exchange window never answers over a longer stored one (E-utazzo-dates-conflict)', () => {
+  const stored = { id: IPO_ID, symbol: 'ACME', companyName: 'Acme Ltd', isin: null, offeringType: 'IPO', openDate: '2026-12-28', closeDate: '2026-12-30' };
+
+  it.each(['open_date', 'close_date'])('board %s: not supplied', async (field) => {
+    const { scrapeNSEIPOs } = await import('../../../src/scrapers/nse-scraper.js');
+    vi.mocked(scrapeNSEIPOs).mockResolvedValueOnce({ ipos: [{ symbol: 'ACME', companyName: 'Acme Ltd', openDate: '2026-12-24', closeDate: '2026-12-24' }], subscriptions: [] } as never);
+    const answer = await buildNseFetcher(depsWith(true, stored), new NseFieldFetcherState())(IPO_ID, 'ipos', '', field);
+    expect(answer).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+  });
+
+  it.each(['open_date', 'close_date'])('ipo-detail %s: not supplied', async (field) => {
+    const payload = {
+      companyName: 'Acme Limited',
+      issueInfo: { dataList: [{ title: 'Acme Limited', value: null }, { title: 'Symbol', value: 'ACME' }, { title: 'Issue Period', value: '24-Dec-2026 to 24-Dec-2026' }] },
+    };
+    const { scrapeNSEIPOs } = await import('../../../src/scrapers/nse-scraper.js');
+    vi.mocked(scrapeNSEIPOs).mockResolvedValue({ ipos: [], subscriptions: [] } as never);
+    const deps = { ...depsWith(true, stored), nseIssueKeys: async () => ['ACME|EQ'], fetchNseDetail: async () => payload };
+    const answer = await buildNseFetcher(deps, new NseFieldFetcherState())(IPO_ID, 'ipos', '', field);
+    expect(answer).toEqual({ outcome: 'NOT_AVAILABLE_YET' });
+  });
+});

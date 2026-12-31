@@ -213,12 +213,6 @@ export default function AboutPage() {
             >
               Explore IPOs
             </a>
-            <a
-              href="/contact"
-              className="bg-gray-200 dark:bg-gray-700 text-gray-900 dark:text-gray-100 px-8 py-3 rounded-lg hover:bg-gray-300 dark:hover:bg-gray-600 transition-colors duration-200"
-            >
-              Contact Us
-            </a>
           </div>
         </div>
       </section>

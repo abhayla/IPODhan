@@ -5,6 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { classifyGaps, formatGaps, rereadGaps, useScraperSwitches } from '../lib/document-value-gaps.mjs';
 import { parseList, newOrGrown, overdueRereads, report, countBlankButPrinted, dailyLine, countPartYearCopies, partYearLine } from '../ops/document-gaps-new.mjs';
 
@@ -149,7 +150,7 @@ test('the daily line passes only when both were checked and both are zero', () =
 // The workflow's own database guard, run as written: a stub `pg` answers current_database().
 function runStep(databaseName, url) {
   const yml = readFileSync(new URL('../../.github/workflows/document-gaps-reading.yml', import.meta.url), 'utf8');
-  const step = yml.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const step = yml.split('        run: |\n')[1].split('\n\n  #')[0].replace(/^ {10}/gm, '');
   const root = mkdtempSync(join(tmpdir(), 'gaps-step-'));
   const release = join(root, 'current');
   mkdirSync(join(release, 'web'), { recursive: true });
@@ -230,4 +231,45 @@ test('OD-317: the list reads the switches the scraper reads, not the web app val
   const env = { SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_ONLY_WEB: 'true', ENABLE_DOC_A: 'false' };
   useScraperSwitches(env, { ENABLE_DOC_A: 'true', DATABASE_URL: 'other' });
   assert.deepEqual(env, { SLOT: 'staging', DEPLOY_SLOT: 'staging', DATABASE_URL: 'db', ENABLE_DOC_A: 'true' });
+});
+
+// E-gap-check-log-read: the runner's gh refuses a job log with terminal colour codes unless told to print it.
+// An older gh does not know that flag, so both are run.
+for (const [name, refuses] of [['a gh that refuses escape sequences', true], ['a gh without the flag', false]]) {
+  test(`the list is read from the job log with ${name}`, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'gaps-gh-'));
+    writeFileSync(join(dir, 'log'), log([row('a-ltd', 'face_value')]));
+    const flagCase = refuses
+      ? `if [ "$3" != "--allow-escape-sequences" ]; then echo "the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway" >&2; exit 1; fi`
+      : `if [ -n "$3" ]; then echo "unknown flag: $3" >&2; exit 1; fi`;
+    writeFileSync(join(dir, 'gh'), `#!/bin/sh
+case "$2" in
+  */runs\\?*) echo '{"workflow_runs":[{"id":1,"created_at":"${new Date().toISOString()}"}]}' ;;
+  */jobs) echo '{"jobs":[{"id":7}]}' ;;
+  */jobs/7/logs) ${flagCase}
+    cat '${join(dir, 'log')}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    const res = spawnSync(process.execPath, [fileURLToPath(new URL('../ops/document-gaps-new.mjs', import.meta.url))], {
+      encoding: 'utf8', env: { PATH: `${dir}:${process.env.PATH}` },
+    });
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.match(res.stdout, /DOCUMENT GAPS: 1 new or grown/);
+  });
+}
+
+test('D177: a re-read left for the consolidated scan is counted apart and is never overdue', () => {
+  const rows = [
+    { slug: 'current', status: 'OPEN', doc_type: 'RHP', version: 'old' },
+    { slug: 'older', status: 'LISTED', doc_type: 'RHP', version: 'old' },
+  ];
+  const gaps = rereadGaps(rows, { needsReread: () => true, hasFile: () => true, inWindow: (r) => r.slug === 'current' });
+  const list = formatGaps(gaps);
+  assert.match(list, / reread=1 reread_older=1\n/);
+  const { entries, problem } = parseList(list);
+  assert.equal(problem, undefined);
+  assert.deepEqual(overdueRereads(entries, entries).map((e) => e.slug), ['current']);
+  assert.deepEqual(newOrGrown(entries, []), []);
 });

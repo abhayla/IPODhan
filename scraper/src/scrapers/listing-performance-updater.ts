@@ -51,15 +51,16 @@ import { invalidateHistoryCache } from '../services/cache-invalidator.js';
 import { describeDbCause } from '@ipodhan/shared/errors/db-cause';
 import { fetchChittorgarhListingRows } from './chittorgarh-listing-scraper.js';
 import type { StuckIpo } from '../services/listing-reconciliation.js';
-import { planListingPerformanceUpdates } from './listing-performance-plan.js';
+import { planListingPerformanceUpdates, withoutBlockedListingPrices } from './listing-performance-plan.js';
 import { makePageJudge } from '../services/page-link-gate.js';
 import { REPORT_GAP_REASONS, runListingPageFallback, selectPageCandidates, storedRowsWithoutPrice, type PageCandidate } from './listing-page-fallback.js';
 import { fetchChittorgarhDetailHtml } from './chittorgarh-detail-sector.js';
+import { ChittorgarhPartialReadError } from './nse-host-guard.js';
 import logger from '../utils/logger.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fetchDailyFile } from './exchange-daily-file.js';
 import { LIVE_WINDOW_DAYS, runListingDayPrices, selectListingDayCandidates } from './listing-day-price-step.js';
-import { listingDayWriter, loadListingDayRows } from '../services/listing-day-price-store.js';
+import { listingDayWriter, loadListingDayRows, loadListingPriceBlockedIds } from '../services/listing-day-price-store.js';
 import { runDailyCloses } from './daily-close-step.js';
 import { dailyCloseWriter, loadDailyCloseCandidates } from '../services/daily-close-store.js';
 import { runShareActions } from './share-action-step.js';
@@ -76,6 +77,8 @@ export interface ListingPerformanceUpdateResult {
   failures: number;
   duration: number;
   timestamp: string;
+  /** Why the listing report could not be read; the rest of the step still ran. */
+  sourceReadFailure?: string;
 }
 
 /**
@@ -170,7 +173,17 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     const exchangeWritten = await readListingDayPrices(redis);
 
     // Step 2: the aggregator's day-1 close: evidence that an IPO listed, never shown as its listing price.
-    const listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
+    let listingRows: Awaited<ReturnType<typeof fetchChittorgarhListingRows>> = [];
+    let sourceReadFailure: string | undefined;
+    try {
+      listingRows = await fetchChittorgarhListingRows(recentFiscalYears(new Date()));
+    } catch (error) {
+      // Listing rows are written one IPO at a time, so the half that answered is still used.
+      if (error instanceof ChittorgarhPartialReadError) listingRows = error.rows as typeof listingRows;
+      const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : '';
+      sourceReadFailure = `${error instanceof Error ? error.message : String(error)}${cause ? `: ${cause}` : ''}`;
+      logger.error({ error: sourceReadFailure }, 'Listing report read failed - the other listing reads still run');
+    }
     logger.info({ listingRows: listingRows.length }, 'Chittorgarh listing rows fetched');
 
     if (listingRows.length === 0) {
@@ -192,7 +205,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     existingRecords = existingPerformanceRecords.length;
 
     // Step 4: decide what to write (pure, unit-tested).
-    const plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
+    let plan = planListingPerformanceUpdates(ipos, listingRows, storedByIpo);
 
     // E-listed-no-price: report 25 no longer reaches IPOs listed before 17 Dec 2025 and never carried some
     // SME rows. An IPO it has no row for, with no price stored anywhere, is read from its own Chittorgarh page.
@@ -212,6 +225,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
     plan.records.push(...pageFallback.records);
     const pricedByPage = new Set(pageFallback.records.map((r) => r.ipo.id));
     plan.skipped = plan.skipped.filter((x) => !pricedByPage.has(x.ipoId));
+    plan = withoutBlockedListingPrices(plan, await loadListingPriceBlockedIds(), storedByIpo);
     logger.info(
       {
         candidates: pageCandidates.length,
@@ -286,6 +300,7 @@ export async function updateListingPerformance(): Promise<ListingPerformanceUpda
       failures,
       duration,
       timestamp,
+      ...(sourceReadFailure && { sourceReadFailure }),
     };
 
     logger.info(result, 'Listing performance update completed');
@@ -334,12 +349,27 @@ async function readListingDayPrices(redis: ReturnType<typeof getRedisClient>): P
     const candidates = selectListingDayCandidates(await loadListingDayRows(), istDayIso(), LIVE_WINDOW_DAYS);
     const summary = await runListingDayPrices(candidates, { fetchFile: fetchDailyFile, write: listingDayWriter(redis) });
     logger.info({ ...summary }, 'Listing day prices read from the exchange daily files');
+    if (summary.changed.length > 0) logger.warn({ changed: summary.changed }, 'Daily file replaced stored listing day prices');
     if (summary.failed.length > 0) logger.error({ failed: summary.failed }, 'Listing day price writes failed (non-fatal)');
     if (summary.fileErrors.length > 0) logger.warn({ fileErrors: summary.fileErrors }, 'Exchange daily file reads failed (retried next cycle)');
+    await reportUnconfirmedListingPrices(redis);
     return summary.written.length;
   } catch (error) {
     logger.error({ errorChain: describeDbCause(error).chain }, 'Listing day price read failed (non-fatal)');
     return 0;
+  }
+}
+
+/** Loaded on use: the digest and holiday modules are not part of the listing report's own imports. */
+async function reportUnconfirmedListingPrices(redis: ReturnType<typeof getRedisClient>): Promise<void> {
+  try {
+    const today = istDayIso();
+    const waiting = selectListingDayCandidates(await loadListingDayRows(), today, LIVE_WINDOW_DAYS);
+    if (waiting.length === 0) return;
+    const { reportUnconfirmedListingPrices: report } = await import('../services/listing-price-unconfirmed.js');
+    await report(waiting, redis, today);
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'Unconfirmed listing price report failed (non-fatal)');
   }
 }
 

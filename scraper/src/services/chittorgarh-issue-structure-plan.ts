@@ -7,13 +7,14 @@
  * A group whose stored numbers disagree with the page is not written. Share counts that are read together are
  * also not written beside a stored count the page cannot confirm, and this job's own counts of such a group are
  * cleared, so two sources are never shown as figures that do not add up. A value this job wrote is cleared when the
- * page stops printing it, and a number a document was refused is never written.
+ * page stops printing it, and a number a document was refused is never written. A page on another offer total than
+ * our document's keeps only the counts our own filing prints on their row (OD-306).
  */
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
 import { wasRefused, type RefusedNumber } from './chittorgarh-document-refusals.js';
-import { shareCountProven, type FilingPages } from './chittorgarh-filing-proof.js';
+import { shareCountProven, type FilingPages, type ShareCountField } from './chittorgarh-filing-proof.js';
 import { proveDotsReservation, type DotsContext } from './chittorgarh-dots-reservation.js';
 import { proveShareCounts } from './chittorgarh-share-count-proof.js';
 
@@ -32,13 +33,13 @@ export interface StoredReservationRow {
 }
 
 export interface StoredStructure {
-  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null };
+  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null; closeDate?: string | null };
   details: Record<string, unknown> | null;
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;
   reservation: StoredReservationRow[];
   /** What documents printed (`document_field_receipts`); valuation receipts of the row above only. */
-  receipts?: ReadonlyArray<{ table: string; field: string; value: string | null; docType?: string }>;
+  receipts?: ReadonlyArray<{ table: string; field: string; value: string | null; docType?: string; isActive?: boolean }>;
   sellers?: StoredSellerRow[];
   /** Figures a document check refused and no later read accepted. */
   refusals?: readonly RefusedNumber[];
@@ -62,6 +63,8 @@ export interface ColumnPlan {
   objectiveSerials: number[];
   /** Groups left alone because a stored figure disagrees with the page. */
   disagreements: string[];
+  /** Why a page count was withheld for another offer total, by column (OD-306(2)). */
+  withheld: Record<string, string>;
 }
 
 const blank = (v: unknown): boolean => v === null || v === undefined || v === '';
@@ -267,18 +270,115 @@ function planReservation(page: CgIssueStructure, stored: StoredStructure, last: 
 
 /** A few shares of rounding between a cover page and a table. */
 const OFFER_SLACK = 10;
-const OFFER_TOTALS = new Set(['totalSharesAtCap', 'sharesAtCap']);
 
 /**
- * The offer total our own document prints, when the page's differs from it; else null. A draft's total is not
- * held against the page: the offer may have been resized since.
+ * The offer figure our own document prints, when the page's differs from it; else null. Where a total was read, the
+ * newest total read decides: an agreeing fresh count says nothing about an offer for sale. Only when nothing is
+ * offered for sale does a prospectus fresh count that agrees outrank an older filing's total. `sharesAtCap`,
+ * the fresh count under its earlier name, is held against the page's fresh count only when no total was read. A
+ * draft's figure is not held against the page: the offer may have been resized since.
  */
-function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): number | null {
-  const printed = (stored.receipts ?? [])
-    .filter((r) => r.table === 'ipo_valuation' && OFFER_TOTALS.has(r.field) && r.docType !== 'DRHP' && Number(r.value) > 0)
+function documentOfferClash(page: CgIssueStructure, stored: StoredStructure): number | 'two totals' | null {
+  if (page.totalShares === null) return null;
+  if (prospectusFreshAgrees(page, stored)) return null;
+  const filed = filedOfferTotal(stored);
+  if (filed !== null) {
+    if (filed.total === null) return 'two totals';
+    return Math.abs(filed.total - page.totalShares) <= OFFER_SLACK ? null : filed.total;
+  }
+  const fresh = (stored.receipts ?? [])
+    .filter((r) => r.table === 'ipo_valuation' && r.field === 'sharesAtCap' && r.docType !== 'DRHP' && Number(r.value) > 0)
     .map((r) => Number(r.value));
-  if (printed.length === 0 || page.totalShares === null) return null;
-  return printed.some((v) => Math.abs(v - page.totalShares!) <= OFFER_SLACK) ? null : printed[0];
+  const pageFresh = page.freshShares ?? page.totalShares;
+  return fresh.length === 0 || fresh.some((v) => Math.abs(v - pageFresh) <= OFFER_SLACK) ? null : fresh[0];
+}
+
+/** The prospectus gives no total, its fresh count is the page's, and nothing is offered for sale. */
+function prospectusFreshAgrees(page: CgIssueStructure, stored: StoredStructure): boolean {
+  // An unread split is not "nothing for sale": the parser gives null when the page's own figures do not add up.
+  if (page.freshShares === null || page.ofsShares !== 0) return false;
+  if ((stored.receipts ?? []).some((r) => r.table === 'ipo_valuation' && r.field === 'ofsShares' && r.docType !== 'DRHP' && Number(r.value) > 0)) return false;
+  const read = (stored.receipts ?? []).filter((r) => r.table === 'ipo_valuation' && r.docType === 'PROSPECTUS' && Number(r.value) > 0);
+  if (read.some((r) => r.field === 'totalSharesAtCap')) return false;
+  const pageFresh = page.freshShares;
+  const fresh = read.filter((r) => r.field === 'sharesAtCap' || r.field === 'freshSharesAtCap');
+  return fresh.length > 0 && fresh.every((r) => Math.abs(Number(r.value) - pageFresh) <= OFFER_SLACK);
+}
+
+/**
+ * The offer total the newest filing prints: the prospectus's, else the RHP's, else another final document's. Two
+ * reads of that filing type with different totals give no number (`total: null`): which is right is not known.
+ * A superseded document counts only when no current one of its kind gave a total.
+ */
+function filedOfferTotal(stored: StoredStructure): { total: number | null } | null {
+  const read = (stored.receipts ?? []).filter(
+    (r) => r.table === 'ipo_valuation' && r.field === 'totalSharesAtCap' && r.docType !== 'DRHP' && Number(r.value) > 0
+  );
+  const current = read.filter((r) => r.isActive !== false);
+  const totals = current.length > 0 ? current : read;
+  const newest = totals.find((r) => r.docType === 'PROSPECTUS') ?? totals.find((r) => r.docType === 'RHP') ?? totals[0];
+  if (!newest) return null;
+  const figures = totals.filter((r) => r.docType === newest.docType).map((r) => Number(r.value));
+  return { total: Math.max(...figures) - Math.min(...figures) <= OFFER_SLACK ? figures[0] : null };
+}
+
+/** The counts that are parts of the offer: together they may not exceed its total. */
+const OFFER_PARTS = [...CATEGORY_COLUMN.map(([, column]) => column), 'marketMakerShares'];
+
+/**
+ * OD-306(2): what of a page on another offer size than our document may still be used. A share count stays only when
+ * this IPO's newest filing prints the same number on that count's own row, no stored filing text prints another
+ * number there, no correction notice is unchecked, and the parts shown together fit the filing's total. Everything
+ * else that hangs on the page's total is left out, with its reason.
+ */
+function pageOnAnotherOffer(
+  source: CgIssueStructure,
+  stored: StoredStructure,
+  last: LastWritten,
+  filingPages: FilingPages,
+  newestFiling: FilingPages,
+  noticeUnchecked: boolean
+): { page: CgIssueStructure; withheld: Record<string, string> } {
+  const withheld: Record<string, string> = {};
+  const kept = new Map<string, number>();
+  const offeredAs = new Map(CATEGORY_COLUMN);
+  const counts: Array<[column: ShareCountField, value: number | null]> = [
+    ['sharesPostIssue', source.sharesPostIssue],
+    ['marketMakerShares', source.marketMakerShares],
+    ...source.reservation.flatMap((r): Array<[ShareCountField, number | null]> => {
+      const column = offeredAs.get(r.category) as ShareCountField | undefined;
+      return column ? [[column, r.shares]] : [];
+    }),
+  ];
+  for (const [column, value] of counts) {
+    if (value === null) continue;
+    if (noticeUnchecked) withheld[column] = 'a correction notice is on file and not checked';
+    else if (!shareCountProven(newestFiling, column, value)) withheld[column] = 'the newest filing does not print it on its row';
+    else if (!shareCountProven(filingPages, column, value)) withheld[column] = 'another filing prints a different number on its row';
+    else kept.set(column, value);
+  }
+  const total = filedOfferTotal(stored)?.total ?? null;
+  const shown = OFFER_PARTS.reduce((sum, column) => {
+    const own = stored.details?.[column];
+    const held = !blank(own) && !isMine(stored, last, 'ipo_details', column, own) ? Number(own) : (kept.get(column) ?? 0);
+    return sum + held;
+  }, 0);
+  if (total === null || shown > total) {
+    for (const column of OFFER_PARTS) {
+      if (!kept.delete(column)) continue;
+      withheld[column] = total === null ? "the filing's offer total is not read, or is read two ways" : `the parts would add to more than the filing's offer of ${total} shares`;
+    }
+  }
+  return {
+    page: {
+      ...source,
+      sharesPostIssue: kept.get('sharesPostIssue') ?? null,
+      marketMakerShares: kept.get('marketMakerShares') ?? null,
+      // The page's applicant counts hang on its own total, so they do not come with a kept share count.
+      reservation: source.reservation.flatMap((r) => (kept.has(offeredAs.get(r.category) ?? '') ? [{ ...r, maxAllottees: null }] : [])),
+    },
+    withheld,
+  };
 }
 
 /** The first share count another writer stored that is not the page's, else null. */
@@ -305,18 +405,27 @@ export function planIssueStructureFill(
   last: LastWritten,
   sellers: CgSellers = { sellers: [], refused: [] },
   filingPages: FilingPages = [],
-  dots: DotsContext | null = null
+  dots: DotsContext | null = null,
+  newestFiling: FilingPages = []
 ): ColumnPlan {
   const pricingEvent = stored.valuation?.pricingEvent ?? 'PRICE_BAND_AD';
   const plan: ColumnPlan = {
     ipos: {}, ipo_details: {}, ipo_valuation: {}, pricingEvent,
-    reservationSet: null, reservationAllottees: [], sellerSet: null, objectiveSerials: [], disagreements: [],
+    reservationSet: null, reservationAllottees: [], sellerSet: null, objectiveSerials: [], disagreements: [], withheld: {},
   };
-  // A page on another offer size than our document's has share counts we cannot show agree with it: they stay
-  // blank, and the fill's own earlier ones are taken back. The pre-issue count does not depend on the offer.
+  // A page on another offer size than our document's keeps only the counts our own filing prints; the fill's other
+  // earlier ones are taken back. The pre-issue count does not depend on the offer.
   const clash = documentOfferClash(source, stored);
-  if (clash !== null) plan.disagreements.push(`share counts: our document prints an offer of ${clash} shares, the page ${source.totalShares}`);
-  const page: CgIssueStructure = clash === null ? source : { ...source, sharesPostIssue: null, reservation: [], marketMakerShares: null };
+  let page = source;
+  if (clash !== null) {
+    const ours = clash === 'two totals' ? 'two different offer totals' : `an offer of ${clash} shares`;
+    plan.disagreements.push(`share counts: our document prints ${ours}, the page ${source.totalShares}`);
+    // An unknown notice state counts as unchecked.
+    const onOffer = pageOnAnotherOffer(source, stored, last, filingPages, newestFiling, dots?.uncheckedCorrigendum !== false);
+    page = onOffer.page;
+    plan.withheld = onOffer.withheld;
+    for (const [column, reason] of Object.entries(onOffer.withheld)) plan.disagreements.push(`share counts: ${column} withheld, ${reason}`);
+  }
   const figure = (column: string, value: unknown) => ({ column, value, figure: true });
   const text = (column: string, value: unknown) => ({ column, value, figure: false });
   const offered = new Map(page.reservation.map((r) => [r.category, r]));
@@ -358,7 +467,7 @@ export function planIssueStructureFill(
   else if (held !== next && isMine(stored, last, 'ipos', 'companyWebsite', held)) plan.ipos.companyWebsite = next;
   planObjectives(page, stored, stored.details?.freshIssue, last, plan);
   planReservation(page, stored, last, plan);
-  const proof = dots?.printedBlank ? proveDotsReservation(page, dots, filingPages) : null;
+  const proof = clash === null && dots?.printedBlank ? proveDotsReservation(page, dots, filingPages) : null;
   if (proof && 'refused' in proof) plan.disagreements.push(`share counts the filing leaves blank: ${proof.refused}`);
   // A corrigendum can revise any count the filing prints, so neither the filing's number (D104) nor the dots
   // checks prove one while it is unchecked.

@@ -69,6 +69,8 @@ export interface StructureFillDeps {
   loadStored(ipoId: string): Promise<{ stored: StoredStructure; last: LastWritten; anchor: AnchorContext; dots?: DotsContext; snapshot?: string }>;
   /** D104: the IPO's own RHP or prospectus text. */
   loadFilingPages(ipoId: string): Promise<FilingPages>;
+  /** OD-306: the text of the newest of those filings alone. */
+  loadNewestFilingPages(ipoId: string): Promise<FilingPages>;
   /**
    * Writes the plan under admin holds, with a CHITTORGARH source row per value. Returns `table.column` written, or
    * null when the stored rows are no longer the ones `snapshot` was taken from: nothing is written.
@@ -89,13 +91,18 @@ export interface StructureFillSummary {
 }
 
 /** The new-field write check (D53/D55): a value that fails is left out of the plan. */
-export function gatePlan(plan: ColumnPlan, ipoId: string, companyName: string): string[] {
+export function gatePlan(plan: ColumnPlan, stored: StoredStructure, ipoId: string, companyName: string): string[] {
   const values: Record<string, unknown> = { ...plan.ipo_details };
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   // An empty set takes this job's own rows back; there is no value to check.
   if (plan.reservationSet?.length) values.reservation = plan.reservationSet;
   if (plan.sellerSet?.length) values.sellingShareholders = plan.sellerSet;
-  const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: { companyName } });
+  const gate = gateNewFieldWrite({ door: 'cg-issue-structure-fill', source: 'CHITTORGARH', ipoId, values, context: {
+    companyName,
+    // Refund and credit dates are ordered against these (D16, D60); the refund date is this write's, else the stored one.
+    closeDate: stored.ipos.closeDate ?? null,
+    refundDate: (plan.ipo_details.initiationOfRefundsDate ?? stored.details?.initiationOfRefundsDate ?? null) as string | null,
+  } });
   for (const field of gate.refused) {
     delete plan.ipo_details[field];
     if (field === 'companyWebsite') delete plan.ipos.companyWebsite;
@@ -142,8 +149,10 @@ export async function runIssueStructureFillJob(
       const { stored, last, anchor, dots, snapshot } = await deps.loadStored(c.id);
       const sellers = readChittorgarhSellers(html);
       const anchorPlan = planAnchorFill(readChittorgarhAnchor(html), anchor);
-      const plan = { ...planIssueStructureFill(page, stored, last, sellers, await deps.loadFilingPages(c.id), dots), anchor: anchorPlan.write };
-      const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
+      const filings = await deps.loadFilingPages(c.id);
+      const newest = await deps.loadNewestFilingPages(c.id);
+      const plan = { ...planIssueStructureFill(page, stored, last, sellers, filings, dots, newest), anchor: anchorPlan.write };
+      const reasons = [...page.refused, ...sellers.refused, ...plan.disagreements, ...gatePlan(plan, stored, c.id, c.companyName), ...(anchorPlan.refused ? [anchorPlan.refused] : [])];
       for (const reason of reasons) s.refused.push({ slug: c.slug, reason });
       const wrote = await deps.apply(c, plan, snapshot);
       if (wrote === null) {
@@ -209,14 +218,16 @@ async function readStored(dbx: any, ipoId: string) {
   // The row the page reads (web printed-valuation.ts).
   const valuation = valuations.find((v: any) => v.pricingEvent === 'PROSPECTUS') ?? valuations[0] ?? null;
   const receipted = await dbx.execute(
-    sql`select r.table_name as "table", r.field_name as field, r.value, d.type::text as "docType"
+    sql`select r.table_name as "table", r.field_name as field, r.value, d.type::text as "docType", d.is_active as "isActive"
           from document_field_receipts r join documents d on d.id = r.document_id
          where d.ipo_id = ${ipoId}::uuid and r.table_name in ('ipos', 'ipo_details', 'ipo_valuation')
-           and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})`
+           and (r.table_name <> 'ipo_valuation' or r.row_key = ${valuation?.pricingEvent ?? 'PRICE_BAND_AD'})
+         -- The plan takes the first receipt of a document type, so the newest document of a type comes first.
+         order by d.is_active desc, coalesce(d.filing_date, d.created_at::date) desc, d.sequence_number desc, d.created_at desc, d.id`
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite },
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate },
     details: details ?? null,
     valuation,
     reservation,
@@ -259,6 +270,21 @@ async function readStored(dbx: any, ipoId: string) {
   return { stored, anchor, last, dots, snapshot: storedFingerprint({ stored, written, anchor, dots }) };
 }
 
+/**
+ * The stored text of the newest filing: the prospectus when one is on file, else the RHP. A newest filing with no
+ * stored text gives nothing, never an older one's pages.
+ */
+async function loadNewestFilingPages(dbx: any, ipoId: string): Promise<FilingPages> {
+  const result = (await dbx.execute(sql`
+    select p.text from document_pages p join documents d on d.id = p.document_id
+     where d.ipo_id = ${ipoId}::uuid and d.is_active
+       and d.type::text = (select n.type::text from documents n
+                            where n.ipo_id = ${ipoId}::uuid and n.is_active and n.type::text in ('RHP', 'PROSPECTUS')
+                            order by (n.type::text = 'PROSPECTUS') desc limit 1)
+     order by d.id, p.page_number`)) as { rows: Array<{ text: string }> };
+  return result.rows.map((r) => r.text);
+}
+
 /** Live wiring. The decisions are in the plan module. */
 export function makeIssueStructureFillDeps(args: {
   db: any;
@@ -294,6 +320,7 @@ export function makeIssueStructureFillDeps(args: {
 
     loadStored: (ipoId) => readStored(db, ipoId),
     loadFilingPages: (ipoId) => loadFilingPages(db, ipoId),
+    loadNewestFilingPages: (ipoId) => loadNewestFilingPages(db, ipoId),
 
     async apply(c, plan, snapshot) {
       const nothing = [plan.ipos, plan.ipo_details, plan.ipo_valuation].every((p) => Object.keys(p).length === 0)
@@ -325,7 +352,11 @@ export function makeIssueStructureFillDeps(args: {
           if (Object.keys(values).length === 0) continue;
           const res = await new IPORepository(tx, redis).writeChildRowFields(table, c.id, rowKey, values, 'CHITTORGARH');
           if (!res.written) continue;
-          for (const [field, value] of Object.entries(values)) if (!res.dropped.includes(field)) await track(table, field, value, rowKey);
+          for (const [field, value] of Object.entries(values)) {
+            if (res.dropped.includes(field)) continue;
+            // A count taken back for another offer total keeps its reason on the source row.
+            await track(table, field, value, rowKey, value === null && plan.withheld[field] ? { withheld: plan.withheld[field] } : {});
+          }
         }
         const reservationHeld = plan.reservationSet || plan.reservationAllottees.length > 0
           ? Object.keys((await args.filterPatchUnderHold(tx, c.id, 'ipo_reservation', { reservation: true })).patch).length === 0

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { plan, rerunGate, sweepPlan } from '../review-rerun.mjs';
+import { plan, rerunGate, sweepPlan, sweep } from '../review-rerun.mjs';
 
 const run = (file, status, conclusion, id) => ({ id, workflow_id: file, path: `.github/workflows/${file}`, name: file, status, conclusion });
 const green = [run('secret-scan.yml', 'completed', 'success', 1), run('pr-gate.yml', 'completed', 'success', 2)];
@@ -57,4 +57,18 @@ test('the sweep re-runs a red gate once, after the hour', () => {
   assert.equal(sweepPlan(pr, runs('2026-12-29T09:31:00Z'), now), null);
   assert.equal(sweepPlan({ ...pr, draft: true }, runs('2026-12-29T08:31:00Z'), now), null);
   assert.equal(sweepPlan({ ...pr, body: `${pr.body}\nHold: release` }, runs('2026-12-29T08:31:00Z'), now), null);
+});
+
+test('one failed PR does not end the sweep, and the sweep still ends red', async () => {
+  const now = Date.parse('2026-12-29T10:00:00Z');
+  const mk = (number) => { const head = `${number}`.repeat(40); return { number, head: { sha: head }, body: `Review: PASS @ ${head.slice(0, 12)}`, updated_at: '2026-12-29T08:30:00Z' }; };
+  const reran = [];
+  const logs = [];
+  await assert.rejects(sweep({
+    openPrs: async () => [mk(1), mk(2)],
+    fetchRuns: async (sha) => { if (sha.startsWith('1')) throw new Error('HTTP 502'); return [...green, { ...gate('completed', 'failure'), updated_at: '2026-12-29T08:31:00Z' }]; },
+    rerun: async (id) => reran.push(id), now, log: (l) => logs.push(l),
+  }), /#1/);
+  assert.deepEqual(reran, [9]);
+  assert.match(logs.join('\n'), /#1.*HTTP 502/);
 });

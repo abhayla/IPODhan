@@ -10,6 +10,9 @@ import {
   type StoredHolding,
 } from '../../../src/services/promoter-holding-check.js';
 import { isHoldingRefuted } from '@ipodhan/shared/utils/promoter-holding-check';
+import { noteJobRemark } from '../../../src/services/job-run-record.js';
+
+vi.mock('../../../src/services/job-run-record.js', () => ({ noteJobRemark: vi.fn() }));
 
 const held = (value: string | null, lineage: unknown = {}, source = 'DRHP'): StoredHolding => ({ value, source, lineage });
 const candidate = (pre: StoredHolding, post: StoredHolding, slug = 'x'): HoldingCandidate => ({
@@ -57,6 +60,7 @@ describe('promoter holding check (OD-308)', () => {
       markTried: async () => {},
       listedUrl: async () => null,
       fetchHtml,
+      pageIsOwn: async () => true,
       write,
       now: () => 't',
       logger: { info: () => {}, warn: () => {} },
@@ -64,6 +68,17 @@ describe('promoter holding check (OD-308)', () => {
     });
     return { summary, write };
   };
+
+  it('2A.5: a page the judge refuses gives no figure, though it names the company', async () => {
+    const url = 'https://www.chittorgarh.com/ipo/x/1/';
+    const asked: unknown[] = [];
+    const { write } = await cycle(async () => pageNaming('X Limited') + table(50), ['a'], {
+      pageIsOwn: async (...a) => { asked.push(a[1]); return false; },
+      listedUrl: async () => url,
+    });
+    expect(asked).toEqual([url, url]);
+    expect(write.mock.calls.flatMap(([, m]) => m.map((x) => x.mark.compared))).not.toContain(50);
+  });
 
   it('counts no try when every read throws, and fails the step', async () => {
     const { summary, write } = await cycle(async () => { throw new Error('503'); }, ['a', 'b', 'c']);
@@ -201,14 +216,15 @@ describe('promoter holding check (OD-308)', () => {
       }
     );
     const marks = write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`));
-    return { summary, marks, errors: holdingCheckStepResult(summary).errors?.join(' ') ?? '' };
+    return { summary, marks, errors: holdingCheckStepResult(summary).errors?.join(' ') ?? '', result: holdingCheckStepResult(summary) };
   };
 
   it('keeps a holding the filing proves (Integris 84.04 beside 83.5) and raises an alarm', async () => {
-    const { marks, errors } = await against(held('84.04', PROVEN), table(83.5), table(50));
+    const { marks, result, summary } = await against(held('84.04', PROVEN), table(83.5), table(50));
     expect(marks).toEqual(['PreIssue:DIFFERS']);
     expect(isHoldingRefuted({ ...PROVEN, holdingCheck: { verdict: 'DIFFERS', value: '84.04' } }, '84.04')).toBe(false);
-    expect(errors).toContain('a: PreIssue ours 84.04, second site 83.5');
+    expect(summary.alarms.join(' ')).toContain('a: PreIssue ours 84.04, second site 83.5');
+    expect(result).toEqual({ success: true });
   });
 
   it('judges a proven and an unproven column each on its own figure', () => {
@@ -289,5 +305,41 @@ describe('promoter holding check (OD-308)', () => {
       }
     );
     expect(write.mock.calls.flatMap(([, m]) => m.map((x) => `${x.column.slice(15)}:${x.mark.verdict}`))).toEqual(expected);
+  });
+});
+
+describe('the 30 Dec 2026 00:15 IST error list of the live data run (1.14)', () => {
+  // Copied from the production wake log, 29 Dec 18:45:54 UTC: the whole list behind that run's "failed".
+  const alarms = [
+    'fujiyama-power-systems: PreIssue ours 98.49, second site 99.67; ours kept, our filing proves it',
+    'tenneco-clean-air-india: PreIssue ours 100.00, second site 97.25; ours kept, our filing proves it',
+  ];
+  const result = (failed: string[], seen: string[]) => {
+    vi.mocked(noteJobRemark).mockClear();
+    return holdingCheckStepResult({ checked: 2, failed, alarms: seen });
+  };
+
+  it('leaves the run ok and still reports both differences on the run record', () => {
+    expect(result([], alarms)).toEqual({ success: true });
+    expect(noteJobRemark).toHaveBeenCalledTimes(1);
+    expect(noteJobRemark).toHaveBeenCalledWith(`promoter holding check kept our value: ${alarms.join('; ')}`);
+  });
+
+  it('marks the run failed when the same list also holds one real error', () => {
+    const error = 'a: chittorgarh page answered with no issuer name';
+    const r = result([error], alarms);
+    expect(r.success).toBe(false);
+    expect(r.errors).toEqual(['promoter holding check: problems in a cycle of 2 reads', error, ...alarms]);
+  });
+
+  it('reports nothing when there is no difference', () => {
+    expect(result([], [])).toEqual({ success: true });
+    expect(noteJobRemark).not.toHaveBeenCalled();
+  });
+
+  it('throws when the step itself crashes, which the cycle records as a failed step', async () => {
+    const crash = new Error('connection terminated');
+    const run = runPromoterHoldingCheck({ loadCandidates: async () => { throw crash; } } as unknown as HoldingCheckDeps);
+    await expect(run).rejects.toBe(crash);
   });
 });

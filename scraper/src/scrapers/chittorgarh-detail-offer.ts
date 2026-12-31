@@ -92,3 +92,16 @@ export function readChittorgarhFinalSubscription(html: string): ScrapedSubscript
   Object.assign(reading, { sharesOffered: offeredSum, totalSubscription: times(bid, offeredSum) });
   return reading as unknown as ScrapedSubscription;
 }
+
+/**
+ * OD-388: true when the page's own record AND its header flag both say the issue was withdrawn; false when both say it
+ * was not; null when either is absent or they disagree (never a guess).
+ */
+export function readChittorgarhWithdrawn(html: string): boolean | null {
+  const text = unescapePage(html);
+  const record = recordValue(text, 'issue_withdraw');
+  const flags = new Set([...text.matchAll(/"flags":\{"withdrawn":(true|false)/g)].map((m) => m[1]));
+  if (record === '1' && flags.size === 1 && flags.has('true')) return true;
+  if (record === '0' && flags.size === 1 && flags.has('false')) return false;
+  return null;
+}

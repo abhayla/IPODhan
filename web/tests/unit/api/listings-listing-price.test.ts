@@ -15,7 +15,7 @@ function chain(): unknown {
   return c;
 }
 
-vi.mock('@/lib/db/index', () => ({ db: { select: () => chain() } }));
+vi.mock('@/lib/db/index', () => ({ db: { select: () => chain(), execute: async () => ({ rows: [] }) } }));
 vi.mock('@/lib/db', async () => {
   const schema = await import('@ipodhan/shared/db/schema');
   return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions };

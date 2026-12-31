@@ -45,7 +45,8 @@ import {
 import { withSourceKeyLineage } from '@ipodhan/shared/repositories';
 import logger from '../utils/logger.js';
 import { upsertIPO, createSubscriptionSnapshot, normalizeCompanyNameForMatching, computeIpoIdentitySlug } from '../services/data-persister.js';
-import { ROW_REREAD_FAILED } from '../services/fresh-ipo-row.js';
+import { ROW_REREAD_FAILED, freshIpoRow } from '../services/fresh-ipo-row.js';
+import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from '../services/one-day-exchange-window.js';
 import { recordDocumentSourceHints } from '../services/data-persister.js';
 import { CacheInvalidator } from '../scheduler/cache-invalidator.js';
 import { scraperFailureTracker } from '../services/scraper-failure-tracker.js';
@@ -63,6 +64,7 @@ import { ipos } from '@ipodhan/shared/db/schema';
 import type Redis from 'ioredis';
 import { withFetchProvenance } from '@ipodhan/shared/write-path';
 import { defaultSourceUrl } from './source-urls.js';
+import { recordScrapedRefusal } from '../services/source-answers.js';
 
 /**
  * Result interface for scraper execution
@@ -598,6 +600,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       isin: validatedIPO.isin,
       symbol: validatedIPO.symbol,
       openDate: validatedIPO.openDate ?? null,
+      closeDate: validatedIPO.closeDate ?? null,
       priceRangeMin: validatedIPO.priceRangeMin ?? null,
       priceRangeMax: validatedIPO.priceRangeMax ?? null,
       segment: validatedIPO.segment ?? null,
@@ -608,6 +611,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // (legacy behavior), instead of declining every tier and colliding on
       // create.
       offeringType: (validatedIPO as any).offeringTypeExplicit ? validatedIPO.offeringType : undefined,
+      detectedOfferingType: validatedIPO.offeringType ?? null,
       // OD-85 (§2.3.3.2): the record's own source numbers, tried before every other step.
       sourceKeys,
     }) as IPO | null;
@@ -711,14 +715,25 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     let filteredIPOData = validatedIPO;
 
     if (ipoId) {
+      // E-utazzo-dates-conflict: judged before the filter below, which drops admin-held dates and would
+      // leave the status read off a refused one-day window to be written on its own.
+      let judgedIPO = validatedIPO;
+      const judgedSource = scraperName === 'NSE' || scraperName === 'BSE' || scraperName === 'CHITTORGARH';
+      const storedRow = judgedSource ? await freshIpoRow(this.ipoRepository, existingIPO) : null;
+      if (refusesOneDayWindow(scraperName, validatedIPO, storedRow)) {
+        reportRefusedWindow(scraperName, validatedIPO, storedRow!);
+        judgedIPO = withoutRefusedWindow(validatedIPO);
+        filteredIPOData = judgedIPO;
+      }
+
       // Filter protected fields from the update data
-      const originalFieldCount = Object.keys(validatedIPO).length;
+      const originalFieldCount = Object.keys(judgedIPO).length;
 
       // FIX: Access .filtered property from the result
       const filterResult = await this.fieldProtectionService.filterProtectedFields(
         ipoId,
         'ipos',
-        validatedIPO,
+        judgedIPO,
         scraperName
       );
       filteredIPOData = filterResult.filtered as typeof validatedIPO;
@@ -855,6 +870,7 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
     // IPO and the verifier rung logged `skipped:no_verifier_url` forever. A
     // choke point that lives in one branch of an if/else is not a choke point.
     await this.recordVerifierHint(upsertedIPOId, validatedIPO);
+    await recordScrapedRefusal(this.ipoRepository, upsertedIPOId, scrapedIPO);
 
     if (processResult.createdUnderRestriction) {
       logger.info(
