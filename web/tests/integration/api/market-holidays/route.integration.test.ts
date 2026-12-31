@@ -251,15 +251,25 @@ describe('Market Holidays API Endpoint', () => {
       expect(data.error.code).toBe('VALIDATION_ERROR');
     });
 
-    it('should reject invalid year (too high)', async () => {
-      const request = createMockRequest(`/api/market-holidays?year=${new Date().getUTCFullYear() + 2}`);
-      const response = await GET(request);
+    // The route's last year is next year on the IST calendar, so each case fixes the clock. The second instant is
+    // 1 Jan 2027 00:30 IST, still 2026 in UTC.
+    it.each([
+      ['2026-06-15T06:00:00Z', 2028],
+      ['2026-12-31T19:00:00Z', 2029],
+      ['2028-01-01T06:00:00Z', 2030],
+    ])('should reject invalid year (too high) at %s: %i', async (now, year) => {
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+      try {
+        const response = await GET(createMockRequest(`/api/market-holidays?year=${year}`));
 
-      expect(response.status).toBe(400);
+        expect(response.status).toBe(400);
 
-      const data = await response.json();
-      expect(data).toHaveProperty('error');
-      expect(data.error.code).toBe('VALIDATION_ERROR');
+        const data = await response.json();
+        expect(data).toHaveProperty('error');
+        expect(data.error.code).toBe('VALIDATION_ERROR');
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should reject invalid year (not a number)', async () => {

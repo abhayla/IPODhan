@@ -7,6 +7,8 @@ import { WATCHED } from '../ops/scheduled-staleness.mjs';
 
 // Real captures, 2026-12-24 (see the first line of each file).
 const fx = (f) => pageText(fs.readFileSync(new URL(`./fixtures/page-completeness/${f}`, import.meta.url), 'utf8'));
+// The day the captures were taken: the latest full financial year is read against it, not against today.
+const CAPTURED = '2026-12-24';
 const atomberg = fx('site-atomberg.html');
 const utazzo = fx('site-utazzo.html');
 const cg = fx('cg-atomberg.html');
@@ -24,17 +26,17 @@ test('a shown value is read, a generic blank label is not a value', () => {
 });
 
 test('a latest-year financial cell that reads "Not available" is blank', () => {
-  const r = readSitePage(atomberg);
+  const r = readSitePage(atomberg, CAPTURED);
   assert.equal(r.revenueLatest.value, false);
   assert.equal(r.ebitdaLatest.value, true);
 });
 
 test('the other sites are read by named labels only', () => {
-  const c = readOtherSite(cg, 'cg');
+  const c = readOtherSite(cg, 'cg', CAPTURED);
   assert.equal(c.borrowings, true);
   assert.equal(c.about, true);
   assert.equal(c.revenueLatest, false);
-  const w = readOtherSite(ipw, 'ipowatch');
+  const w = readOtherSite(ipw, 'ipowatch', CAPTURED);
   assert.equal(w.borrowings, true);
   assert.equal(w.anchorList, true);
   assert.equal(w.marketCap, false);
@@ -175,7 +177,7 @@ test('the reason wording and keys come from the list the page uses', () => {
 });
 
 test('every measured field is read as shown on at least one real or rendered page', () => {
-  const pages = [atomberg, utazzo, fx('site-2184-full-main.html'), fx('site-2184-full-sme.html')].map((p) => readSitePage(p));
+  const pages = [atomberg, utazzo, fx('site-2184-full-main.html'), fx('site-2184-full-sme.html')].map((p) => readSitePage(p, CAPTURED));
   const neverRead = FIELDS.map((f) => f.key).filter((k) => !pages.some((r) => r[k].value));
   assert.deepEqual(neverRead, ['marketMakerName'], 'covered by the saved page text tests below');
 });

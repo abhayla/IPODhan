@@ -115,12 +115,18 @@ describe('CHITTORGARH fetcher -- item 43 mappings on live 2026-10-02 report 82 +
   const runwalHtml = readFileSync(nodePath.join(FIX, 'chittorgarh/chittorgarh-runwal-enterprises-detail-2026-10-02.html'), 'utf8');
 
   beforeEach(() => {
+    // The fetcher asks report 82 for the years of "today" (January to March also walks the prior year, cached per
+    // process), so the clock is the fixtures' capture day: the run date must not change which rows are read.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-02T06:00:00Z') });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => new Response(report82, { status: 200, headers: { 'content-type': 'application/json' } }))
     );
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
 
   const ask = (company: string, field: string, fetchDetailHtml = vi.fn().mockResolvedValue(runwalHtml)) =>
     buildChittorgarhFetcher(

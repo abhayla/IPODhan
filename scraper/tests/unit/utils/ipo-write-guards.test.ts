@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { coercePositiveOrNull, sanitizeIpoDates, sanitizeRegistrar, sanitizeLeadManagers, sanitizeIpoWriteFields } from '../../../src/utils/validators';
 import { isDateSequenceCoherent } from '../../../src/services/ipo-date-plausibility';
 
@@ -144,10 +144,13 @@ describe('sanitizeIpoDates (#41/#52 date-stomp guard)', () => {
   });
 
   it('nulls a listing_date that has no open_date at all (T-309 presence-coherence, priority-jewels-ltd shape)', () => {
+    // A listing over 180 days old is history, not a claim: fix the clock before the listing date.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-08-01T06:00:00Z') });
     const r = sanitizeIpoDates({ openDate: null, closeDate: null, allotmentDate: null, listingDate: '2026-09-04' });
     expect(r.listingDate).toBeNull();
     expect(r.openDate).toBeNull();
     expect(r.closeDate).toBeNull();
+    vi.useRealTimers();
   });
 
   it('leaves listing_date alone when open_date is present (normal case)', () => {
