@@ -1,3 +1,4 @@
+import { shareCountProven } from '../../../src/services/chittorgarh-filing-proof.js';
 /**
  * E-cg-fill-structure / D94: the page parser on real captured pages, the write decision, and the job.
  */
@@ -189,6 +190,7 @@ describe('runIssueStructureFillJob', () => {
     fetchHtml: async () => html,
     pageIsOwn: async () => true,
     loadFilingPages: async () => [],
+    loadNewestFilingPages: async () => [],
     loadStored: async () => ({ stored: empty(), last: nothingMine, anchor: { stored: null, lastWritten: undefined, priceMin: null, priceMax: null, openDate: null } }),
     apply: vi.fn(async () => ['ipo_details.sharesPreIssue']),
     logger: { info: () => undefined, warn: () => undefined },
@@ -374,5 +376,167 @@ describe('share counts a filing does not print (D108)', () => {
     expect(plan.ipo_valuation).not.toHaveProperty('totalSharesAtCap');
     expect(plan.ipo_valuation).not.toHaveProperty('freshSharesAtCap');
     expect(plan.ipo_details).not.toHaveProperty('sharesPostIssue');
+  });
+});
+
+// OD-306(2) as amended 31 Dec 2026. Real fault: maharaja-polyfab's page total is 56,52,800, its prospectus prints
+// 56,51,200, and the fill took back the 5,44,000 market maker shares that the prospectus itself prints.
+describe.each([
+  {
+    type: 'mainboard (runwal-enterprises)', column: 'qibSharesOffered', total: 16398962, label: 'QIB Portion Not more than',
+    counts: { qibSharesOffered: 8139343, niiSharesOffered: 2441804, retailSharesOffered: 5697541, employeeSharesOffered: 120274, marketMakerShares: null as number | null },
+  },
+  {
+    type: 'NSE SME (conceptia-technologies)', column: 'marketMakerShares', total: 2601600, label: 'Market Maker Reservation Portion',
+    counts: { qibSharesOffered: 1228800, niiSharesOffered: 374400, retailSharesOffered: 867200, employeeSharesOffered: null, marketMakerShares: 131200 },
+  },
+  {
+    type: 'BSE SME (maharaja-polyfab)', column: 'marketMakerShares', total: 5651200, label: 'Market Maker Reservation Portion',
+    counts: { qibSharesOffered: null, niiSharesOffered: 2547200, retailSharesOffered: 2560000, employeeSharesOffered: null, marketMakerShares: 544000 },
+  },
+])('a page on another offer total: $type', ({ column, total, label, counts }) => {
+  const CATEGORIES = [['QIB', 'qibSharesOffered'], ['NII', 'niiSharesOffered'], ['RETAIL', 'retailSharesOffered'], ['EMPLOYEE', 'employeeSharesOffered']] as const;
+  const page = {
+    ...readChittorgarhIssueStructure(RUNWAL),
+    totalShares: total + 1600, freshShares: total + 1600, ofsShares: 0, sharesPreIssue: null, sharesPostIssue: total * 3 + 1600,
+    marketMakerShares: counts.marketMakerShares, marketMakerName: null,
+    reservation: CATEGORIES.flatMap(([category, c]) => (counts[c] === null ? [] : [{ category, shares: counts[c]!, maxAllottees: 100 }])),
+  };
+  const value = (counts as Record<string, number | null>)[column]!;
+  const row = (n: number, words = label) => `${words} ${n.toLocaleString('en-IN')} Equity Shares of face value of Rs 10 each`;
+  const receipts = [{ table: 'ipo_valuation', field: 'totalSharesAtCap', value: String(total), docType: 'PROSPECTUS' }];
+  const context = { printedBlank: false, finalProspectus: true, uncheckedCorrigendum: false, percentages: null, exchangeOffered: null, exchangeEmployee: null, priceCap: null, lotSize: null };
+  const own = () => ({ ...empty(), receipts, details: { [column]: value } as Record<string, unknown> });
+  const mine: LastWritten = (t, f) => (t === 'ipo_details' && f === column ? String(value) : undefined);
+  const run = (o: { stored?: StoredStructure; newest?: string[]; all?: string[]; notice?: boolean } = {}) => {
+    const newest = o.newest ?? [row(value)];
+    return planIssueStructureFill(page, o.stored ?? own(), mine, undefined, o.all ?? newest, { ...context, uncheckedCorrigendum: o.notice ?? false }, newest);
+  };
+
+  it('keeps its own count that the newest filing prints on that row, and fills it when blank', () => {
+    expect(run().ipo_details).not.toHaveProperty(column);
+    expect(run({ stored: { ...empty(), receipts } }).ipo_details[column]).toBe(value);
+    expect(run().withheld).not.toHaveProperty(column);
+  });
+
+  it('takes it back, with the reason, when the number stands only on another row', () => {
+    const p = run({ newest: [row(value, 'Anchor Investor Portion')] });
+    expect(p.ipo_details[column]).toBeNull();
+    expect(p.withheld[column]).toMatch(/does not print it on its row/);
+    expect(p.disagreements.join()).toContain(`${column} withheld`);
+  });
+
+  it('takes it back when its row carries two different figures', () => {
+    expect(run({ newest: [row(value), row(value + 1600)] }).ipo_details[column]).toBeNull();
+  });
+
+  it('takes it back when the newest filing has another figure than an older one', () => {
+    const p = run({ newest: [row(value + 1600)], all: [row(value), row(value + 1600)] });
+    expect(p.ipo_details[column]).toBeNull();
+  });
+
+  it('takes it back when only an older filing prints it, or an older filing prints another figure', () => {
+    expect(run({ newest: ['nothing on this page'], all: [row(value)] }).ipo_details[column]).toBeNull();
+    const p = run({ newest: [row(value)], all: [row(value + 1600), row(value)] });
+    expect(p.ipo_details[column]).toBeNull();
+    expect(p.withheld[column]).toMatch(/another filing/);
+  });
+
+  it('takes it back while a correction notice is unchecked', () => {
+    const p = run({ notice: true });
+    expect(p.ipo_details[column]).toBeNull();
+    expect(p.withheld[column]).toMatch(/correction notice/);
+  });
+
+  it('keeps nothing else from the page: not the after-issue count, the applicant counts or an unprinted count', () => {
+    const p = run({ stored: { ...empty(), receipts } });
+    expect(Object.keys(p.ipo_details).filter((c) => /SharesOffered|sharesPostIssue|marketMakerShares|Allottees/.test(c))).toEqual([column]);
+  });
+
+  it('shows no parts that add to more than the filing total', () => {
+    const other = column === 'qibSharesOffered' ? 'niiSharesOffered' : 'qibSharesOffered';
+    const stored = own();
+    stored.details![other] = total;
+    const p = run({ stored });
+    expect(p.ipo_details[column]).toBeNull();
+    expect(p.withheld[column]).toMatch(/more than the filing/);
+  });
+});
+
+describe('the fresh share count is not the offer total', () => {
+  const sme = readChittorgarhIssueStructure(KWICK);
+  const page = { ...sme, totalShares: 5641600, freshShares: 4641600, ofsShares: 1000000 };
+  const receipt = (field: string, value: number) => ({ table: 'ipo_valuation', field, value: String(value), docType: 'PROSPECTUS' });
+
+  it('raises no clash when the document read only the fresh count and it agrees', () => {
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [receipt('sharesAtCap', 4641600)] }, nothingMine);
+    expect(p.disagreements.join()).not.toMatch(/our document prints an offer/);
+  });
+
+  it('raises the clash, naming the total, when both are read and the total differs', () => {
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [receipt('sharesAtCap', 4640000), receipt('totalSharesAtCap', 5640000)] }, nothingMine);
+    expect(p.disagreements[0]).toMatch(/offer of 5640000/);
+  });
+
+  // An offer for sale: the fresh count can agree while the page's total is wrong.
+  it('raises the clash when the fresh count agrees and the total differs, and takes back its own counts', () => {
+    const stored = { ...empty(), receipts: [receipt('sharesAtCap', 4641600), receipt('totalSharesAtCap', 5600000)], details: { marketMakerShares: 283200 } };
+    const mine: LastWritten = (t, f) => (t === 'ipo_details' && f === 'marketMakerShares' ? '283200' : undefined);
+    const p = planIssueStructureFill({ ...page, marketMakerShares: 283200 }, stored, mine);
+    expect(p.disagreements[0]).toMatch(/offer of 5600000/);
+    expect(p.ipo_details.marketMakerShares).toBeNull();
+  });
+
+  it("takes the prospectus total over an RHP total equal to the page's", () => {
+    const rhp = { ...receipt('totalSharesAtCap', 5641600), docType: 'RHP' };
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [rhp, receipt('totalSharesAtCap', 5600000)] }, nothingMine);
+    expect(p.disagreements[0]).toMatch(/offer of 5600000/);
+  });
+
+  it("lets an agreeing prospectus fresh count outrank an older total only when nothing is offered for sale", () => {
+    const older = { ...receipt('totalSharesAtCap', 5600000), docType: 'RHP' };
+    const stored = { ...empty(), receipts: [older, receipt('sharesAtCap', 5641600)] };
+    const freshOnly = { ...page, freshShares: 5641600, ofsShares: 0 };
+    expect(planIssueStructureFill(freshOnly, stored, nothingMine).disagreements.join()).not.toMatch(/our document prints an offer/);
+    const withSale = { ...stored, receipts: [older, receipt('sharesAtCap', 4641600)] };
+    expect(planIssueStructureFill(page, withSale, nothingMine).disagreements[0]).toMatch(/offer of 5600000/);
+  });
+
+  it("does not let a superseded prospectus total unsettle the current one", () => {
+    const current = { ...receipt('totalSharesAtCap', 5641600), isActive: true };
+    const superseded = { ...receipt('totalSharesAtCap', 5600000), isActive: false };
+    const p = planIssueStructureFill(page, { ...empty(), receipts: [current, superseded] }, nothingMine);
+    expect(p.disagreements.join()).not.toMatch(/our document prints/);
+    const both = planIssueStructureFill(page, { ...empty(), receipts: [current, { ...superseded, isActive: true }] }, nothingMine);
+    expect(both.disagreements[0]).toMatch(/two different offer totals/);
+  });
+
+  it.each([
+    ['the page split is unread', { freshShares: null, ofsShares: null }, []],
+    ['an older filing read an offer for sale', { freshShares: 5641600, ofsShares: 0 }, [{ ...receipt('ofsShares', 1080000), docType: 'RHP' }]],
+  ])('keeps the older total when %s', (_why, split, extra) => {
+    const receipts = [{ ...receipt('totalSharesAtCap', 6721600), docType: 'RHP' }, receipt('sharesAtCap', 5641600), ...extra];
+    const p = planIssueStructureFill({ ...page, ...split }, { ...empty(), receipts }, nothingMine);
+    expect(p.disagreements[0]).toMatch(/offer of 6721600/);
+  });
+});
+
+describe.each([
+  ['mainboard', 'qibSharesOffered', 'niiSharesOffered', 'QIB Portion', 'Non-Institutional Portion'],
+  ['NSE SME and BSE SME', 'niiSharesOffered', 'retailSharesOffered', 'Non-Institutional Portion', 'Retail Portion'],
+] as const)("a row label with no number (%s)", (_type, field, neighbour, label, other) => {
+  it("does not take the number of the next category's row", () => {
+    const pages = [`${label}\n${other} 15,00,000 Equity Shares`];
+    expect(shareCountProven(pages, field, 1500000)).toBe(false);
+    expect(shareCountProven(pages, neighbour, 1500000)).toBe(true);
+  });
+
+  it.each([`of which: Anchor Investor Portion`, `\u2022 ${other}`, `Fresh Issue`, `Equity Shares outstanding after the Issue`])('does not read past a row opened by "%s"', (opener) => {
+    expect(shareCountProven([`${label}\n${opener} 15,00,000 Equity Shares`], field, 1500000)).toBe(false);
+  });
+
+  it('still takes a number that wraps to the next line', () => {
+    expect(shareCountProven([`${label} Not less than\n15,00,000 Equity Shares`], field, 1500000)).toBe(true);
+    expect(shareCountProven([`${label} 15,00,000\nEquity Shares`], field, 1500000)).toBe(true);
   });
 });
