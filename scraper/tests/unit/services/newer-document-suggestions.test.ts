@@ -113,13 +113,13 @@ describe('recordNewerDocumentSuggestions — unreadable admin value', () => {
 });
 
 describe('recordSuggestionsForDocumentRead (requirement 8.4: raised by the document save)', () => {
-  it('asks only for held fields of the read, once each, with a row field matched under <table>:<rowKey>', async () => {
+  it('asks only for held fields of the read, once each, with a row field matched under its row hold name', async () => {
     const { recordSuggestionsForDocumentRead } = await import('../../../src/services/newer-document-suggestions.js');
     let calls = 0;
     const db = {
       execute: async () =>
         ++calls === 1
-          ? { rows: [{ table_name: 'ipos', field_name: 'registrar' }, { table_name: 'peer_companies:acme', field_name: 'peRatio' }] }
+          ? { rows: [{ table_name: 'ipos', field_name: 'registrar' }, { table_name: 'peer_companies#acme', field_name: 'peRatio' }] }
           : { rows: [] },
       insert: () => {
         throw new Error('no newer document, so nothing is inserted');
