@@ -15,7 +15,7 @@ describe('calculated fields and sellers source', () => {
   it('shows the net offer with its source, and no row without a figure', () => {
     const shown = render(<IssueFactsCards {...facts} netOfferShares={16278688} />);
     expect(shown.getByText('Net offer to public')).toBeTruthy();
-    expect(shown.getByText(/1,62,78,688 shares/).textContent).toContain('Calculated by us');
+    expect(shown.getByText(/1,62,78,688 shares/).textContent).toContain('Calculated by IPODhan');
     shown.unmount();
     expect(render(<IssueFactsCards {...facts} netOfferShares={null} />).queryByText('Net offer to public')).toBeNull();
   });
@@ -31,10 +31,10 @@ describe('calculated fields and sellers source', () => {
 
   it('names Chittorgarh for its rows and the offer document otherwise', () => {
     const cg = render(<SellingShareholders sellers={sellers} fromChittorgarh />);
-    expect(cg.getByText('These names and figures are not from the offer document.')).toBeTruthy();
+    expect(cg.getByText('From public sources')).toBeTruthy();
     expect(cg.queryByText(/Chittorgarh/)).toBeNull();
     cg.unmount();
-    expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document.')).toBeTruthy();
+    expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document')).toBeTruthy();
   });
 
   it('says a Chittorgarh share count of a rupee-amount offer is at the upper price, and never calls it the most', () => {

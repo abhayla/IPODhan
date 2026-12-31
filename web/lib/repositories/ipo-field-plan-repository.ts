@@ -52,8 +52,6 @@ export interface FieldProvenance {
   confirmedAt: Date | null;
 }
 
-/** Set by summariseFieldGroup when a block's fields do not share one source. */
-export const MULTIPLE_SOURCES = 'MULTIPLE';
 
 export { ADMIN_TYPED_SOURCE };
 
@@ -189,45 +187,4 @@ export class IpoFieldPlanRepository extends BaseRepository {
     }
     return out;
   }
-}
-
-/**
- * One line for a block that shows several fields.
- *
- * The block is only as good as its weakest member, so: the OLDEST read date
- * wins, and one member with NO recorded read date leaves the whole block
- * without a date (a date shown for a block must be true of every field in
- * it -- OD-72, no fabricated date). The source is
- * named only when every field in the block agrees — a block whose issue size
- * came from the offer document and whose OFS came from BSE must not tell the
- * reader "from the offer document", which would be false about half of what
- * they are looking at.
- */
-export function summariseFieldGroup(
-  map: Record<string, FieldProvenance>,
-  keys: readonly string[]
-): FieldProvenance | null {
-  const present = keys.map((key) => map[key]).filter(Boolean);
-  if (present.length === 0) return null;
-
-  const sources = new Set(present.map((p) => p.chosenSource));
-  const unanimous = sources.size === 1;
-  const undated = present.some((p) => !p.confirmedAt);
-  const oldest = undated ? null : present.reduce<Date | null>((acc, p) => {
-    if (!p.confirmedAt) return acc;
-    if (!acc) return p.confirmedAt;
-    return p.confirmedAt.getTime() < acc.getTime() ? p.confirmedAt : acc;
-  }, null);
-
-  return {
-    key: present.map((p) => p.key).join('+'),
-    tableName: unanimous ? present[0].tableName : '',
-    fieldName: unanimous ? present[0].fieldName : '',
-    chosenSource: unanimous ? present[0].chosenSource : MULTIPLE_SOURCES,
-    // One draft value makes the block a draft block (the weakest-member rule above).
-    chosenDocumentType: !unanimous
-      ? null
-      : present.some((p) => p.chosenDocumentType === 'DRHP') ? 'DRHP' : present[0].chosenDocumentType,
-    confirmedAt: oldest,
-  };
 }

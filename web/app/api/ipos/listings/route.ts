@@ -17,7 +17,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/index';
-import { ipos, listingPerformance, subscriptions } from '@/lib/db';
+import { ipos, listingPerformance, subscriptions, fieldSources } from '@/lib/db';
 import { eq, and, gte, lte, desc, asc, sql, inArray, notInArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
@@ -228,6 +228,20 @@ export async function GET(request: NextRequest) {
         .orderBy(desc(subscriptions.timestamp));
     }
 
+    // 10.6: the exchange each listing-day price came from, as its field_sources row names it.
+    const exchangeRows = ipoIds.length > 0
+      ? await db
+          .select({ ipoId: fieldSources.ipoId, fieldName: fieldSources.fieldName, source: fieldSources.source })
+          .from(fieldSources)
+          .where(and(
+            inArray(fieldSources.ipoId, ipoIds),
+            eq(fieldSources.tableName, 'listing_performance'),
+            inArray(fieldSources.fieldName, ['listingPrice', 'listingClosePrice']),
+            inArray(fieldSources.source, ['NSE', 'BSE'])
+          ))
+      : [];
+    const exchangeOf = new Map(exchangeRows.map((r) => [`${r.ipoId}|${r.fieldName}`, r.source]));
+
     // Create maps for quick lookup
     const subscriptionMap = new Map();
     subscriptionData.forEach((sub) => {
@@ -297,6 +311,8 @@ export async function GET(request: NextRequest) {
         // Listing price = the opening price on listing day; the close is shown beside it.
         listingPrice: ipo.listingPrice ? Number(ipo.listingPrice) : null,
         listingDayClosePrice: ipo.listingClosePrice ? Number(ipo.listingClosePrice) : null,
+        listingPriceExchange: ipo.listingPrice ? (exchangeOf.get(`${ipo.id}|listingPrice`) ?? null) : null,
+        listingCloseExchange: ipo.listingClosePrice ? (exchangeOf.get(`${ipo.id}|listingClosePrice`) ?? null) : null,
         listingDayGainPercent: ipo.listingGainPercent ? Number(ipo.listingGainPercent) : null,
         // OD-246: a quote is served only with a fresh exchange as-of, which is served with it.
         currentPriceBSE: quotes.priceBse,

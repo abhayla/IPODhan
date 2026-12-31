@@ -3,6 +3,9 @@ import { aboutShares, type ExpectedShares } from '@/lib/ipo-detail/expected-shar
 import { isFixedPriceIssue, issueTypeLabel, listingAtLabel, saleType, splitExcludesMarketMaker, splitMatchesIssueSize } from '@/lib/ipo-detail/issue-facts';
 
 interface IssueFactsCardsProps {
+  /** Marks by row label, for a row whose source differs from the block's line. */
+  marks?: Record<string, string>;
+  calculatedWords?: string;
   segment: string | null;
   issueSize: number | null;
   issueType: string | null;
@@ -59,6 +62,7 @@ const crore = (n: number | null): string | null => {
 
 /** Blocks 4a and 4b: what the issue is and how it is split. A row with no value is left out. */
 export function IssueFactsCards(p: IssueFactsCardsProps) {
+  const marked = (rows: Row[]) => rows.map((r) => (p.marks?.[r.label] ? { ...r, value: `${r.value} ${p.marks[r.label]}` } : r));
   const mainboard = p.segment !== 'SME';
   const sale = saleType(p.issueSize, p.freshIssueSize, p.offerForSaleSize);
   const listAt = listingAtLabel(p.exchanges, p.segment);
@@ -105,14 +109,14 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     structure.push({
       label: 'Net offer to public',
       value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
-      note: p.netOfferPrinted ? 'Printed in the offer document' : 'Calculated by us: issue shares less reserved portions',
+      note: p.netOfferPrinted ? 'Printed in the offer document' : `${p.calculatedWords ?? 'Calculated by IPODhan'}: issue shares less reserved portions`,
     });
   }
   if (issue.length === 0 && structure.length === 0) return null;
   return (
     <div className="grid gap-5 lg:grid-cols-2" data-testid="issue-facts">
-      <Card title="Issue" id="issue-h" rows={issue} />
-      <Card title="Size and structure" id="structure-h" rows={structure} />
+      <Card title="Issue" id="issue-h" rows={marked(issue)} />
+      <Card title="Size and structure" id="structure-h" rows={marked(structure)} />
     </div>
   );
 }

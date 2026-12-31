@@ -123,7 +123,7 @@ describe('ValuationSection', () => {
       expect(cells(/^P\/E ratio/)).toEqual(['P/E ratio, FY2026', '19.5x', '20.55x*']);
       expect(cells(/^Price per share/)).toEqual(['Price per share', '93', '98']);
       expect(container.textContent).toContain('As published by the issuer in the price band advertisement, except figures marked *');
-      expect(container.textContent).toContain('* Calculated by us, at ₹98, the top of the price band.');
+      expect(container.textContent).toContain('* Calculated by IPODhan, at ₹98, the top of the price band.');
       expect(container.textContent).toContain('Market cap: shares after the issue × ₹98.');
       expect(container.textContent).toContain('P/E: ₹98 ÷ diluted earnings per share for FY2026.');
     });
@@ -173,7 +173,7 @@ describe('ValuationSection', () => {
 
       expect(container.textContent).toContain('As published by the issuer in the price band advertisement · face value ₹2');
       expect(container.textContent).not.toContain('*');
-      expect(container.textContent).not.toContain('Calculated by us');
+      expect(container.textContent).not.toContain('Calculated by');
     });
   });
 });

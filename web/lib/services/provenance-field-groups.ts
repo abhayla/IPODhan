@@ -19,6 +19,123 @@
  * database's names, and translating here would be one more place to drift.
  */
 
+import { ADMIN_TYPED_SOURCE } from '@/lib/ipo-detail/admin-typed-source';
+import { readDateIst } from '@/lib/utils/read-date-ist';
+
+/** The words for a stored source code (D145). Anything not listed gives no claim of origin. */
+const SOURCE_WORDS: Readonly<Record<string, string>> = {
+  DOC: 'From the offer document',
+  DRHP: 'From the offer document',
+  RHP: 'From the offer document',
+  PROSPECTUS: 'From the offer document',
+  CORRIGENDUM: 'From the offer document',
+  PRICE_BAND_AD: 'From the offer document',
+  NSE: 'From NSE',
+  BSE: 'From BSE',
+  CHITTORGARH: 'From public sources',
+  MONEYCONTROL: 'From public sources',
+  INVESTORGAIN_GMP: 'From public sources',
+};
+
+export function sourceWords(source: string | null | undefined, documentType?: string | null): string | null {
+  const words = source ? (SOURCE_WORDS[source] ?? null) : null;
+  // A draft is not the final filing: the reader is told which one the figure came from.
+  return words === 'From the offer document' && documentType === 'DRHP' ? 'From the draft offer document' : words;
+}
+
+/** For the public API: a third-party source code is never sent out. */
+export function publicSourceCode(source: string | null | undefined): string | null {
+  if (!source) return null;
+  return SOURCE_WORDS[source] === 'From public sources' ? 'PUBLIC_SOURCES' : source;
+}
+
+export interface SourcedValue {
+  chosenSource: string | null;
+  chosenDocumentType: string | null;
+  confirmedAt: Date | null;
+}
+
+const MARKS = ['†', '‡', '§', '¶', '#'];
+const ADMIN_WORDS = 'Checked by the IPODhan team';
+const UNRECORDED = 'Source not recorded';
+
+function wordsOf(value: SourcedValue | undefined): string {
+  if (!value) return UNRECORDED;
+  if (value.chosenSource === ADMIN_TYPED_SOURCE) return ADMIN_WORDS;
+  return sourceWords(value.chosenSource, value.chosenDocumentType) ?? UNRECORDED;
+}
+
+/** "From NSE, read 21 Sep 2026": the oldest read date of the values, or none when one has no date. */
+function dated(words: string, values: (SourcedValue | undefined)[]): string {
+  if (words === UNRECORDED || values.some((v) => !v?.confirmedAt)) return words;
+  const oldest = new Date(Math.min(...values.map((v) => v!.confirmedAt!.getTime())));
+  return `${words}, ${words === ADMIN_WORDS ? '' : 'read '}${readDateIst(oldest)}`;
+}
+
+/**
+ * One line for a block (requirement 10.1). `shown` lists the keys of the values the block prints.
+ * The line names the source most of them have; every other value carries a mark the line explains.
+ */
+export function blockSources(
+  map: Record<string, SourcedValue>,
+  shown: readonly string[]
+): { line: string | null; marks: Record<string, string> } {
+  const groups = new Map<string, string[]>();
+  for (const key of shown) {
+    const words = wordsOf(map[key]);
+    groups.set(words, [...(groups.get(words) ?? []), key]);
+  }
+  const ordered = [...groups].sort(
+    ([a, x], [b, y]) => Number(a === UNRECORDED) - Number(b === UNRECORDED) || y.length - x.length
+  );
+  const lead = ordered[0];
+  if (!lead || lead[0] === UNRECORDED) return { line: null, marks: {} };
+  const marks: Record<string, string> = {};
+  const parts = ordered.map(([words, keys], i) => {
+    const text = dated(words, keys.map((k) => map[k]));
+    if (i === 0) return text;
+    const mark = MARKS[(i - 1) % MARKS.length];
+    for (const key of keys) marks[key] = mark;
+    return `${mark} ${text}`;
+  });
+  return { line: parts.join('. '), marks };
+}
+
+type StoredSource = { fieldName: string; source: string; rowKey?: string | null };
+
+const snake = (name: string) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+
+/** Listing-day prices record their exchange in field_sources; the plan's read date is kept only for the same source. */
+export function listingSourceMap(
+  plan: Record<string, SourcedValue>,
+  rows: readonly StoredSource[]
+): Record<string, SourcedValue> {
+  const out: Record<string, SourcedValue> = { ...plan };
+  for (const row of rows) {
+    const key = `listing_performance.${snake(row.fieldName)}`;
+    const planned = plan[key];
+    out[key] = planned?.chosenSource === row.source
+      ? planned
+      : { chosenSource: row.source, chosenDocumentType: null, confirmedAt: null };
+  }
+  return out;
+}
+
+/** Matches the scraper's field_sources row key for a statement row: `year:BASIS`. */
+export const statementCellKey = (fiscalYear: number, basis: string | null | undefined, column: string) =>
+  `${fiscalYear}:${(basis ?? '').trim()}|${column}`;
+
+/** The statement cells a second site filled, as `rowKey|column`. */
+export function publicCells(rows: readonly StoredSource[]): Set<string> {
+  return new Set(rows.filter((r) => sourceWords(r.source) === 'From public sources').map((r) => `${r.rowKey}|${r.fieldName}`));
+}
+
+/** 10.2: one wording for a worked-out value. The offer document is named only when every input came from it. */
+export function calculatedWords(map: Record<string, SourcedValue>, inputs: readonly string[]): string {
+  const fromDocument = inputs.every((key) => sourceWords(map[key]?.chosenSource) === 'From the offer document');
+  return fromDocument ? 'Calculated by IPODhan from the offer document' : 'Calculated by IPODhan';
+}
+
 /** The block ids match the page's own section order, not the component names. */
 export type ProvenanceBlock =
   | 'factRibbon'
@@ -31,7 +148,7 @@ export const PROVENANCE_FIELD_GROUPS: Readonly<Record<ProvenanceBlock, readonly 
   // The ribbon repeats the headline numbers from the table below it.
   // subscriptions.total_subscription removed (OD-100, #1022, review round 2): the table is
   // job-owned (Live-figures job) and no longer carries a manifest row for provenance purposes.
-  factRibbon: ['ipos.issue_size'],
+  factRibbon: ['ipos.price_range_max', 'ipos.lot_size', 'ipos.issue_size'],
   // ipos.* date/size/type fields + fresh/OFS split rendered directly in the details table.
   ipoDetailsTable: ['ipos.issue_size', 'ipo_details.fresh_issue', 'ipo_details.ofs_issue', 'ipo_details.issue_type', 'ipos.open_date', 'ipos.close_date', 'ipos.allotment_date', 'ipos.listing_date', 'ipos.price_range_min', 'ipos.price_range_max', 'ipos.lot_size', 'ipos.face_value'],
   // ipo_valuation.* floor/cap figures rendered in the pricing/valuation grid.

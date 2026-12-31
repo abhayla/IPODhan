@@ -8,6 +8,7 @@
  * @returns {PeerCompaniesResponse} Array of peer companies with financial metrics
  */
 
+import { publicSourceCode } from '@/lib/services/provenance-field-groups';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
@@ -121,7 +122,8 @@ export async function GET(
     return NextResponse.json(
       {
         success: true,
-        data: peers,
+        // Requirement 10.1: the public API names no third-party site.
+      data: peers.map((p) => ({ ...p, dataSource: publicSourceCode(p.dataSource) })),
         metadata: {
           ipoId: ipo.id,
           companyName: ipo.companyName,

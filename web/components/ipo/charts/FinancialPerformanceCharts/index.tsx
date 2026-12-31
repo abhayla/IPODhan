@@ -55,6 +55,7 @@ export default function FinancialPerformanceCharts({
   status,
   adminFinal = [],
   documentTables = false,
+  hasPublicFigures = false,
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -85,7 +86,7 @@ export default function FinancialPerformanceCharts({
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
         {cardGrid}
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} hasPublicFigures={hasPublicFigures} />
       </section>
     );
   }
@@ -238,7 +239,7 @@ export default function FinancialPerformanceCharts({
         </div>
       )}
       {cardGrid}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} hasPublicFigures={hasPublicFigures} />
     </section>
   );
 }
@@ -257,9 +258,11 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
 function RestatedStatementsTable({
   statements: stored,
   priceCap,
+  hasPublicFigures = false,
 }: {
   statements: FinancialStatementView[];
   priceCap?: number | null;
+  hasPublicFigures?: boolean;
 }): React.ReactElement | null {
   const { years, rows } = restatedStatementTable(stored, priceCap);
   if (rows.length === 0) return null;
@@ -272,7 +275,7 @@ function RestatedStatementsTable({
   return (
     <div className="ds-card">
       <h3 className="ds-card-title !mb-1">
-        Financial statements from the offer document
+        Financial statements
       </h3>
       <p className="mb-2.5 text-xs text-muted-foreground">
         {bases === 'RESTATED'
@@ -280,7 +283,7 @@ function RestatedStatementsTable({
           : bases === 'STANDALONE'
             ? 'Standalone'
             : bases}{' '}
-        basis, as filed
+        basis, as filed. From the offer document{hasPublicFigures ? '; some figures are from public sources' : ''}
       </p>
 
       <div className="mt-4 overflow-x-auto">

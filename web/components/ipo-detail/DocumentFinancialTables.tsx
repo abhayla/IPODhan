@@ -1,5 +1,6 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
+import { statementCellKey } from '@/lib/services/provenance-field-groups';
 import { documentFinancialColumns, type DocumentMetricKey } from '@/lib/ipo-detail/document-financials';
 
 const TABLES: { title: string; group: 'ratio' | 'money' }[] = [
@@ -7,19 +8,28 @@ const TABLES: { title: string; group: 'ratio' | 'money' }[] = [
   { title: 'Balance sheet', group: 'money' },
 ];
 
-/** Stored statement figures (the offer document, plus the second-site fill). A value it does not give stays blank; nothing renders without one. */
-export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStatementRow[] }) {
+/** Stored statement figures (the offer document, plus the public-source fill). A value it does not give stays blank; nothing renders without one. */
+export function DocumentFinancialTables({
+  rows,
+  publicCells = new Set<string>(),
+}: {
+  rows: readonly FinancialStatementRow[];
+  /** Cells a second site filled (`rowKey|column`): each carries the mark the line above explains. */
+  publicCells?: ReadonlySet<string>;
+}) {
   const { columns, metrics } = documentFinancialColumns(rows);
   if (metrics.length === 0) return null;
   const bases = Array.from(new Set(columns.map((c) => c.basis)));
   const oneBasis = bases.length === 1 ? bases[0] : null;
+  const isPublic = (row: FinancialStatementRow, key: string) => publicCells.has(statementCellKey(row.fiscalYear, row.basis, key));
+  const anyPublic = metrics.some((m) => columns.some((c, i) => m.values[i] !== null && isPublic(c.row, m.key)));
 
   return (
     <Card className="min-w-0" data-testid="document-financial-tables">
       <CardHeader>
         <CardTitle>Ratios and balance sheet</CardTitle>
         <p className="text-sm text-muted-foreground mt-1">
-          {oneBasis ? `${oneBasis} basis. ` : ''}From the offer document; some total assets and reserves come from a secondary IPO data source. A dash means we could not confirm a value.
+          {oneBasis ? `${oneBasis} basis. ` : ''}From the offer document.{anyPublic ? ' † From public sources.' : ''} A dash means we could not confirm a value.
         </p>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -55,7 +65,7 @@ export function DocumentFinancialTables({ rows }: { rows: readonly FinancialStat
                       </th>
                       {m.values.map((v, i) => (
                         <td key={columns[i].row.fiscalYear} className="px-1.5 py-[7px] text-right font-medium">
-                          {v ?? '—'}
+                          {v ?? '—'}{v !== null && isPublic(columns[i].row, m.key) ? ' †' : ''}
                         </td>
                       ))}
                     </tr>

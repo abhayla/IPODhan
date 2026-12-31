@@ -10,6 +10,13 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { SubscriptionDashboard } from '@/components/ipo/charts/SubscriptionDashboard';
 import type { SubscriptionDataRaw } from '@/lib/utils/chart-data';
+import { pageSubscriptionFinality } from '@/lib/ipo-detail/page-subscription-finality';
+import type { SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+
+/** The page converts the stored verdict before the browser gets it; the tests go through the same door. */
+function Dash({ finality, ...props }: Omit<React.ComponentProps<typeof SubscriptionDashboard>, 'finality'> & { finality?: SubscriptionFinality }) {
+  return <SubscriptionDashboard {...props} finality={finality && pageSubscriptionFinality(finality, props.closeDate)} />;
+}
 
 vi.mock('@/components/ipo/charts/base/AreaChartBase', () => ({
   AreaChartBase: () => <div data-testid="area-chart-stub" />,
@@ -29,7 +36,7 @@ const subscriptions: SubscriptionDataRaw[] = [
 describe('SubscriptionDashboard — status-aware header (P3-15)', () => {
   it('shows "Real-time tracking" while the IPO is OPEN', () => {
     render(
-      <SubscriptionDashboard
+      <Dash
         subscriptions={subscriptions}
         latestSubscription={subscriptions[0]}
         companyName="Test Co Ltd"
@@ -43,7 +50,7 @@ describe('SubscriptionDashboard — status-aware header (P3-15)', () => {
 
   it('shows "Final subscription data" — never "Real-time" — for a LISTED IPO', () => {
     render(
-      <SubscriptionDashboard
+      <Dash
         subscriptions={subscriptions}
         latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z' }}
         companyName="Test Co Ltd"
@@ -64,7 +71,7 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
       { ...subscriptions[0], qibSubscription: 50, niiSubscription: 40, retailSubscription: 18 },
     ] as unknown as SubscriptionDataRaw[];
     render(
-      <SubscriptionDashboard
+      <Dash
         subscriptions={rich}
         latestSubscription={rich[0]}
         companyName="Test Co Ltd"
@@ -84,14 +91,14 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
   it('prints no "0.00x" headline when the latest snapshot has no total', () => {
     const noTotal: SubscriptionDataRaw[] = [{ id: 's', timestamp: '2025-08-12', totalSubscription: null as unknown as number }];
     render(
-      <SubscriptionDashboard subscriptions={noTotal} latestSubscription={noTotal[0]} companyName="Test Co Ltd" closeDate={null} status="OPEN" />
+      <Dash subscriptions={noTotal} latestSubscription={noTotal[0]} companyName="Test Co Ltd" closeDate={null} status="OPEN" />
     );
     expect(screen.queryByText('0.00x')).not.toBeInTheDocument();
   });
 
   it('does not call a reading from before bidding closed final (Cloud Interiors: 2.35x against 21.14x)', () => {
     render(
-      <SubscriptionDashboard
+      <Dash
         subscriptions={subscriptions}
         latestSubscription={{ ...subscriptions[0], timestamp: '2025-08-13T17:00:00.000Z' }}
         companyName="Test Co Ltd"
@@ -108,28 +115,28 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
   const listed = { subscriptions, latestSubscription: afterCloseReading, companyName: 'Test Co Ltd', closeDate: new Date('2025-08-14'), status: 'LISTED' };
 
   it('does not say Final for a single unconfirmed reading of a CLOSED issue', () => {
-    render(<SubscriptionDashboard {...listed} status="CLOSED" />);
+    render(<Dash {...listed} status="CLOSED" />);
 
     expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
     expect(screen.getByText(/not yet confirmed as final/)).toHaveTextContent('14 Aug, 6:35 PM IST');
   });
 
   it('calls it the last reading, with date and time, once the issue is listed', () => {
-    render(<SubscriptionDashboard {...listed} />);
+    render(<Dash {...listed} />);
 
     expect(screen.queryByText(/Final|not yet confirmed/)).not.toBeInTheDocument();
     expect(screen.getByText(/Last reading, /)).toHaveTextContent('Last reading, 14 Aug 2025, 6:35 PM IST, for Test Co Ltd');
   });
 
   it('says which definition agreed when Chittorgarh confirmed an SME total', () => {
-    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'confirmed', agreedWithChittorgarh: 'SAME' }} />);
+    render(<Dash {...listed} isSme finality={{ state: 'confirmed', agreedWithChittorgarh: 'SAME' }} />);
 
     expect(screen.getByText(/Final subscription data/)).toBeInTheDocument();
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
   });
 
   it("dates a second-site figure without naming the site or claiming the exchange's count", () => {
-    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T13:35:00.000Z' }} />);
+    render(<Dash {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T13:35:00.000Z' }} />);
 
     expect(screen.getByText(/^Final figures/)).toHaveTextContent('14 Aug 2025, 7:05 PM IST');
     expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
@@ -144,7 +151,7 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
     ['one second before 19:00', '2025-08-14T13:29:59.000Z'],
     ['no time', null],
   ])('does not call a second-site figure final: table %s', (_n, asOn) => {
-    render(<SubscriptionDashboard {...listed} finality={{ state: 'chittorgarh', asOn }} />);
+    render(<Dash {...listed} finality={{ state: 'chittorgarh', asOn }} />);
 
     expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
     expect(screen.getByText(/Last reading, /)).toHaveTextContent('for Test Co Ltd');
@@ -156,13 +163,13 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
     ['a later day', { state: 'chittorgarh', asOn: '2025-08-15T04:00:00.000Z' } as const],
     ['an early table the exchange has since agreed with', { state: 'chittorgarh', asOn: '2025-08-14T12:23:00.000Z', exchangeAgreed: true } as const],
   ])('calls a second-site figure final: %s', (_n, finality) => {
-    render(<SubscriptionDashboard {...listed} finality={finality} />);
+    render(<Dash {...listed} finality={finality} />);
 
     expect(screen.getByText(/Final subscription data/)).toBeInTheDocument();
   });
 
   it('says not yet confirmed for an early second-site figure of a CLOSED issue', () => {
-    render(<SubscriptionDashboard {...listed} status="CLOSED" finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:23:00.000Z' }} />);
+    render(<Dash {...listed} status="CLOSED" finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:23:00.000Z' }} />);
 
     expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
     expect(screen.getByText(/not yet confirmed as final/)).toBeInTheDocument();
@@ -176,7 +183,7 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
     ({ ...subscriptions[0], timestamp: '2025-08-14T13:05:00.000Z', scope }) as unknown as SubscriptionDataRaw;
   const show = (props: Partial<Parameters<typeof SubscriptionDashboard>[0]>, scope: string | null = 'CONSOLIDATED') =>
     render(
-      <SubscriptionDashboard
+      <Dash
         subscriptions={[reading(scope)]}
         latestSubscription={reading(scope)}
         companyName="Test Co Ltd"
@@ -216,8 +223,8 @@ describe('SubscriptionDashboard: which shares-on-offer count the total uses (E-f
 });
 
 describe('SubscriptionDashboard: categories no exchange gave (OD-319)', () => {
-  const show = (chittorgarhCategories?: string[]) =>
-    render(<SubscriptionDashboard subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme chittorgarhCategories={chittorgarhCategories} />);
+  const show = (publicCategories?: string[]) =>
+    render(<Dash subscriptions={subscriptions} latestSubscription={subscriptions[0]} companyName="Test Co Ltd" status="LISTED" isSme publicCategories={publicCategories} />);
 
   it('names the figures that did not come from the exchange, without naming the site (OD-258)', () => {
     show(['QIB', 'NII', 'Retail']);
@@ -241,7 +248,7 @@ describe.each([
 ])('SubscriptionDashboard: %s after closing', (companyName, total) => {
   const show = (timestamp: string, finality: { state: 'unconfirmed' } | { state: 'confirmed' }) => {
     const reading = { id: 's', timestamp, totalSubscription: total };
-    render(<SubscriptionDashboard subscriptions={[reading]} latestSubscription={reading} companyName={companyName} closeDate={new Date('2026-12-30')} status="CLOSED" finality={finality} />);
+    render(<Dash subscriptions={[reading]} latestSubscription={reading} companyName={companyName} closeDate={new Date('2026-12-30')} status="CLOSED" finality={finality} />);
   };
 
   it.each([

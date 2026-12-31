@@ -28,6 +28,10 @@ interface ListingDetailsSectionProps {
   listingHighPrice?: number | null;
   listingLowPrice?: number | null;
   listingClosePrice?: number | null;
+  /** "From NSE" / "From BSE", read from the stored source of each price; null when none is stored. */
+  priceExchange?: string | null;
+  closeExchange?: string | null;
+  marks?: { price?: string; close?: string; high?: string; low?: string };
 }
 
 /**
@@ -76,12 +80,15 @@ export function ListingDetailsSection({
   listingOpenPrice,
   listingHighPrice,
   listingLowPrice,
-  listingClosePrice
+  listingClosePrice,
+  priceExchange,
+  closeExchange,
+  marks
 }: ListingDetailsSectionProps) {
-  const ohlc = [
-    { label: 'Open', value: listingOpenPrice },
-    { label: 'High', value: listingHighPrice },
-    { label: 'Low', value: listingLowPrice },
+  const ohlc: { label: string; value: number; mark?: string }[] = [
+    { label: 'Open', value: listingOpenPrice, mark: marks?.price },
+    { label: 'High', value: listingHighPrice, mark: marks?.high },
+    { label: 'Low', value: listingLowPrice, mark: marks?.low },
     { label: 'Close', value: listingClosePrice },
   ].filter((r) => r.value !== undefined && r.value !== null) as {
     label: string;
@@ -141,8 +148,8 @@ export function ListingDetailsSection({
           {listingPrice && (
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">Listing Price</p>
-              <p className="text-xl font-bold">{formatCurrency(listingPrice)}</p>
-              <p className="text-xs text-muted-foreground">opening price on listing day</p>
+              <p className="text-xl font-bold">{formatCurrency(listingPrice)}{marks?.price ? ` ${marks.price}` : ''}</p>
+              <p className="text-xs text-muted-foreground">opening price on listing day{priceExchange ? `. ${priceExchange}` : ''}</p>
             </div>
           )}
 
@@ -150,8 +157,8 @@ export function ListingDetailsSection({
           {listingClosePrice != null && (
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">Listing Day Close</p>
-              <p className="text-xl font-bold">{formatCurrency(listingClosePrice)}</p>
-              <p className="text-xs text-muted-foreground">closing price on listing day</p>
+              <p className="text-xl font-bold">{formatCurrency(listingClosePrice)}{marks?.close ? ` ${marks.close}` : ''}</p>
+              <p className="text-xs text-muted-foreground">closing price on listing day{closeExchange ? `. ${closeExchange}` : ''}</p>
             </div>
           )}
 
@@ -196,7 +203,7 @@ export function ListingDetailsSection({
                   className="space-y-1 rounded-lg border bg-muted/30 p-3"
                 >
                   <p className="text-xs text-muted-foreground">{row.label}</p>
-                  <p className="text-lg font-bold">{formatCurrency(row.value)}</p>
+                  <p className="text-lg font-bold">{formatCurrency(row.value)}{row.mark ? ` ${row.mark}` : ''}</p>
                 </div>
               ))}
             </div>

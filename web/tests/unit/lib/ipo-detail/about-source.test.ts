@@ -21,12 +21,15 @@ describe('the source line under About', () => {
     expect(screen.getByText('From the offer document')).toBeInTheDocument();
   });
 
-  it('never names a third-party site and prints nothing without a record', async () => {
-    for (const source of ['CHITTORGARH', null]) {
-      const { container, unmount } = await about(source);
-      expect(container.textContent).not.toMatch(/From |Chittorgarh|Updated/);
-      unmount();
-    }
+  it('never names a third-party site', async () => {
+    const { container } = await about('CHITTORGARH');
+    expect(screen.getByText('From public sources')).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(/Chittorgarh/i);
+  });
+
+  it('prints nothing without a record', async () => {
+    const { container } = await about(null);
+    expect(container.textContent).not.toMatch(/From |Updated/);
   });
 
   it('prints no line, and logs the cause, when the read fails', async () => {

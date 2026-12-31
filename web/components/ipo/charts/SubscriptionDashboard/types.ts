@@ -3,7 +3,7 @@
  *
  * Type definitions for subscription tracking visualization components
  */
-import type { SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
+import type { PageSubscriptionFinality } from '@/lib/ipo-detail/page-subscription-finality';
 
 import type { SubscriptionDataRaw } from '@/lib/utils/chart-data';
 
@@ -65,9 +65,9 @@ export interface SubscriptionHeatmapPoint {
  */
 export interface SubscriptionDashboardProps {
   /** Whether the latest snapshot is recorded as final, and by whom; absent means not confirmed. */
-  finality?: SubscriptionFinality;
+  finality?: PageSubscriptionFinality;
   /** Categories of the latest snapshot that no exchange gave (OD-319), as the table names them. */
-  chittorgarhCategories?: string[];
+  publicCategories?: string[];
   /** A fixed-price offer: individual and other investors, no QIB/sNII/bNII parts. */
   fixedPrice?: boolean;
   /** The issue's price band; two different prices mean the exchange's shares on offer are counted at the lower one. */

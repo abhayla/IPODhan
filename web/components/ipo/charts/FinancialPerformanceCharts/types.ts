@@ -185,6 +185,8 @@ export interface FinancialRatioItem {
  * Component Props: FinancialPerformanceCharts
  */
 export interface FinancialPerformanceChartsProps {
+  /** A second site filled some statement cell: the source line says so. */
+  hasPublicFigures?: boolean;
   /**
    * Per-year restated statements from the RHP. When present they render as a
    * table beneath the charts; the charts keep using `financialData`.

@@ -23,8 +23,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   retailSubscription: 'Retail', employeeSubscription: 'Employee',
 };
 
-/** Categories of the snapshot on the page that came from Chittorgarh (OD-319), in the table's order. */
-export async function getChittorgarhCategories(ipoId: string, snapshotId: string | null | undefined): Promise<string[]> {
+/** Categories of the snapshot on the page that came from the second site (OD-319), in the table's order. */
+export async function getPublicCategories(ipoId: string, snapshotId: string | null | undefined): Promise<string[]> {
   if (!snapshotId) return [];
   try {
     const rows = await db
@@ -43,5 +43,26 @@ export async function getChittorgarhCategories(ipoId: string, snapshotId: string
   } catch (error) {
     console.error('subscription category source read failed', { ipoId, cause: (error as { cause?: { message?: string } }).cause?.message });
     return [];
+  }
+}
+
+/** The stored source of the reading on the page: its own mark, else the one exchange its scope names. */
+export async function getSubscriptionSource(
+  ipoId: string,
+  snapshotId: string | null | undefined,
+  scope: string | null | undefined
+): Promise<string | null> {
+  const byScope = scope === 'NSE_ONLY' ? 'NSE' : scope === 'BSE_ONLY' ? 'BSE' : null;
+  if (!snapshotId) return byScope;
+  try {
+    const rows = await db
+      .select({ source: fieldSources.source, dataLineage: fieldSources.dataLineage })
+      .from(fieldSources)
+      .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.tableName, 'subscriptions'), eq(fieldSources.rowKey, ''), eq(fieldSources.fieldName, 'totalSubscription')));
+    const own = rows.find((r) => (r.dataLineage as { snapshotId?: string } | null)?.snapshotId === snapshotId);
+    return own?.source ?? byScope;
+  } catch (error) {
+    console.error('subscription source read failed', { ipoId, cause: (error as { cause?: { message?: string } }).cause?.message });
+    return null;
   }
 }

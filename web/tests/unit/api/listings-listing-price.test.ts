@@ -18,7 +18,7 @@ function chain(): unknown {
 vi.mock('@/lib/db/index', () => ({ db: { select: () => chain(), execute: async () => ({ rows: [] }) } }));
 vi.mock('@/lib/db', async () => {
   const schema = await import('@ipodhan/shared/db/schema');
-  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions };
+  return { ipos: schema.ipos, listingPerformance: schema.listingPerformance, subscriptions: schema.subscriptions, fieldSources: schema.fieldSources };
 });
 vi.mock('@/lib/services/listing-not-confirmed-rows', () => ({ loadListingNotConfirmedIds: async () => new Set() }));
 
@@ -36,7 +36,9 @@ describe('/api/ipos/listings listing price', () => {
         { ...base, id: 'a', companyName: 'Exchange', slug: 'a', listingPrice: 175.1, listingOpenPrice: '175.10', listingClosePrice: '193.00', listingGainPercent: '-2.18' },
         { ...base, id: 'b', companyName: 'Aggregator', slug: 'b', listingPrice: 193, listingOpenPrice: null, listingClosePrice: null, listingGainPercent: '7.82' },
       ],
-      []
+      [],
+      // field_sources: which exchange each listing-day price came from
+      [{ ipoId: 'a', fieldName: 'listingPrice', source: 'BSE' }, { ipoId: 'a', fieldName: 'listingClosePrice', source: 'BSE' }]
     );
     const { GET } = await import('@/app/api/ipos/listings/route');
     const res = await GET(new NextRequest('http://localhost/api/ipos/listings'));
@@ -45,6 +47,8 @@ describe('/api/ipos/listings listing price', () => {
     const [exchange, aggregator] = body.data;
     expect(exchange).toMatchObject({ listingPrice: 175.1, listingDayClosePrice: 193, listingDayGainPercent: -2.18, marketCap: null });
     expect(aggregator).toMatchObject({ listingPrice: null, listingDayClosePrice: null, listingDayGainPercent: null, marketCap: null });
+    expect(exchange).toMatchObject({ listingPriceExchange: 'BSE', listingCloseExchange: 'BSE' });
+    expect(aggregator).toMatchObject({ listingPriceExchange: null, listingCloseExchange: null });
     // A blank row is not a 0% listing.
     expect(body.stats).toMatchObject({ avgListingGain: -2.18, totalGainers: 0, totalLosers: 1 });
   });
