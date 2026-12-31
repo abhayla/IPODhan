@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import Script from "next/script";
 import "./globals.css";
 // TEMP: Toaster commented out - testing if it causes webpack error (Session 5)
@@ -11,20 +11,50 @@ import { generateHomepageMetadata } from "@/lib/seo/metadata";
 
 // IPODhan Typography System (docs/design-system.md): IBM Plex Sans for text and headings,
 // IBM Plex Mono for tickers and codes. The only place fonts are loaded.
-const plexSans = IBM_Plex_Sans({
-  variable: "--font-sans",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+// The files are kept in ./fonts (licence: ./fonts/ibm-plex/OFL.txt) so that a build never calls
+// Google: going back to an earlier version rebuilds it and must not depend on another site (14.10).
+// Each script range is its own face; globals.css lists the latin-ext face first.
+// next/font needs literal arguments, hence the repeated unicode-range.
+const plexSans = localFont({
+  variable: "--plex-sans",
+  src: "./fonts/ibm-plex/ibm-plex-sans-latin.woff2",
+  weight: "400 700",
   display: "swap",
   preload: true,
 });
 
-const plexMono = IBM_Plex_Mono({
-  variable: "--font-mono",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const plexSansExt = localFont({
+  variable: "--plex-sans-ext",
+  src: "./fonts/ibm-plex/ibm-plex-sans-latin-ext.woff2",
+  weight: "400 700",
   display: "swap",
   preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
+});
+
+const plexMono = localFont({
+  variable: "--plex-mono",
+  src: [
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-400.woff2", weight: "400" },
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-500.woff2", weight: "500" },
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-600.woff2", weight: "600" },
+  ],
+  display: "swap",
+  preload: false,
+});
+
+const plexMonoExt = localFont({
+  variable: "--plex-mono-ext",
+  src: [
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-ext-400.woff2", weight: "400" },
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-ext-500.woff2", weight: "500" },
+    { path: "./fonts/ibm-plex/ibm-plex-mono-latin-ext-600.woff2", weight: "600" },
+  ],
+  display: "swap",
+  preload: false,
+  adjustFontFallback: false,
+  declarations: [{ prop: "unicode-range", value: "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF" }],
 });
 
 const homepageMetadata = generateHomepageMetadata();
@@ -76,7 +106,7 @@ export default function RootLayout({
           </Script>
         </>
       )}
-      <body className={`${plexSans.variable} ${plexMono.variable} font-sans antialiased`}>
+      <body className={`${plexSans.variable} ${plexSansExt.variable} ${plexMono.variable} ${plexMonoExt.variable} font-sans antialiased`}>
         <a
           href="#main-content"
           className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:px-4 focus:py-2 focus:bg-primary focus:text-primary-foreground focus:rounded-md focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2"

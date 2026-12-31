@@ -7,7 +7,7 @@ Written so it can move to a global CLAUDE.md for other sites: nothing here is IP
 | What | File |
 |---|---|
 | Colours, palette, radius, surfaces | `web/app/globals.css` (`@theme`, `:root`) |
-| Fonts (IBM Plex Sans text and headings, IBM Plex Mono codes) | `web/app/layout.tsx` (next/font), nothing else loads a font |
+| Fonts (IBM Plex Sans text and headings, IBM Plex Mono codes) | `web/app/layout.tsx` (next/font/local, files in `web/app/fonts/`), nothing else loads a font; never `next/font/google` |
 | Shared blocks `.ds-card`, `.ds-tile`, `.ds-chip`, `.ds-btn`, `.ds-table`, `.ds-pill-nav` | `web/app/globals.css` (`@layer components`) |
 | Guard | `scripts/ci/check-design-tokens.mjs`, baseline `design-tokens-baseline.json` |
 
