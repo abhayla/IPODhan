@@ -17,7 +17,9 @@ describe('source answers', () => {
   });
 
   it('marks a value that fails its check FAILED with a reason and no value', () => {
-    expect(answerCell('lot_size', -5)).toEqual({ status: 'FAILED', errorCode: 'WRITE_CHECK', reason: 'not a valid positive value' });
+    expect(answerCell('lot_size', -5)).toEqual({ status: 'FAILED', errorCode: 'WRITE_CHECK', reason: 'not a valid positive value; the source said -5', refused: true });
+    expect(answerCell('initiation_of_refunds_date', '2026-12-31junk')).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK' });
+    expect(answerCell('open_date', '2026-12-31T00:00:00')).toMatchObject({ status: 'STATED' });
     expect(answerCell('lot_size', 130)).toEqual({ status: 'STATED', value: 130 });
   });
 
@@ -37,12 +39,12 @@ describe('source answers', () => {
     await recordWebAnswers({ execute }, {
       ...lot, values: { lot_size: lotSize, open_date: 'soon', issue_size_shares: 500000, subscription: 'x' },
     });
-    const saved = JSON.stringify(execute.mock.calls[0][0]);
+    const saved = JSON.stringify(execute.mock.lastCall![0]);
     const json = JSON.parse(saved).queryChunks.find((c: unknown) => typeof c === 'string' && c.startsWith('{'));
     const fields = JSON.parse(json);
     expect(fields.lot_size).toMatchObject({ status: 'STATED', value: lotSize });
     expect(fields.issue_size_shares).toMatchObject({ status: 'STATED', value: 500000 });
-    expect(fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'WRITE_CHECK' });
+    expect(fields.open_date).toMatchObject({ status: 'FAILED', errorCode: 'DATE_FORMAT_AMBIGUOUS' });
     expect(fields.subscription).toMatchObject({ status: 'FAILED', errorCode: 'CONTRACT_SHAPE' });
     expect(fields.open_date).not.toHaveProperty('value');
     expect(fields.subscription).not.toHaveProperty('value');
