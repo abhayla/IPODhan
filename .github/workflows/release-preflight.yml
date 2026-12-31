@@ -55,10 +55,10 @@ jobs:
           RC=$?
           echo "::endgroup::"
           echo "ASSERT_ENV_KEYS_EXIT=$RC"
-          echo "::group::Effective ENABLE_ flags: staging vs $SLOT (slot-aware defaults read from the code; names and on/off only)"
+          echo "::group::Switches each site runs: staging vs $SLOT, web and scraper (defaults read from the code; names and on/off only)"
           FLAGS_RC=0
           if [ "$SLOT" != "staging" ]; then
-            node scripts/deploy/effective-flags.mjs scraper/src/config/feature-flags.ts "$ROOT/shared/env/staging/scraper.env" "$ENV_DIR/scraper.env" docs/ops/accepted-flag-differences.json || FLAGS_RC=$?
+            node scripts/deploy/effective-flags.mjs . "$ROOT/shared/env/staging" "$ENV_DIR" docs/ops/accepted-flag-differences.json || FLAGS_RC=$?
           else
             echo "slot=staging: nothing to compare"
           fi
@@ -66,7 +66,7 @@ jobs:
           [ "$RC" -eq 0 ] || { echo "PREFLIGHT FAILED: settings (assert-env-keys.sh exit $RC)"; exit 1; }
           # A difference nobody accepted is a finding: set the flag on the server, or add it to
           # docs/ops/accepted-flag-differences.json (flag, staging, prod, reason, tracker) in the release.
-          [ "$FLAGS_RC" -eq 0 ] || { echo "PREFLIGHT FAILED: $SLOT runs ENABLE_ flags differently from staging (NOT_ACCEPTED lines above)"; exit 1; }
+          [ "$FLAGS_RC" -eq 0 ] || { echo "PREFLIGHT FAILED: switch check (NOT_ACCEPTED, UNKNOWN_SWITCH_FILE or SWITCH_CHECK_CANNOT_RUN lines above)"; exit 1; }
 
       - name: Dump the slot structure and migration ledger (read only)
         shell: bash
