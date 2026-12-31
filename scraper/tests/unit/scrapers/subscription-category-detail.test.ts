@@ -20,6 +20,7 @@ describe('subscription category detail (BSE, real captures)', () => {
     expect(mapBSESubscription(bse('krishna-8163'), 'Krishna Buildspace Limited')).toEqual({
       ipoCompanyName: 'Krishna Buildspace Limited',
       timestamp: '2026-12-22T11:30:00.000Z',
+      exchangeTimed: true,
       qibSubscription: 0.4642, qibSharesOffered: 1980000, qibSharesBid: 919160,
       niiSubscription: 0.1589, niiSharesOffered: 1485000, niiSharesBid: 235950,
       bNIISubscription: 0.2237, bNiiSharesOffered: 990000, bNiiSharesBid: 221430,
@@ -53,7 +54,7 @@ describe('subscription category detail (BSE, real captures)', () => {
 
   it('marks a reading that carries no exchange time', () => {
     const rows = bse('krishna-8163').map((r: any) => ({ ...r, Maxdt: '' }));
-    expect(mapBSESubscription(rows, 'Krishna Buildspace Limited')!.fetchTimed).toBe(true);
+    expect(mapBSESubscription(rows, 'Krishna Buildspace Limited')!.exchangeTimed).toBeUndefined();
   });
 
   it('returns no snapshot when there is no Total row', () => {

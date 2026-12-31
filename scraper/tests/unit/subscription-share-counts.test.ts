@@ -26,7 +26,7 @@ const FULL: ScrapedSubscription = {
   qibSubscription: 3, qibSharesOffered: 10, qibSharesBid: 30,
   niiSubscription: 2, niiSharesOffered: 10, niiSharesBid: 20,
   retailSubscription: 1, retailSharesOffered: 10, retailSharesBid: 10,
-  coverage: 'CONSOLIDATED', timestamp: '2026-12-21T13:35:00.000Z',
+  coverage: 'CONSOLIDATED', timestamp: '2026-12-21T13:35:00.000Z', exchangeTimed: true,
 };
 
 describe('category share counts', () => {
@@ -38,13 +38,13 @@ describe('category share counts', () => {
   it('an answer that adds counts is a gain; one that drops a stored category multiple is not', () => {
     expect(readingGainsCounts(FULL, OLD_ROW)).toBe(true);
     expect(readingGainsCounts(FULL, FULL)).toBe(false);
-    const bidsOnly: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSharesBid: 30, timestamp: FULL.timestamp };
+    const bidsOnly: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSharesBid: 30, timestamp: FULL.timestamp, exchangeTimed: true };
     expect(readingGainsCounts(bidsOnly, OLD_ROW)).toBe(false);
     // A stored 0.00 is not a figure to protect.
     expect(readingGainsCounts(bidsOnly, { ...OLD_ROW, qibSubscription: '0.00', niiSubscription: '0.00', retailSubscription: '0.00' })).toBe(true);
   });
   it('a bNII or sNII multiple the write rules now blank does not stop the counts (BSE SME)', () => {
-    const answer: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSubscription: 3, qibSharesBid: 30, niiSharesBid: 20, niiSubscription: 2, retailSubscription: 1, retailSharesBid: 10, timestamp: FULL.timestamp };
+    const answer: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, qibSubscription: 3, qibSharesBid: 30, niiSharesBid: 20, niiSubscription: 2, retailSubscription: 1, retailSharesBid: 10, timestamp: FULL.timestamp, exchangeTimed: true };
     expect(readingGainsCounts(answer, { ...OLD_ROW, bNIISubscription: '2.00', sNIISubscription: '1.00' })).toBe(true);
   });
 });
@@ -82,7 +82,7 @@ describe('final pass with an equal total and missing category counts', () => {
     expect(r.items[0].outcome).toBe('WRITTEN');
   });
   it('does not rewrite when the answer adds nothing', async () => {
-    const bare: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, coverage: 'CONSOLIDATED', timestamp: FULL.timestamp };
+    const bare: ScrapedSubscription = { ipoCompanyName: 'x', totalSubscription: 2, coverage: 'CONSOLIDATED', timestamp: FULL.timestamp, exchangeTimed: true };
     const d = deps({ fetchFinal: vi.fn().mockResolvedValue(bare) });
     const r = await runFinalSubscriptionPass(d, fiveDaysLater);
     expect(d.persist).not.toHaveBeenCalled();
@@ -193,7 +193,7 @@ describe('the NSE client on an SME symbol', () => {
 // market maker's 3,68,000 shares; the after-close read said 3.66 on the same total and nothing was rewritten.
 describe('a stored category that the reading corrects on an unchanged total', () => {
   const stored = { qibSubscription: '2.46', niiSubscription: '2.98', retailSubscription: '0.24', qibSharesBid: 110400, niiSharesBid: 4246400, retailSharesBid: 764800, qibSharesOffered: 44800, niiSharesOffered: 1427200, retailSharesOffered: 3136000, sharesOffered: 4608000, totalSharesBid: 5121600 };
-  const ruled: ScrapedSubscription = { ipoCompanyName: 'Neptune Holidays', totalSubscription: 1.11, sharesOffered: 4608000, totalSharesBid: 5121600, qibSubscription: 2.46, qibSharesOffered: 44800, qibSharesBid: 110400, niiSubscription: 3.66, niiSharesOffered: 1059200, niiSharesBid: 3878400, retailSubscription: 0.24, retailSharesOffered: 3136000, retailSharesBid: 764800, timestamp: '2026-12-21T13:35:00.000Z' };
+  const ruled: ScrapedSubscription = { ipoCompanyName: 'Neptune Holidays', totalSubscription: 1.11, sharesOffered: 4608000, totalSharesBid: 5121600, qibSubscription: 2.46, qibSharesOffered: 44800, qibSharesBid: 110400, niiSubscription: 3.66, niiSharesOffered: 1059200, niiSharesBid: 3878400, retailSubscription: 0.24, retailSharesOffered: 3136000, retailSharesBid: 764800, timestamp: '2026-12-21T13:35:00.000Z', exchangeTimed: true };
   const run = async (reading: ScrapedSubscription) => {
     const d = deps({ latest: vi.fn().mockResolvedValue(storedOld({ total: 1.11, hasShares: true, confirmed: false, counts: stored })), fetchFinal: vi.fn().mockResolvedValue(reading) });
     const r = await runFinalSubscriptionPass(d, new Date('2026-12-22T05:00:00Z'));

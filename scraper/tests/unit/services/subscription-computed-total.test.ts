@@ -13,6 +13,7 @@ const computed = {
   sharesOffered: 5651200,
   totalSharesBid: 6372800,
   computedFromBids: true,
+  exchangeTimed: true,
   timestamp: new Date().toISOString(),
 };
 

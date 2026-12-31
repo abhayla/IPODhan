@@ -188,7 +188,7 @@ export function exchangeAnswerDoubt(fetched: ScrapedSubscription, closeDate: str
   if (previous !== null && storedHundredths(fetched.totalSubscription) < storedHundredths(previous)) {
     return `the exchange total ${fetched.totalSubscription} is below the stored ${previous}`;
   }
-  return fetched.fetchTimed ? 'the answer carries no exchange time' : null;
+  return fetched.exchangeTimed ? null : 'the answer carries no exchange time';
 }
 
 /**
@@ -321,9 +321,9 @@ export async function runFinalSubscriptionPass(deps: FinalPassDeps, now: Date = 
       const held = parseHeld(await deps.heldCorrection(c.id));
       const repeats = held?.figures === readFigures;
       // Every different reading starts a new run. One with no exchange time is never the first of the two.
-      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.fetchTimed ? 'untimed' : readFigures}`);
+      if (!repeats) await deps.holdCorrection(c.id, `${today}|${fetched.exchangeTimed ? readFigures : 'untimed'}`);
       // An answer with no time of its own cannot show it is the closed book (R-PR2171 W3): ask again.
-      if (fetched.fetchTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
+      if (!fetched.exchangeTimed && (needsLaterDay || (agrees && stage !== 'close-day'))) {
         items.push({ ...base, outcome: 'SUPPRESSED', ...figures, cause: 'the answer carries no exchange time, so it confirms nothing' });
         continue;
       }

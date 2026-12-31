@@ -103,9 +103,9 @@ describe('the pass on an answer with no exchange time (W3)', () => {
   it('marks an NSE answer without updateTime as timed by us', () => {
     const rows = [{ srNo: null, category: 'Total', noOfTotalMeant: '2.00', noOfSharesBid: '200', noOfShareOffered: '100' }];
     const untimed = transformActiveCategorySubscription({ dataList: rows } as never, 'X', 'X Ltd');
-    expect(untimed?.fetchTimed).toBe(true);
+    expect(untimed?.exchangeTimed).toBeUndefined();
     const timed = transformActiveCategorySubscription({ dataList: rows, updateTime: 'Updated as on 10-Dec-2026 17:00:00' } as never, 'X', 'X Ltd');
-    expect(timed?.fetchTimed).toBeUndefined();
+    expect(timed?.exchangeTimed).toBe(true);
   });
 
   it('does not call a figure final on the strength of it', async () => {
@@ -117,7 +117,7 @@ describe('the pass on an answer with no exchange time (W3)', () => {
       isDone: async () => false,
       claimAttempt: async () => 1,
       markDone: async () => {},
-      fetchFinal: async () => ({ ipoCompanyName: 'X', totalSubscription: 2, timestamp: '2026-12-11T05:00:00Z', fetchTimed: true }),
+      fetchFinal: async () => ({ ipoCompanyName: 'X', totalSubscription: 2, timestamp: '2026-12-11T05:00:00Z' }),
       latest: async () => ({ id: 'snap', total: 2, at: '2026-12-10T12:00:00Z', hasShares: false, confirmed: false }),
       confirm: async (_c, id) => void confirmed.push(id),
       persist: async () => 'new',

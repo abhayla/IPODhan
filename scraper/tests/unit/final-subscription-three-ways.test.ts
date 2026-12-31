@@ -2,6 +2,8 @@
  * Row E-final-sub-kept-when-category-missing (requirement 1.28): the three ways a subscription could still
  * read, or stay, final wrongly. Mainboard, NSE SME and BSE SME.
  */
+import { parseNSESubscriptionTableRows, transformActiveCategorySubscription, transformCurrentIssueSubscription, transformSmeBidDetails } from '../../src/scrapers/nse-subscription-parser.js';
+import { mapBSESubscription } from '../../src/scrapers/bse-api-scraper.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { runFinalSubscriptionPass, type FinalPassCandidate, type FinalPassDeps, type StoredReading } from '../../src/scheduler/final-subscription-pass.js';
 import { createSubscriptionSnapshot } from '../../src/services/data-persister.js';
@@ -32,7 +34,7 @@ describe.each(SEGMENTS)('a higher total that lacks a category of the final figur
     id: 'snap-0', total: 5.89, at: '2026-12-30T13:30:00.000Z', hasShares: false, confirmed: true,
     counts: { qibSubscription: '6.00', niiSubscription: '6.20', retailSubscription: '5.50' } as StoredReading['counts'],
   };
-  const answer = (total: number): ScrapedSubscription => ({ ipoCompanyName: 'Way Two Ltd', totalSubscription: total, qibSubscription: 6, retailSubscription: 5.5, timestamp: '2026-12-30T13:30:00.000Z' });
+  const answer = (total: number): ScrapedSubscription => ({ ipoCompanyName: 'Way Two Ltd', totalSubscription: total, qibSubscription: 6, retailSubscription: 5.5, timestamp: '2026-12-30T13:30:00.000Z', exchangeTimed: true });
   const nextDay = new Date('2026-12-31T00:05:00+05:30');
 
   const deps = (total: number) => {
@@ -106,7 +108,7 @@ describe('earlyTableDiffers', () => {
 
 describe.each(SEGMENTS)('a reading the exchange sent without a time, saved by any writer (%s)', (_name, _segment, extra) => {
   const source = 'bseIpoNo' in extra ? 'BSE' : 'NSE';
-  const reading = { ipoCompanyName: 'Full Cycle Untimed', totalSubscription: 9.44, timestamp: new Date().toISOString(), fetchTimed: true };
+  const reading = { ipoCompanyName: 'Full Cycle Untimed', totalSubscription: 9.44, timestamp: new Date().toISOString() };
 
   const save = async (over: Partial<ScrapedSubscription> = {}) => {
     const trackFieldUpdate = vi.fn(async (_input: Record<string, unknown>) => ({}));
@@ -124,7 +126,54 @@ describe.each(SEGMENTS)('a reading the exchange sent without a time, saved by an
       expect.objectContaining({ dataLineage: expect.objectContaining({ computedFromBids: true, untimed: true }) })
     );
   });
-  it('marks nothing on a timed reading', async () => {
-    expect(await save({ fetchTimed: undefined })).not.toHaveBeenCalled();
+  it('marks nothing on a reading that carries the exchange time', async () => {
+    expect(await save({ exchangeTimed: true })).not.toHaveBeenCalled();
+  });
+});
+
+describe('every subscription reader, at the save point', () => {
+  const marks = async (reading: ScrapedSubscription | null, source: string) => {
+    const trackFieldUpdate = vi.fn(async (_input: Record<string, unknown>) => ({}));
+    const repository = { findIssueContext: async () => null, findLatest: async () => null, findShown: async () => null, hasExchangeReading: async () => false, createSnapshot: async () => ({ id: 'snap-1' }) };
+    await createSubscriptionSnapshot(repository as never, 'ipo-1', validateSubscriptionData(reading!).data!, { source, fieldSources: { trackFieldUpdate, findByField: async () => null } as never });
+    return trackFieldUpdate;
+  };
+  const untimed = expect.objectContaining({ dataLineage: expect.objectContaining({ untimed: true }) });
+  const nseRows = [
+    { srNo: '1', category: 'Qualified Institutional Buyers(QIBs)', noOfShareOffered: '100', noOfSharesBid: '900', noOfTotalMeant: '9.00' },
+    { srNo: null, category: 'Total', noOfShareOffered: '100', noOfSharesBid: '944', noOfTotalMeant: '9.44' },
+  ];
+  const smeDetail = (activeCat: object) => ({
+    bidDetails: [{ srNo: '1', noOfshareBid: '944' }, { srNo: null, noOfshareBid: '944' }],
+    demandGraph: { totalIssueSize: '100', noOfTimesIssueSubscribed: '9.44' },
+    activeCat,
+  });
+  const bseRows = (Maxdt?: string) => [{ SRNo: null, col2: 'Total', col3: '100', col4: '944', col5: '9.44', Maxdt }] as never;
+
+  it('NSE current-issue row (no time printed): untimed', async () => {
+    const row = { companyName: 'Full Cycle Untimed', symbol: 'X', series: 'SME', noOfTime: '9.44' };
+    expect(await marks(transformCurrentIssueSubscription(row), 'NSE')).toHaveBeenCalledWith(untimed);
+  });
+  it('NSE browser table rows (no time read): untimed', async () => {
+    expect(await marks(parseNSESubscriptionTableRows([{ category: 'Total', value: '9.44' }], 'X', 'X Limited'), 'NSE')).toHaveBeenCalledWith(untimed);
+  });
+  it.each([
+    ['NSE category table', () => transformActiveCategorySubscription({ dataList: nseRows, updateTime: 'Updated as on 22-Dec-2026 19:00:00' }, 'X', 'X Limited'), 'NSE'],
+    ['NSE SME bid details', () => transformSmeBidDetails(smeDetail({ updateTime: 'Updated as on 22-Dec-2026 19:00:00' }), 'X', 'X Limited'), 'NSE'],
+    ['BSE demand table', () => mapBSESubscription(bseRows('12/22/2026 7:00:00 PM'), 'X Limited'), 'BSE'],
+  ] as const)('%s with the printed time stays timed', async (_name, read, source) => {
+    expect(read()!.exchangeTimed).toBe(true);
+    expect(await marks(read(), source)).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['NSE category table', () => transformActiveCategorySubscription({ dataList: nseRows }, 'X', 'X Limited'), 'NSE'],
+    ['NSE SME bid details', () => transformSmeBidDetails(smeDetail({}), 'X', 'X Limited'), 'NSE'],
+    ['BSE demand table', () => mapBSESubscription(bseRows(), 'X Limited'), 'BSE'],
+  ] as const)('%s without a printed time is untimed', async (_name, read, source) => {
+    expect(await marks(read(), source)).toHaveBeenCalledWith(untimed);
+  });
+  it('a Chittorgarh reading is not an exchange reading and keeps its own mark', async () => {
+    const reading = { ipoCompanyName: 'X', totalSubscription: 9.44, timestamp: new Date().toISOString() };
+    expect(await marks(reading, 'CHITTORGARH')).not.toHaveBeenCalled();
   });
 });

@@ -2907,10 +2907,12 @@ export async function createSubscriptionSnapshot(
     `Create subscription snapshot for IPO: ${ipoId}`
   );
 
-  // `fetchTimed`: the exchange sent no time, so the stored one is ours. Unsaid on the mark, a second site's
-  // table would later read it as the exchange's own time and call the figure final. Every writer comes through here.
-  const untimed = scrapedSubscription.fetchTimed ? { untimed: true } : {};
-  if (scrapedSubscription.fetchTimed && !scrapedSubscription.computedFromBids) {
+  // A reading is timed only when its reader says the exchange printed the time. Untimed unsaid, a second
+  // site's table would read our fetch time as the exchange's and call the figure final. Every writer comes
+  // through here. A Chittorgarh table is no exchange reading: its writers record their own "as on" mark.
+  const isUntimed = !scrapedSubscription.exchangeTimed && options.source !== 'CHITTORGARH';
+  const untimed = isUntimed ? { untimed: true } : {};
+  if (isUntimed && !scrapedSubscription.computedFromBids) {
     try {
       const marks = options.fieldSources ?? getFieldSourcesRepository();
       const exchange = options.source === 'NSE' || options.source === 'BSE' ? options.source : scrapedSubscription.coverage ? 'NSE' : 'BSE';
