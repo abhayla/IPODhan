@@ -106,6 +106,7 @@ export async function runPostListingPriceWake(now: Date = new Date()): Promise<n
       readNse: (symbol, segment, cachedSeries) =>
         readNsePrice(symbol, segment, {
           cachedSeries,
+          now,
           fetchRaw: async (s, series) => {
             await pace();
             return fetchNseSymbolQuoteRaw(s, series, EXCHANGE_REQUEST_TIMEOUT_MS);
