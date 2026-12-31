@@ -62,7 +62,7 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('walks the unmatched rows in turn and reports a file it could not read', async () => {
-    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, listingDate: '2026-12-16' }));
+    const rows = Array.from({ length: 25 }, (_, i) => ({ id: `id${i}`, slug: `s${i}`, name: `Company ${i} Ltd`, companyName: `Company ${i} Ltd`, listingDate: '2026-12-16' }));
     const db = { execute: async () => ({ rows }) } as never;
     const read = async (day: string) => {
       const asked: string[] = [];
@@ -85,7 +85,7 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('on a retry reads only the files of the IPOs it is given', async () => {
-    const rows = ['a', 'b', 'c'].map((id) => ({ id, slug: id, name: `Company ${id} Ltd`, listingDate: '2026-12-16' }));
+    const rows = ['a', 'b', 'c'].map((id) => ({ id, slug: id, name: `Company ${id} Ltd`, companyName: `Company ${id} Ltd`, listingDate: '2026-12-16' }));
     const db = { execute: async () => ({ rows }) } as never;
     const asked: string[] = [];
     const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, '2026-12-24', async () => {
@@ -97,11 +97,90 @@ describe('OD-393: a just-listed IPO with no code is proven by name and listing d
   });
 
   it('without the scrip master still looks at NSE, and reads no BSE file', async () => {
-    const rows = [{ id: 'a', slug: 'a', name: 'Company a Ltd', listingDate: '2026-12-16' }];
+    const rows = [{ id: 'a', slug: 'a', name: 'Company a Ltd', companyName: 'Company a Ltd', listingDate: '2026-12-16' }];
     const db = { execute: async () => ({ rows }) } as never;
     const out = await runListingDebutKeyFill(db, null, { master: null, nseRows: [] }, '2026-12-24', async () => {
       throw new Error('no BSE file may be read');
     });
     expect(out).toMatchObject({ candidates: 1, unproven: [], failed: [], unread: [] });
+  });
+});
+
+/** Requirement 1.10: a name BSE shortened needs the proof of the price step before a permanent code is stored. */
+describe('a BSE name shortened at 30 characters', () => {
+  const day = '2026-12-16';
+  const printed = 'Juliet Speciality Chemical Wor';
+  const bse = file(LINE.replace('SOBO Films Holding Limited', printed));
+  const nse = (prevClose: number) => ({
+    state: 'ok' as const, url: 'https://nsearchives.nseindia.com/x.zip',
+    rows: [{ ...bse.rows[0], exchange: 'NSE' as const, scripCode: '1', prevClose }],
+  });
+  const otherNse = { ...nse(102), rows: nse(102).rows.map((r) => ({ ...r, isin: 'INE000A01012' })) };
+  const absent = { state: 'absent' as const };
+  const failed = { state: 'failed' as const, reason: 'HTTP 503' };
+  const ours = {
+    listingDate: day, symbol: null, priceBandMin: 100, priceBandMax: 105, listingExchanges: ['NSE', 'BSE'], cutNameShared: false,
+  };
+  // 29, 30, 31 (similarity still passes) and 33 letters before "Limited", with and without it.
+  const names = ['Juliet Speciality Chemical Wor', 'Juliet Speciality Chemical Work', 'Juliet Speciality Chemical Works Company']
+    .flatMap((n) => [n, `${n} Limited`]);
+
+  it.each(names)('mainboard %s: stored only when NSE shows this security inside our band', (name) => {
+    const row = { ...ours, name };
+    expect(bseDebutScrip(row, bse, none, nse(102))).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
+    for (const file of [nse(300), otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file)).toBeNull();
+    expect(bseDebutScrip({ ...row, priceBandMin: null, priceBandMax: null }, bse, none, nse(102))).toBeNull();
+    expect(bseDebutScrip({ ...row, listingExchanges: null }, bse, none, otherNse)).toBeNull();
+  });
+
+  const name = 'Juliet Speciality Chemical Work';
+
+  it('NSE SME never takes a BSE code by a shortened name', () => {
+    for (const file of [nse(102), otherNse, absent, failed]) {
+      expect(bseDebutScrip({ ...ours, name, listingExchanges: ['NSE'] }, bse, none, file)).toBeNull();
+    }
+  });
+
+  it('BSE SME is not held for NSE, but a band NSE contradicts still blocks', () => {
+    const row = { ...ours, name, listingExchanges: ['BSE'] };
+    for (const file of [otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file)).toMatchObject({ scripCode: '545064' });
+    expect(bseDebutScrip(row, bse, none, nse(300))).toBeNull();
+  });
+
+  it('refuses a name two of our companies share, or another stored symbol', () => {
+    expect(bseDebutScrip({ ...ours, name, cutNameShared: true }, bse, none, nse(102))).toBeNull();
+    expect(bseDebutScrip({ ...ours, name, symbol: 'JULIET' }, bse, none, nse(102))).toBeNull();
+  });
+
+  const run = async (nseRead: 'ok' | 'failed' | 'absent', companies: string[] = [name]) => {
+    let writes = 0;
+    let call = 0;
+    const rows = [{ id: 'a', slug: 'juliet', name, listingDate: day, listingExchanges: ['NSE', 'BSE'], priceBandMin: 100, priceBandMax: 105, symbol: null }];
+    const db = {
+      execute: async () => ({ rows: call++ === 0 ? rows : companies.map((companyName, i) => ({ id: i ? `x${i}` : 'a', companyName })) }),
+      transaction: async () => { writes++; return []; },
+    } as never;
+    const out = await runListingDebutKeyFill(db, null, { master: none, nseRows: [] }, day, async (exchange) => {
+      if (exchange === 'BSE') return bse;
+      return nseRead === 'ok' ? nse(102) : nseRead === 'failed' ? failed : absent;
+    });
+    return { out, writes };
+  };
+
+  it('the run stores it with NSE read, and otherwise stores nothing, says why and retries a failed read', async () => {
+    expect((await run('ok')).writes).toBe(1);
+    const down = await run('failed');
+    expect(down.writes).toBe(0);
+    expect(down.out.unread).toEqual(['a']);
+    expect(down.out.held).toEqual([expect.stringContaining('juliet: shortened name, NSE file not read')]);
+    const late = await run('absent');
+    expect(late.writes).toBe(0);
+    expect(late.out.unread).toEqual([]);
+    expect(late.out.held).toHaveLength(1);
+  });
+
+  it('the run refuses a name shortened alike for two of our companies', async () => {
+    const two = await run('ok', [name, 'Juliet Speciality Chemical Worth']);
+    expect(two.writes).toBe(0);
   });
 });

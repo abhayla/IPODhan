@@ -143,7 +143,7 @@ export function exchangeOrder(ipo: Pick<ListingDayIpo, 'designatedExchange' | 'l
 }
 
 /** Nothing stored means it may be on either exchange. */
-const listsOn = (ipo: Pick<ListingDayIpo, 'listingExchanges'>, exchange: Exchange): boolean =>
+export const listsOn = (ipo: Pick<ListingDayIpo, 'listingExchanges'>, exchange: Exchange): boolean =>
   !ipo.listingExchanges?.length || ipo.listingExchanges.map(upper).includes(exchange);
 
 /** This security's rows of a file: by ISIN, or by scrip code on BSE. */
@@ -160,7 +160,7 @@ const flatName = (name: string): string => name.toLowerCase().replace(/\s+/g, ' 
 const cutName = (name: string): string => `${flatName(name).replace(/ (limited|ltd\.?)$/, '')} limited`.slice(0, BSE_NAME_WIDTH);
 
 /** BSE cut this name: it is at the printed width (one less when the cut fell on a space) and lost its "Limited". */
-const isShortened = (row: DailyRow): boolean => !!row.name && row.name.length >= BSE_NAME_WIDTH - 1 && !/ (limited|ltd\.?)$/i.test(row.name);
+export const isShortened = (row: DailyRow): boolean => !!row.name && row.name.length >= BSE_NAME_WIDTH - 1 && !/ (limited|ltd\.?)$/i.test(row.name);
 
 const readsSame = (ipo: ListingDayIpo, row: DailyRow): boolean => nameSimilarity(ipo.companyName, row.name) >= SAME_NAME;
 
@@ -174,14 +174,27 @@ function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
   return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
 }
 
-/** NSE's previous close (the issue price) against our band: the second proof a shortened name needs. */
-function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
-  if (!readsAsShortened(ipo, row)) return false;
-  // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
-  if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
+/**
+ * What a shortened name stands on. `banded`: NSE's row of this security states a previous close (the issue price)
+ * inside our band. `unbanded` and `no-nse-row`: NSE's file is read but cannot add that second proof. The price step
+ * accepts those two; the permanent exchange code of an NSE listing (listing-debut-key.ts) does not.
+ */
+export type CutNameProof = 'not-this-name' | 'band-contradicts' | 'nse-unread' | 'no-nse-row' | 'unbanded' | 'banded';
+
+export function cutNameProof(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): CutNameProof {
+  if (!readsAsShortened(ipo, row)) return 'not-this-name';
+  if (files.NSE.state !== 'ok') return 'nse-unread';
   const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
-  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
-  return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
+  if (!nse) return 'no-nse-row';
+  if (!(Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0)) return 'unbanded';
+  return issueFromPreviousClose(nse.prevClose, ipo) === null ? 'band-contradicts' : 'banded';
+}
+
+function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  const proof = cutNameProof(ipo, row, files);
+  // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
+  if (proof === 'nse-unread') return !listsOn(ipo, 'NSE');
+  return proof !== 'not-this-name' && proof !== 'band-contradicts';
 }
 
 /** A first-day BSE row reads as this IPO's shortened name, and NSE cannot yet say whether it is. */
