@@ -6,14 +6,140 @@ name: Test Suite
 on:
   # Manual-only by choice (see ci.yml note): run the full test suite from the
   # Actions tab when wanted, not automatically on every push / PR / merge.
+  # With candidate + live set, only the release browser lists run (requirement 14.8):
+  #   gh workflow run test.yml --ref main -f candidate=<sha> -f live=<sha>
+  #   node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>
   workflow_dispatch:
+    inputs:
+      candidate:
+        description: 'Release browser lists: full sha of the candidate (empty = the full test suite)'
+        type: string
+        default: ''
+      live:
+        description: 'Release browser lists: full sha the live site serves'
+        type: string
+        default: ''
+
+run-name: ${{ inputs.candidate && format('Release browser tests {0}', inputs.candidate) || 'Test Suite' }}
 
 env:
   NODE_VERSION: '20'
 
 jobs:
+  release-browser:
+    name: Release browser tests (${{ matrix.side }})
+    if: inputs.candidate != '' || inputs.live != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [live, candidate]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ipodhan_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7.2-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SHA: ${{ matrix.side == 'live' && inputs.live || inputs.candidate }}
+      SIDE: ${{ matrix.side }}
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
+      PGPASSWORD: postgres
+      REDIS_URL: redis://localhost:6379
+      REDIS_HOST: localhost
+      REDIS_PORT: '6379'
+      ADMIN_PANEL_ENABLED: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Check the version to test
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$SIDE needs a full 40-character sha, got '$SHA'"; exit 1; }
+
+      # The test files come from the version under test; the sample data, config and list builder from the branch
+      # this run was started on, so both versions are judged by the same ones.
+      - name: Checkout the tools
+        uses: actions/checkout@v4
+        with:
+          path: tools
+          persist-credentials: false
+
+      - name: Checkout the version to test
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          path: app
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install, load the sample data and build
+        working-directory: app
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          (cd packages/shared && npx tsc)
+          cp ../tools/scripts/ci/release-e2e/playwright.release.config.ts web/
+          touch web/.env.local
+          pg_restore -h localhost -U postgres -d ipodhan_test ../tools/scripts/ci/release-e2e/seed.dump
+          (cd web && npx drizzle-kit migrate)
+          psql -v ON_ERROR_STOP=1 -q -h localhost -U postgres -d ipodhan_test -f ../tools/scripts/tests/refresh-sample-dates.sql
+          (cd web && npm run build)
+          (cd web && npx playwright install --with-deps chromium)
+
+      # A failing test is a result, not a failed run. Whether the run finished is judged by the next step.
+      - name: Run the browser tests to the end
+        working-directory: app/web
+        run: |
+          args=(-c playwright.release.config.ts --project=chromium --project=phone-360 --trace off)
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/listing.json" npx playwright test "${args[@]}" --list --reporter=json > /dev/null
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/run.json" timeout 7200 npx playwright test "${args[@]}" --global-timeout=6600000 --reporter=line,json || echo "playwright exit $?"
+
+      - name: Write the result list
+        run: |
+          node tools/scripts/ci/release-e2e-lists.mjs convert --listing "$RUNNER_TEMP/listing.json" --run "$RUNNER_TEMP/run.json" --sha "$(git -C app rev-parse HEAD)" --out "$RUNNER_TEMP/$SIDE.json"
+
+      - name: Print the list into the log
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/$SIDE.json" ]; then node tools/scripts/ci/release-e2e-lists.mjs pack "$SIDE" "$RUNNER_TEMP/$SIDE.json"; fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-browser-${{ matrix.side }}
+          path: |
+            ${{ runner.temp }}/${{ matrix.side }}.json
+            ${{ runner.temp }}/run.json
+          if-no-files-found: ignore
+          retention-days: 30
+
   lint:
     name: Lint Code
+    if: inputs.candidate == '' && inputs.live == ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -274,7 +400,7 @@ jobs:
     name: Test Summary
     runs-on: ubuntu-latest
     needs: [unit-tests, integration-tests, test-coverage, e2e-tests, e2e-mobile-tests]
-    if: always()
+    if: always() && inputs.candidate == '' && inputs.live == ''
     steps:
       - name: Check test results
         run: |

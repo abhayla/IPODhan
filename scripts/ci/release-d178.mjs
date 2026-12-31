@@ -13,6 +13,7 @@ function readList(label, list, sha, problems) {
   const byKey = new Map();
   if (!list) return problems.push(`no test result list for ${label}: tests that never ran are not a pass`), byKey;
   if (list.sha !== sha) problems.push(`the ${label} list is for ${list.sha}, not ${sha}`);
+  if (list.run_errors?.length) problems.push(`${label}: the run reported an error, so it did not finish cleanly: ${list.run_errors[0]}`);
   const results = Array.isArray(list.results) ? list.results : [];
   for (const r of results) {
     const key = `${r.size} | ${r.name}`;
