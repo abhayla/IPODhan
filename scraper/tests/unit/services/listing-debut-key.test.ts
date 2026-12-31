@@ -111,9 +111,9 @@ describe('a BSE name shortened at 30 characters', () => {
   const day = '2026-12-16';
   const printed = 'Juliet Speciality Chemical Wor';
   const bse = file(LINE.replace('SOBO Films Holding Limited', printed));
-  const nse = (prevClose: number) => ({
+  const nse = (prevClose: number, nseName = 'Juliet Speciality Chemical Work') => ({
     state: 'ok' as const, url: 'https://nsearchives.nseindia.com/x.zip',
-    rows: [{ ...bse.rows[0], exchange: 'NSE' as const, scripCode: '1', prevClose }],
+    rows: [{ ...bse.rows[0], exchange: 'NSE' as const, scripCode: '1', prevClose, name: nseName }],
   });
   const otherNse = { ...nse(102), rows: nse(102).rows.map((r) => ({ ...r, isin: 'INE000A01012' })) };
   const absent = { state: 'absent' as const };
@@ -125,12 +125,36 @@ describe('a BSE name shortened at 30 characters', () => {
   const names = ['Juliet Speciality Chemical Wor', 'Juliet Speciality Chemical Work', 'Juliet Speciality Chemical Works Company']
     .flatMap((n) => [n, `${n} Limited`]);
 
-  it.each(names)('mainboard %s: stored only when NSE shows this security inside our band', (name) => {
+  it.each(names)('mainboard %s: stored only when NSE shows this security, under our name, inside our band', (name) => {
     const row = { ...ours, name };
-    expect(bseDebutScrip(row, bse, none, nse(102))).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
-    for (const file of [nse(300), otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file)).toBeNull();
-    expect(bseDebutScrip({ ...row, priceBandMin: null, priceBandMax: null }, bse, none, nse(102))).toBeNull();
+    expect(bseDebutScrip(row, bse, none, nse(102, name))).toMatchObject({ scripCode: '545064', isin: 'INE1NXX01015' });
+    // NSE's daily file abbreviates long names, so such a row proves nothing about whose security it is.
+    for (const file of [nse(102, 'JULIET SPEC CHEM LTD'), nse(300, name), otherNse, absent, failed]) {
+      expect(bseDebutScrip(row, bse, none, file)).toBeNull();
+    }
+    expect(bseDebutScrip({ ...row, priceBandMin: null, priceBandMax: null }, bse, none, nse(102, name))).toBeNull();
     expect(bseDebutScrip({ ...row, listingExchanges: null }, bse, none, otherNse)).toBeNull();
+  });
+
+  // Tester of PR 2588 (31 Dec): only ANOTHER company, sharing our first 30 letters, is in BSE's file and the scrip
+  // master has no name for it. 28 to 55 letters, every segment and NSE state.
+  const stem = 'Shree Balaji Agro Food Parks And Cold Chain Logistic';
+  const others = [28, 29, 30, 31, 32, 40, 52].flatMap((n) => {
+    const own = stem.slice(0, n).trim();
+    const printed = `${own} Logistics`.slice(0, 30).trim();
+    return [own, `${own} Limited`, `${own} Ltd.`].map((name) => [name, printed] as const);
+  });
+
+  it.each(others)('%s: never takes the code of the company BSE prints as %s', (name, printed) => {
+    const theirs = file(LINE.replace('SOBO Films Holding Limited', printed));
+    const nseRow = (prevClose: number) => ({
+      ...nse(prevClose), rows: [{ ...theirs.rows[0], exchange: 'NSE' as const, name: 'SHREE BALAJI AGRO LOG LTD', prevClose }],
+    });
+    for (const listingExchanges of [['BSE'], ['NSE', 'BSE'], null]) {
+      for (const nseFile of [nseRow(102), nseRow(300), otherNse, absent, failed]) {
+        expect(bseDebutScrip({ ...ours, name, listingExchanges }, theirs, none, nseFile)).toBeNull();
+      }
+    }
   });
 
   const name = 'Juliet Speciality Chemical Work';
@@ -141,10 +165,13 @@ describe('a BSE name shortened at 30 characters', () => {
     }
   });
 
-  it('BSE SME is not held for NSE, but a band NSE contradicts still blocks', () => {
+  it('BSE SME takes a shortened name only with a whole scrip-master name that reads as ours', () => {
     const row = { ...ours, name, listingExchanges: ['BSE'] };
-    for (const file of [otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file)).toMatchObject({ scripCode: '545064' });
-    expect(bseDebutScrip(row, bse, none, nse(300))).toBeNull();
+    const held: string[] = [];
+    for (const file of [nse(102), otherNse, absent, failed]) expect(bseDebutScrip(row, bse, none, file, held)).toBeNull();
+    expect(held).toContainEqual(expect.stringContaining('no whole BSE name'));
+    const master = indexBseScrips([{ scripCode: '545064', name: `${name} Ltd`, isin: 'INE1NXX01015', group: 'MT', status: 'Active' }]);
+    expect(bseDebutScrip(row, bse, master, absent)).toMatchObject({ scripCode: '545064' });
   });
 
   it('refuses a name two of our companies share, or another stored symbol', () => {

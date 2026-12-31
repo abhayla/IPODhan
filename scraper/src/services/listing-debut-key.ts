@@ -1,8 +1,8 @@
 /**
  * OD-393: the exchange code or ISIN of a just-listed IPO that has neither, proven by the exchange's own list on two
  * facts together: the company's name and the listing date. A name alone still joins nothing (OD-69). Older listings
- * are left as they are (D113). A name BSE shortened takes the price step's proof (cutNameProof); in doubt nothing is
- * stored and the reason is reported.
+ * are left as they are (D113). A name BSE shortened never proves a code by itself: it takes the price step's proof
+ * (cutNameProof) and NSE's row of that security reading as this company; in doubt nothing is stored.
  */
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -38,8 +38,10 @@ export type DebutIpo = { name: string; listingDate: string } & Partial<
   Pick<ListingDayIpo, 'symbol' | 'priceBandMin' | 'priceBandMax' | 'listingExchanges' | 'cutNameShared'>
 >;
 
-const HELD: Record<Exclude<CutNameProof, 'not-this-name' | 'banded'> | 'nse-only', string> = {
+const HELD: Record<Exclude<CutNameProof, 'not-this-name' | 'banded'> | 'nse-only' | 'bse-only' | 'nse-name', string> = {
   'nse-only': 'shortened name, and the IPO does not list on BSE',
+  'bse-only': 'shortened name, no whole BSE name reads as this company and it has no NSE listing',
+  'nse-name': 'shortened name, the NSE row of this security does not read as this company',
   'nse-unread': 'shortened name, NSE file not read',
   'no-nse-row': 'shortened name, no row of this security in the NSE file',
   unbanded: 'shortened name, no price band stored to check it against',
@@ -56,9 +58,11 @@ function cutNameDoubt(row: DebutIpo, hit: DailyRow, name: string, files: Record<
   const proof = cutNameProof(ipo, { ...hit, name }, files);
   if (proof === 'not-this-name') return 'other';
   if (!listsOn(ipo, 'BSE')) return HELD['nse-only'];
-  if (proof === 'banded') return null;
-  // A BSE-only SME has no NSE row, so the file has nothing to say unless it contradicts the band.
-  return proof !== 'band-contradicts' && !listsOn(ipo, 'NSE') ? null : HELD[proof];
+  // Another company sharing our first 30 letters prints the same shortened name, and a stored code is permanent.
+  if (!listsOn(ipo, 'NSE')) return HELD['bse-only'];
+  if (proof !== 'banded') return HELD[proof];
+  const nseRows = files.NSE.state === 'ok' ? files.NSE.rows : [];
+  return nseRows.some((r) => r.isin === hit.isin && !!r.name && sameName(row.name, r.name)) ? null : HELD['nse-name'];
 }
 
 // BSE prints a rights entitlement, a preference share or a debenture under the company's own name on its first day.
