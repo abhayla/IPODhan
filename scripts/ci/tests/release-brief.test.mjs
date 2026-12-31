@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
+import { judgeTests } from '../release-d178.mjs';
 
 // The shape of a group merge on main (C37): members are ordinary commits under one merge commit.
 function groupRepo() {
@@ -584,4 +585,99 @@ test('B3: finishing keeps the time of the run it finishes', () => {
   for (const name of ['checks.json', 'stage1.json']) assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', name), 'utf8')).finishedAt, old, name);
   assert.equal(JSON.parse(readFileSync(join(first.dir, 'done', 'checks.json'), 'utf8')).run, '77');
   assert.match(done.stdout, /run 77/);
+});
+
+// Repeat runs (D178, row E-release-4): the fixtures are the real logs of release 4.
+const REPEAT_TEST = 'desktop | ux-phase-5-personalization.spec.ts > Phase 5: Personalization Engine > should persist user profile to localStorage';
+const OLD_SHA = '5cdf5f53ec36a670a5093b1a72361ef2f8192989';
+const NEW_SHA = 'adb6a9b26dbe225546a0fcb62d15d90680e806df';
+const fixture = (name) => readFileSync(new URL(`./fixtures/repeat-runs/${name}.txt`, import.meta.url), 'utf8');
+const repeatLog = (name) => fixture(name.startsWith('persist-') ? name.replace('persist-', 'persist-stamped-') : name);
+const logNames = (side, n = [1, 2, 3, 4, 5]) => n.map((i) => `persist-${side}-${i}`);
+const entry = (over = {}) => ({ full_run_log: 'full-run-failure', test: REPEAT_TEST, cause: 'presses Back before the IPO page opens', row: 'E-test-back-before-open', owner: 'Coordinator', logs: { [OLD_SHA]: logNames('live'), [NEW_SHA]: logNames('new') }, ...over });
+const runList = (sha, status) => ({ sha, listed: 2, declared_skipped: 0, results: [{ size: 'desktop', name: REPEAT_TEST.slice('desktop | '.length), status }, { size: 'phone', name: 't', status: 'passed' }] });
+const judgeWith = (e, { read = repeatLog, lastOld = { candidate: OLD_SHA, items: [] } } = {}) =>
+  judgeTests({ prod: runList(OLD_SHA, 'passed'), cand: runList(NEW_SHA, 'failed'), prodSha: OLD_SHA, candidate: NEW_SHA, known: [], lastOld, repeat: e && { input: { tests: [e] }, read } });
+const stops = (result, pattern) => {
+  assert.equal(result.ok, false);
+  assert.match(result.lines.join('\n'), pattern);
+};
+/** A real log with its failures moved to passes: the same runs, none failing. */
+const allPass = (text) => text.split('\n').filter((l) => /^Running|\[\d+\/\d+\]/.test(l)).join('\n') + '\n  20 passed (1m)\n';
+
+test('without repeat runs a test failing only on the candidate stops the release', () => {
+  stops(judgeWith(null), /newly broken \(does not fail on production\)/);
+});
+
+test('release 4: 17 of 100 on production and 23 of 100 on the candidate counts as fails on both', () => {
+  const r = judgeWith(entry());
+  assert.equal(r.ok, true, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /production 17 of 100 failed, candidate 23 of 100 \(one-sided Fisher exact p = 0\.[12]\d\d/);
+  assert.deepEqual(r.old, []); // never enters the old list, so the next release has to show it again
+});
+
+test('repeat runs: no failure on production still stops', () => {
+  // The file name is appended because five identical logs would be refused as copies.
+  const read = (f) => (f.includes('live') ? `E2E-SHA ${OLD_SHA}\n${allPass(repeatLog(f))}${f}\n` : repeatLog(f));
+  stops(judgeWith(entry(), { read }), /never failed on production/);
+});
+
+test('repeat runs: a clearly worse new version still stops', () => {
+  // Production's 17 of 100 against the candidate's own worst log five times over.
+  const read = (f) => (f.includes('new') ? `${repeatLog('persist-new-2')}${f}\n` : repeatLog(f));
+  stops(judgeWith(entry(), { read }), /clearly worse: production 17 of 100 failed, candidate 35 of 100/);
+});
+
+test('repeat runs: fewer than 100 runs on either version still stops', () => {
+  stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live', [1, 2, 3, 4]), [NEW_SHA]: logNames('new') } })), /production: 80 runs, at least 100/);
+  stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live'), [NEW_SHA]: logNames('new', [1, 2, 3, 4]) } })), /the candidate: 80 runs, at least 100/);
+});
+
+test('repeat runs: a missing cause, row or owner still stops', () => {
+  for (const field of ['cause', 'row', 'owner']) stops(judgeWith(entry({ [field]: ' ' })), new RegExp(`no ${field}`));
+});
+
+test('repeat runs: logs of another test name still stop', () => {
+  stops(judgeWith(entry({ test: 'desktop | search.spec.ts > Search > another test' })), /not a newly broken test[\s\S]*another test|another test[\s\S]*not a newly broken test/);
+  const read = (f) => repeatLog(f).replaceAll('should persist user profile to localStorage', 'should do something else');
+  stops(judgeWith(entry(), { read }), /holds another test/);
+});
+
+test('repeat runs: a log counted twice, a swapped side, a second error or a broken total still stop', () => {
+  stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live', [1, 2, 3, 4, 4]), [NEW_SHA]: logNames('new') } })), /is the same log as/);
+  stops(judgeWith(entry({ logs: { [OLD_SHA]: logNames('live'), [NEW_SHA]: logNames('live') } })), /same log as|was run on/);
+  const otherError = (f) => (f === 'persist-new-2' ? repeatLog(f).replaceAll('Error: locator.click', 'Error: page.goto') : repeatLog(f));
+  stops(judgeWith(entry(), { read: otherError }), /not one cause/);
+  const short = (f) => (f === 'persist-new-2' ? repeatLog(f).replace(/(\d+) passed/, '1 passed') : repeatLog(f));
+  stops(judgeWith(entry(), { read: short }), /do not add up/);
+  stops(judgeWith(entry({ logs: {} })), /no logs for production/);
+});
+
+// Case table of the second review (20261231-R-PR2545-1): each of these was, or could be, accepted before.
+const change = (file, from, to) => (f) => (f === file ? repeatLog(f).replaceAll(from, to) : repeatLog(f));
+for (const [name, read, pattern, over] of [
+  ['another locator', change('persist-new-2', '.ipo-card, article', '.save-button'), /not one cause/],
+  ['another failing line', change('persist-new-2', 'await cards.nth(i).click();', 'await save.click();'), /not one cause/],
+  ['another position within one version', change('persist-new-2', 'spec.ts:373:26', 'spec.ts:401:7'), /different positions/],
+  ['swapped sides', repeatLog, /was run on/, { logs: { [OLD_SHA]: logNames('new'), [NEW_SHA]: logNames('live') } }],
+  ['a log without its sha', change('persist-new-2', `E2E-SHA ${NEW_SHA}`, ''), /exactly one "E2E-SHA/],
+  ['a log with a second sha', change('persist-new-2', `E2E-SHA ${NEW_SHA}`, `E2E-SHA ${NEW_SHA}\nE2E-SHA ${OLD_SHA}`), /exactly one "E2E-SHA/],
+  ['passing runs added from the other checkout', (f) => (f === 'extra' ? `E2E-SHA ${NEW_SHA}\n${allPass(repeatLog('persist-new-1'))}` : repeatLog(f)), /was run on/, { logs: { [OLD_SHA]: [...logNames('live'), 'extra'], [NEW_SHA]: logNames('new') } }],
+  ['a full run failing on another locator', change('full-run-failure', '.ipo-card, article', '.save-button'), /not one cause/],
+  ['a full run failing on another line', change('full-run-failure', 'await cards.nth(i).click();', 'await save.click();'), /not one cause/],
+  ['a full run failing with another error', change('full-run-failure', 'Error: locator.click', 'Error: page.goto'), /not one cause/],
+  ['a full run log without this test', change('full-run-failure', 'persist user profile', 'keep the theme'), /found 0/],
+  ['no full run log', repeatLog, /no full_run_log/, { full_run_log: undefined }],
+]) {
+  test(`repeat runs: ${name} still stops`, () => stops(judgeWith(entry(over), { read }), pattern));
+}
+
+test('the brief reads the repeat-run file and its logs relative to it (D178)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'brief-repeat-'));
+  const write = (name, value) => (writeFileSync(join(dir, name), typeof value === 'string' ? value : JSON.stringify(value)), join(dir, name));
+  for (const n of [...logNames('live'), ...logNames('new'), 'full-run-failure']) write(n, repeatLog(n));
+  const args = { out: dir, 'tests-prod': write('p.json', runList(OLD_SHA, 'passed')), 'tests-candidate': write('c.json', runList(NEW_SHA, 'failed')), 'last-old-tests': 'none', 'repeat-runs': write('repeat.json', { tests: [entry()] }) };
+  const mode = { prodSha: OLD_SHA, candidate: NEW_SHA, knownRed: [] };
+  assert.equal(codeTests(args, mode).status, 'PASS');
+  assert.equal(codeTests({ ...args, 'repeat-runs': undefined }, mode).status, 'FAIL');
 });

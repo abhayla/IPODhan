@@ -1,0 +1,191 @@
+// D178 with repeat runs (coordinator, row E-release-4, 31 Dec 2026). One run per version cannot tell an unstable
+// test from a broken one. A test that failed only on the new version in the single full run counts as "fails on
+// both" only when the saved Playwright line-reporter logs of repeat runs show it: enough runs on each version,
+// real failures on production, the new failure rate not clearly higher, one error, locator and failing line on both
+// and in the full run, each log stamped with the sha it ran, a row and an owner.
+// Counts are read from the logs; no number in the input file is trusted. Pure: the caller reads the files.
+import { createHash } from 'node:crypto';
+
+export const MIN_RUNS = 100;
+// One-sided Fisher exact test: the chance of this many or more failures on the new version if both rates are equal.
+export const CLEARLY_WORSE_P = 0.05;
+
+const SIZE_OF = { chromium: 'desktop', 'phone-360': 'phone' };
+const ANSI = /\u001b\[[0-9;]*[A-Za-z]|\[1A\[2K/g;
+const TITLE = /\[([\w-]+)\] › (?:tests\/e2e\/)?(\S+?):\d+:\d+ › (.+?)(?:\s*─+)?\s*$/;
+
+const keyOf = (project, file, titles) => `${SIZE_OF[project] ?? project} | ${file} > ${titles.split(' › ').join(' > ')}`;
+
+const stripAnsi = (text) => text.replace(ANSI, '');
+
+/** What a failure report says broke: the error, the locator it waited for, the source line and its position. */
+function readFailures(lines) {
+  const blocks = [];
+  let block = null;
+  for (const line of lines) {
+    const header = /^\s+\d+\) \[/.test(line) ? TITLE.exec(line) : null;
+    if (header) {
+      block = { key: keyOf(header[1], header[2], header[3]), error: null, locator: null, source: null, root: null, position: null };
+      blocks.push(block);
+      continue;
+    }
+    if (/^\s+\d+ (passed|failed|flaky|skipped|did not run|interrupted)\b/.test(line)) block = null;
+    if (!block) continue;
+    if (/Retry #\d/.test(line)) block.retried = true;
+    const error = /^\s+((?:\w*Error): .+?)\s*$/.exec(line);
+    if (error && !block.error) block.error = error[1];
+    // .nth(i) is the loop index of the same locator, not a different one.
+    const locator = /waiting for (.+?)\s*$/.exec(line);
+    if (locator && !block.locator) block.locator = locator[1].replace(/\.nth\(\d+\)/g, '.nth()');
+    const source = /^\s*>\s*\d+ \|\s*(.+?)\s*$/.exec(line);
+    if (source && !block.source) block.source = source[1];
+    const at = /^\s+at (\S+?)\/tests\/(\S+:\d+:\d+)/.exec(line);
+    if (at && !block.root) {
+      block.root = at[1];
+      block.position = at[2];
+    }
+  }
+  return blocks;
+}
+
+const signature = (b) => `${b.error} | ${b.locator ?? 'no locator'} | ${b.source}`;
+const incomplete = (b) => !b.error || !b.source || !b.root;
+
+/**
+ * One log of one `--repeat-each` run of one test. Its first line `E2E-SHA <40 hex>` is written by the runner from
+ * the checkout it runs. Anything the log cannot account for is a problem, never skipped.
+ */
+export function readRepeatLog(text, key) {
+  const problems = [];
+  const lines = stripAnsi(text).split('\n');
+  let planned = null;
+  const counts = {};
+  const others = new Set();
+  const shas = lines.map((l) => /^E2E-SHA (\S+)\s*$/.exec(l)?.[1]).filter(Boolean);
+  if (shas.length !== 1 || !/^[0-9a-f]{40}$/.test(shas[0])) problems.push('it must hold exactly one "E2E-SHA <40 hex>" line');
+  for (const line of lines) {
+    const running = /^Running (\d+) tests? using/.exec(line);
+    if (running) {
+      if (planned !== null) problems.push('two runs in one log');
+      planned = Number(running[1]);
+      continue;
+    }
+    const summary = /^\s+(\d+) (passed|failed|flaky|skipped|did not run|interrupted)\b/.exec(line);
+    if (summary) {
+      counts[summary[2]] = (counts[summary[2]] ?? 0) + Number(summary[1]);
+      continue;
+    }
+    const title = TITLE.exec(line);
+    if (title && keyOf(title[1], title[2], title[3]) !== key) others.add(keyOf(title[1], title[2], title[3]));
+  }
+  const blocks = readFailures(lines);
+  const failed = counts.failed ?? 0;
+  const passed = counts.passed ?? 0;
+  if (planned === null) problems.push('no "Running N tests" line: not a line-reporter log');
+  else if (passed + failed !== planned) problems.push(`${passed} passed and ${failed} failed do not add up to the ${planned} runs started`);
+  for (const other of others) problems.push(`the log holds another test: ${other}`);
+  if (blocks.length !== failed) problems.push(`${failed} failed but ${blocks.length} failure reports`);
+  if (blocks.some((b) => b.retried)) problems.push('the log holds a retry: repeat runs must use --retries=0');
+  if (blocks.some(incomplete)) problems.push('a failure report without an error line, a source line or a file position');
+  if (!lines.some((l) => TITLE.test(l))) problems.push('the log names no test');
+  return { sha: shas[0], runs: passed + failed, failed, failures: blocks, problems };
+}
+
+/** The failure of `key` in the log of the full run. That reporter cuts long titles, so a header is a prefix. */
+export function fullRunFailure(text, key) {
+  return readFailures(stripAnsi(text).split('\n')).filter((b) => key.startsWith(b.key.trimEnd()) && b.key.length > key.indexOf(' > ') + 3);
+}
+
+const logFactorial = (n) => {
+  let sum = 0;
+  for (let i = 2; i <= n; i += 1) sum += Math.log(i);
+  return sum;
+};
+const logChoose = (n, k) => logFactorial(n) - logFactorial(k) - logFactorial(n - k);
+
+export function fisherOneSided({ oldFailed, oldRuns, newFailed, newRuns }) {
+  const failures = oldFailed + newFailed;
+  let p = 0;
+  for (let x = newFailed; x <= Math.min(failures, newRuns); x += 1) {
+    if (failures - x > oldRuns) continue;
+    p += Math.exp(logChoose(newRuns, x) + logChoose(oldRuns, failures - x) - logChoose(oldRuns + newRuns, failures));
+  }
+  return Math.min(1, p);
+}
+
+const given = (v) => typeof v === 'string' && v.trim().length > 0;
+
+/**
+ * `input` = {tests: [{test: "<size> | <name>", cause, row, owner, full_run_log, logs: {<sha>: [file, ...]}}]};
+ * `read` returns a log's text. `broken` = keys that failed on the candidate and not on production in the single full run.
+ * Returns the keys proven to fail on both, the lines the reviewer checks, and every reason to stop.
+ */
+export function judgeRepeatRuns({ input, broken, prodSha, candidate, read }) {
+  const problems = [];
+  const lines = [];
+  const accepted = new Set();
+  const seenLogs = new Map();
+  for (const t of input?.tests ?? []) {
+    const bad = [];
+    const name = t.test ?? '(no test name)';
+    if (!broken.includes(t.test)) bad.push('it is not a newly broken test of this run');
+    for (const field of ['cause', 'row', 'owner']) if (!given(t[field])) bad.push(`no ${field}`);
+    const side = (label, sha) => {
+      const total = { runs: 0, failed: 0, failures: [] };
+      const files = t.logs?.[sha] ?? [];
+      if (!files.length) bad.push(`no logs for ${label} (${sha.slice(0, 12)})`);
+      for (const file of files) {
+        let text;
+        try {
+          text = read(file);
+        } catch {
+          bad.push(`${label} log cannot be read: ${file}`);
+          continue;
+        }
+        const hash = createHash('sha256').update(text).digest('hex');
+        if (seenLogs.has(`${t.test} ${hash}`)) bad.push(`${file} is the same log as ${seenLogs.get(`${t.test} ${hash}`)}`);
+        seenLogs.set(`${t.test} ${hash}`, file);
+        const log = readRepeatLog(text, t.test);
+        bad.push(...log.problems.map((p) => `${file}: ${p}`));
+        total.runs += log.runs;
+        total.failed += log.failed;
+        total.failures.push(...log.failures);
+        if (log.sha && log.sha !== sha) bad.push(`${file} was run on ${log.sha.slice(0, 12)}, but is listed for ${label} (${sha.slice(0, 12)})`);
+      }
+      if (total.runs < MIN_RUNS) bad.push(`${label}: ${total.runs} runs, at least ${MIN_RUNS} are needed`);
+      return total;
+    };
+    const old = side('production', prodSha);
+    const cand = side('the candidate', candidate);
+    if (old.failed < 1) bad.push('it never failed on production in the repeat runs');
+    const full = [];
+    const fullFile = t.full_run_log;
+    if (!given(fullFile)) bad.push('no full_run_log (the line-reporter log of the full run of the candidate)');
+    else {
+      try {
+        full.push(...fullRunFailure(read(fullFile), t.test));
+      } catch {
+        bad.push(`the full run log cannot be read: ${fullFile}`);
+      }
+      if (full.length !== 1 || incomplete(full[0])) bad.push(`the full run log does not hold exactly one readable failure of this test (found ${full.length})`);
+    }
+    const all = [...old.failures, ...cand.failures, ...full];
+    const causes = [...new Set(all.map(signature))];
+    if (causes.length > 1) bad.push(`not one cause, the error, locator or failing line differ: ${causes.join(' // ')}`);
+    for (const [label, side_] of [['production', old.failures], ['the candidate', [...cand.failures, ...full.slice(0, 1)]]]) {
+      const positions = new Set(side_.map((f) => f.position));
+      if (positions.size > 1) bad.push(`${label} failures are at different positions: ${[...positions].join(', ')}`);
+    }
+    const p = old.runs && cand.runs ? fisherOneSided({ oldFailed: old.failed, oldRuns: old.runs, newFailed: cand.failed, newRuns: cand.runs }) : 0;
+    const counts = `production ${old.failed} of ${old.runs} failed, candidate ${cand.failed} of ${cand.runs}`;
+    if (p < CLEARLY_WORSE_P) bad.push(`the new version is clearly worse: ${counts} (one-sided Fisher exact p = ${p.toFixed(4)}, limit ${CLEARLY_WORSE_P})`);
+    if (bad.length) problems.push(...bad.map((b) => `repeat runs refused for ${name}: ${b}`));
+    else {
+      accepted.add(t.test);
+      lines.push(
+        `fails on both by repeat runs: ${name}: ${counts} (one-sided Fisher exact p = ${p.toFixed(3)}, stops below ${CLEARLY_WORSE_P}); failure: ${causes.join('')} (${t.row}, ${t.owner}: ${t.cause}). Not added to the old list: the next release has to show it again`,
+      );
+    }
+  }
+  return { accepted, lines, problems };
+}
