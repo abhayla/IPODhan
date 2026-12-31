@@ -22,6 +22,7 @@
  *               error or timeout, a 5xx, a listed scrip with no trade yet. Never counted
  *              , always logged with its cause (round 2, Tier A MAJOR 1).
  */
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { fetchNseSymbolQuoteRaw } from './nse-api-client.js';
 
 export type QuoteOutcome =
@@ -179,7 +180,8 @@ export function classifyNseSeriesAnswer(res: { status: number; body: string }):
   | { kind: 'price'; quote: NonNullable<ReturnType<typeof parseNseSymbolData>> }
   | { kind: 'no-symbol' }
   | { kind: 'delisted'; detail: string; isin: string | null }
-  | { kind: 'refused'; detail: string } {
+  // rowAnswered: NSE sent a quote row for this series that holds no usable price, as opposed to no answer.
+  | { kind: 'refused'; detail: string; rowAnswered?: true } {
   if (res.status === 404) {
     return isNseNoSuchSeriesBody(res.body)
       ? { kind: 'no-symbol' }
@@ -206,37 +208,65 @@ export function classifyNseSeriesAnswer(res: { status: number; body: string }):
     return { kind: 'delisted', detail: `secStatus ${delisted}`, isin };
   }
   const suspended = nseSuspensionNotice(row);
-  if (suspended) return { kind: 'refused', detail: `scrip suspended: isSuspended=${suspended}` };
+  if (suspended) return { kind: 'refused', detail: `scrip suspended: isSuspended=${suspended}`, rowAnswered: true };
   const quote = parseNseSymbolData(res.body);
   if (quote) return { kind: 'price', quote };
-  return { kind: 'refused', detail: 'HTTP 200 quote row with no usable price or as-of time' };
+  return { kind: 'refused', detail: 'HTTP 200 quote row with no usable price or as-of time', rowAnswered: true };
 }
+
+/** The series a share moves between: SME SM <-> ST, mainboard EQ <-> BE. */
+const NSE_PAIRED_SERIES: Record<string, string> = { SM: 'ST', ST: 'SM', EQ: 'BE', BE: 'EQ' };
 
 /**
  * Read one NSE price: try each series (the cached working series first) until one
  * answers with a quote. Only when EVERY series answers "no such symbol" (404, or an
  * explicit empty quote list) is it a no-symbol read. The first unknown answer (403,
  * 5xx, timeout, an HTML or empty 200) stops the loop: `refused`, with its cause.
+ *
+ * With `now` (the price job): NSE still answers the series a share has LEFT, with its last old
+ * price or a row with none, so an answer that is not dated today does not end the walk. The paired
+ * series is read too. A price there replaces an old price when it is newer, and replaces a row
+ * with no price (or a delisting report) only when it is dated today.
  */
 export async function readNsePrice(
   symbol: string,
   segment: string | null | undefined,
-  opts: { cachedSeries?: string | null; fetchRaw?: NseRawFetch } = {},
+  opts: { cachedSeries?: string | null; fetchRaw?: NseRawFetch; now?: Date } = {},
 ): Promise<QuoteOutcome> {
   const fetchRaw = opts.fetchRaw ?? fetchNseSymbolQuoteRaw;
   let calls = 0;
-  for (const series of nseSeriesOrder(segment, opts.cachedSeries)) {
-    let res: { status: number; body: string };
+  const tried = new Set<string>();
+  const today = opts.now ? istDayIso(opts.now) : null;
+  type Answer = ReturnType<typeof classifyNseSeriesAnswer> | { kind: 'network'; detail: string };
+  const ask = async (series: string): Promise<Answer> => {
+    tried.add(series);
+    calls++;
     try {
-      calls++;
-      res = await fetchRaw(symbol, series);
+      return classifyNseSeriesAnswer(await fetchRaw(symbol, series));
     } catch (error) {
-      return { kind: 'refused', exchange: 'NSE', detail: `network: ${error instanceof Error ? error.message : String(error)}`, calls };
+      return { kind: 'network', detail: `network: ${error instanceof Error ? error.message : String(error)}` };
     }
-    const answer = classifyNseSeriesAnswer(res);
+  };
+  for (const series of nseSeriesOrder(segment, opts.cachedSeries)) {
+    if (tried.has(series)) continue;
+    const answer = await ask(series);
+    if (answer.kind === 'no-symbol') continue;
+    if (answer.kind === 'network') return { kind: 'refused', exchange: 'NSE', detail: answer.detail, calls };
+
+    const datedToday = answer.kind === 'price' && istDayIso(answer.quote.asOf) === today;
+    const seriesMayBeLeft = answer.kind === 'refused' ? Boolean(answer.rowAnswered) : !datedToday;
+    const paired = NSE_PAIRED_SERIES[series];
+    if (today && seriesMayBeLeft && !tried.has(paired)) {
+      const other = await ask(paired);
+      if (other.kind === 'price') {
+        const replaces = answer.kind === 'price' ? other.quote.asOf > answer.quote.asOf : istDayIso(other.quote.asOf) === today;
+        if (replaces) return { kind: 'price', exchange: 'NSE', ...other.quote, series: paired, calls };
+      }
+    }
+
     if (answer.kind === 'price') return { kind: 'price', exchange: 'NSE', ...answer.quote, series, calls };
     if (answer.kind === 'refused') return { kind: 'refused', exchange: 'NSE', detail: `series ${series}: ${answer.detail}`, calls };
-    if (answer.kind === 'delisted') return { kind: 'delisted', exchange: 'NSE', detail: `series ${series}: ${answer.detail}`, isin: answer.isin, calls };
+    return { kind: 'delisted', exchange: 'NSE', detail: `series ${series}: ${answer.detail}`, isin: answer.isin, calls };
   }
   return { kind: 'no-symbol', exchange: 'NSE', detail: `every series answered no-such-symbol for ${symbol}`, calls };
 }

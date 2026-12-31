@@ -146,3 +146,32 @@ describe.each([
     expect(screen.queryByText(/awaited/i)).not.toBeInTheDocument();
   });
 });
+
+// Requirement 1.31: an NSE SME reading whose NII may hold the market maker's bid carries its note.
+describe('NSE SME NII with the market maker note', () => {
+  const sme = {
+    id: 'c', timestamp: '2026-12-30T13:30:00.000Z', scope: 'NSE_ONLY', totalSubscription: '965.23',
+    qibSharesBid: 117913600, niiSharesBid: 747808000, bNiiSharesBid: 612292800, sNiiSharesBid: 135515200, retailSharesBid: 935017600,
+  };
+  const note = /NII and bNII may include the market maker/;
+
+  it('shows the figures with the note', () => {
+    render(<SubscriptionCategoryTable snapshots={[{ ...sme, niiMayIncludeMarketMaker: true }]} bothExchanges={false} isSme />);
+    expect(cells('NII')).toEqual(['NII', '–', '–', '74,78,08,000']);
+    expect(cells('bNII')).toEqual(['bNII', '–', '–', '61,22,92,800']);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByText(/NII bids are blank/)).not.toBeInTheDocument();
+  });
+
+  it('shows no note for an unmarked reading, and none taken from an earlier one', () => {
+    render(
+      <SubscriptionCategoryTable
+        bothExchanges={false}
+        isSme
+        snapshots={[{ ...sme, id: 'old', timestamp: '2026-12-30T09:30:00.000Z', niiMayIncludeMarketMaker: true }, { ...sme, niiSharesBid: null, bNiiSharesBid: null, niiMayIncludeMarketMaker: false }]}
+      />
+    );
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
+    expect(screen.getByText(/NII bids are blank/)).toBeInTheDocument();
+  });
+});
