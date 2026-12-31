@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { checkRef, decide, inHand, pickVersion, readRecord, recordBody, start } from '../release-next.mjs';
+import { checkRef, checksLost, decide, givenUp, inHand, pickVersion, readRecord, recordBody, start } from '../release-next.mjs';
 
 const NOW = Date.parse('2026-12-31T06:00:00Z');
 const READER = 'scraper/scripts/read_filing.py';
@@ -206,4 +206,56 @@ test('the workflow runs it with no deploy step and no new write permission', () 
   const job = yml.slice(yml.indexOf('\n  release:'), yml.indexOf('\n  watch:'));
   assert.match(job, /release-next\.mjs/);
   assert.doesNotMatch(job, /deploy|contents: write/);
+});
+
+const revertAs = (r, sha, message) => {
+  r.git('revert', '--no-commit', sha);
+  r.git('commit', '-qm', message);
+  return r.git('rev-parse', 'HEAD');
+};
+
+test('a take-out written by PR number and short sha stops the version before the change', () => {
+  const r = repo();
+  const a = r.fix();
+  const bad = r.fix();
+  Array.from({ length: 11 }, () => r.fix());
+  revertAs(r, bad.sha, `fix: unwire it (#900)\n\nReverts the code of #${bad.n} (${bad.sha.slice(0, 12)}).`);
+  r.fix(READER);
+  assert.equal(pick(r).version, a.sha);
+});
+
+test('a revert whose target cannot be told: no version stops short of it', () => {
+  const r = repo();
+  const all = Array.from({ length: 3 }, () => r.fix());
+  revertAs(r, all[1].sha, 'revert: undo the last change');
+  const got = pick(r);
+  assert.equal(got.version, r.git('rev-parse', 'HEAD'));
+});
+
+test('a take-out that was put back does not hold the version back for ever', () => {
+  const r = repo();
+  r.fix();
+  const bad = r.fix();
+  const out = revertAs(r, bad.sha, `revert: take #${bad.n} out\n\nThis reverts commit ${bad.sha}.`);
+  const more = Array.from({ length: 11 }, () => r.fix());
+  revertAs(r, out, `Reapply\n\nThis reverts commit ${out}.`);
+  const got = pick(r);
+  assert.equal(got.version, more[8].sha);
+});
+
+test('a given-up release is not started again with the same fixes', () => {
+  const closed = [{ number: 5, body: recordBody({ version: 'c'.repeat(40), fixes: ['#1'], waiting: [], reader: false, started: null }) }];
+  assert.equal(givenUp(closed, ['#1']), 5);
+  assert.equal(givenUp(closed, ['#1', '#2']), null);
+  assert.match(decide({ record: null, reasons: [], picked, ref: 'main', gaveUp: 5 }).why, /#5/);
+});
+
+test('checks that were never built are started again', () => {
+  const run = { display_title: `Release brief ${picked.version}`, status: 'completed', created_at: '2026-12-31T05:00:00Z', artifacts: 0 };
+  const at = { version: picked.version, started: '2026-12-31T05:00:00Z', now: NOW };
+  assert.equal(checksLost({ ...at, runs: [run] }), true);
+  assert.equal(checksLost({ ...at, runs: [{ ...run, artifacts: 1 }] }), false);
+  assert.equal(checksLost({ ...at, runs: [{ ...run, status: 'in_progress' }] }), false);
+  assert.equal(checksLost({ ...at, runs: [] }), true);
+  assert.equal(checksLost({ ...at, runs: [], now: Date.parse(at.started) + 60_000 }), false);
 });

@@ -22,6 +22,56 @@ const CHECK_WORKFLOWS = ['release-brief.yml', 'release-preflight.yml'];
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 const lines = (text) => text.split('\n').filter(Boolean);
 
+const STRONG = /^revert\b|^\s*(this )?reverts\b/im;
+const PHRASE = /\brevert(s|ed)?\b|\btakes? .*\bout\b|\bleaves the release\b/i;
+
+/**
+ * The changes main has taken out since `prodSha`: {on, by} = a version holding commit `on` must also hold `by`.
+ * A revert of a take-out puts the change back and binds nothing; `on` = null means the target cannot be told, so
+ * no version may stop short of `by`. Targets: "This reverts commit <sha>", or the shas and PR numbers named on the
+ * line that says what is reverted or taken out.
+ */
+export function takeouts({ prodSha, trunk, pulls, cwd = process.cwd() }) {
+  const oldest = [...trunk].reverse();
+  const full = (short) => {
+    try {
+      return git(cwd, ['rev-parse', '--verify', '--quiet', `${short}^{commit}`]);
+    } catch {
+      return null;
+    }
+  };
+  // The first commit on main's line that holds a sha or a pull request; null when it is live already.
+  const holding = (sha) => (isAncestor(sha, prodSha, cwd) ? null : (oldest.find((u) => isAncestor(sha, u.sha, cwd))?.sha ?? null));
+  const holdingPr = (n) => {
+    const own = oldest.find((u) => u.pr === n)?.sha;
+    const head = pulls.find((p) => p.number === n)?.head?.sha;
+    return own ?? (head && full(head) ? holding(head) : null);
+  };
+
+  const kind = new Map();
+  const out = [];
+  for (const u of oldest) {
+    const message = git(cwd, ['log', '-1', '--format=%B', u.sha]);
+    const exact = [...message.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1]);
+    const said = message.split('\n').filter((l) => PHRASE.test(l)).join('\n');
+    const shas = exact.length ? exact : (said.match(/\b[0-9a-f]{7,40}\b/g) ?? []).map(full).filter(Boolean);
+    const prs = exact.length ? [] : [...said.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])).filter((n) => n !== u.pr);
+    if (!shas.length && !prs.length) {
+      if (STRONG.test(message)) out.push({ on: null, by: u.sha });
+      continue;
+    }
+    for (const on of new Set([...shas.map(holding), ...prs.map(holdingPr)])) {
+      if (!on || on === u.sha) continue;
+      if (kind.get(on) === 'takeout') kind.set(u.sha, 'restore');
+      else {
+        kind.set(u.sha, 'takeout');
+        out.push({ on, by: u.sha });
+      }
+    }
+  }
+  return out;
+}
+
 /**
  * The newest commit on main's own line that may ship next: at most 10 fixes, a document reader change alone (the
  * release brief's own size check), every live change in it, and no change main has since taken out without its
@@ -38,7 +88,7 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
   }
 
   const trunk = readCommits(prodSha, head, cwd);
-  const reverts = trunk.map((u) => ({ sha: u.sha, target: /^This reverts commit ([0-9a-f]{40})/m.exec(git(cwd, ['log', '-1', '--format=%B', u.sha]))?.[1] })).filter((r) => r.target);
+  const out = takeouts({ prodSha, trunk, pulls, cwd });
 
   const sizeAt = (candidate) => {
     const units = readCommits(prodSha, candidate, cwd);
@@ -56,7 +106,7 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
   // Oldest first, so the list reads in merge order.
   for (const u of [...trunk].reverse()) {
     if (!sources.every((from) => isAncestor(from, u.sha, cwd))) continue;
-    const takenOutLater = reverts.some((r) => !isAncestor(r.sha, u.sha, cwd) && isAncestor(r.target, u.sha, cwd) && !isAncestor(r.target, prodSha, cwd));
+    const takenOutLater = out.some((t) => !isAncestor(t.by, u.sha, cwd) && (t.on === null || isAncestor(t.on, u.sha, cwd)));
     if (takenOutLater) continue;
     const got = sizeAt(u.sha);
     if (got.fixes.length) first ??= got;
@@ -81,19 +131,34 @@ export function inHand({ now, holds, proofRuns, branches, prodTime, inProd }) {
   return reasons;
 }
 
+/** The closed record that already held exactly these fixes, or null: a release given up is not started again. */
+export function givenUp(closed, fixes) {
+  const same = (body) => /^fixes: (.*)$/m.exec(body ?? '')?.[1].trim() === fixes.join(', ');
+  return closed.find((i) => same(i.body))?.number ?? null;
+}
+
+// A dispatched brief that could not be built leaves no artifact (main moved before it started, or it died).
+export function checksLost({ version, started, runs: briefs, now }) {
+  const since = Date.parse(started) - 60_000;
+  const newest = briefs.filter((r) => r.display_title === `Release brief ${version}` && Date.parse(r.created_at) >= since).sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+  if (!newest) return now - Date.parse(started) > 30 * 60_000;
+  return newest.status === 'completed' && !newest.artifacts;
+}
+
 /** The branch the checks can run from: it must be at exactly the version, or they would check other code. */
 export function checkRef({ version, main, branches }) {
   if (version === main) return 'main';
   return branches.find((b) => b.sha === version)?.name ?? null;
 }
 
-export function decide({ record, reasons, picked, ref }) {
+export function decide({ record, reasons, picked, ref, gaveUp = null }) {
   if (record) {
     const inside = new Set(record.fixes);
     const waiting = [...picked.fixes, ...picked.waiting].filter((id) => !inside.has(id));
     return { action: 'wait', why: `release #${record.number} is not live yet`, waiting, dispatch: !record.started && Boolean(ref) };
   }
   if (!picked.version) return { action: 'none', why: picked.blocked ?? 'no finished fix waits for a release', waiting: picked.waiting };
+  if (gaveUp) return { action: 'wait', why: `these fixes were given up in #${gaveUp}: take the ${RECORD_LABEL} label off it to prepare them again`, waiting: [...picked.fixes, ...picked.waiting] };
   if (reasons.length) return { action: 'wait', why: reasons.join('; '), waiting: [...picked.fixes, ...picked.waiting] };
   return { action: 'start', why: `${picked.fixes.length} fix(es) wait`, ...picked };
 }
@@ -189,7 +254,17 @@ async function main(argv) {
   const over = Boolean(record) && live;
   const current = over ? null : record;
   const ref = checkRef({ version: current?.version ?? picked.version, main, branches });
-  const got = decide({ record: current, reasons, picked, ref });
+  const closed = await api(`issues?state=closed&labels=${RECORD_LABEL}&sort=updated&per_page=20`);
+  const got = decide({ record: current, reasons, picked, ref, gaveUp: current || !picked.version ? null : givenUp(closed, picked.fixes) });
+  if (current?.started) {
+    const briefs = (await runs('release-brief.yml')).filter((r) => r.display_title === `Release brief ${current.version}`);
+    for (const r of briefs) r.artifacts = r.status === 'completed' ? (await api(`actions/runs/${r.id}/artifacts`)).total_count : 0;
+    if (checksLost({ version: current.version, started: current.started, runs: briefs, now: Date.now() })) {
+      current.started = null;
+      got.dispatch = Boolean(ref);
+      say('the checks started before were never built: they start again');
+    }
+  }
 
   say(`live ${prodSha.slice(0, 12)}, main ${main.slice(0, 12)}`);
   say(`${got.action.toUpperCase()}: ${got.why}`);
