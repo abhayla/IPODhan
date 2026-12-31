@@ -1,0 +1,31 @@
+{
+ "description": "Real BSE circulars saved in tests/fixtures/bse-circulars; answers as asserted by tests/unit/services/bse-circular.test.ts.",
+ "documents": [
+  {
+   "id": "bse-20261224-47",
+   "file": "../fixtures/bse-circulars/20261224-47.pdf",
+   "title": "Postponement of the SME IPO of Utazzo Services Pvt. Ltd",
+   "ipo": {
+    "companyName": "Utazzo Services Limited",
+    "openDate": "2026-12-28",
+    "closeDate": "2026-12-30"
+   },
+   "answers": {
+    "status": "POSTPONED"
+   }
+  },
+  {
+   "id": "bse-20260422-38",
+   "file": "../fixtures/bse-circulars/20260422-38.pdf",
+   "title": "Postponement of issue opening of Leapfrog Engineering Services\nLimited - SME IPO",
+   "ipo": {
+    "companyName": "Leapfrog Engineering Services Limited",
+    "openDate": "2026-04-23",
+    "closeDate": "2026-04-27"
+   },
+   "answers": {
+    "status": "POSTPONED"
+   }
+  }
+ ]
+}
