@@ -52,9 +52,18 @@ export type StoredSmeSnapshot = Record<CategoryField, string | number | null> & 
   totalSubscription: string | number | null;
   sharesOffered: number | null;
   totalSharesBid: number | null;
+  /** OD-397: the stored NII and bNII bids may hold the market maker's, so the page's own counts replace them. */
+  niiMayIncludeMarketMaker?: boolean;
 };
 
-export type SmeCategoryPlan = { categories: CategoryField[]; values: Record<string, number> } | { reason: string };
+/** The counts a marked reading holds that may include the market maker's bid. */
+const MARKED_COUNTS = ['niiSharesBid', 'bNiiSharesBid'] as const;
+
+/** True when every marked count the row holds is replaced, so the mark goes with them. */
+const replacesMarked = (stored: StoredSmeSnapshot, values: Record<string, number>) =>
+  !!stored.niiMayIncludeMarketMaker && MARKED_COUNTS.every((key) => stored[key] == null || key in values);
+
+export type SmeCategoryPlan = { categories: CategoryField[]; values: Record<string, number>; clearsMarketMakerNote?: true } | { reason: string };
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -82,11 +91,12 @@ export function planSmeCategoryFill(input: {
   for (const [times, offeredKey, bidKey] of CATEGORIES) {
     if (stored[times] !== null || read[times] === undefined) continue;
     // A share count the exchange did give must agree, or the row would mix two books.
-    if ([offeredKey, bidKey].some((key) => stored[key] != null && Number(stored[key]) !== read[key])) continue;
+    if ([offeredKey, bidKey].some((key) => stored[key] != null && Number(stored[key]) !== read[key] && !(stored.niiMayIncludeMarketMaker && (MARKED_COUNTS as readonly string[]).includes(key)))) continue;
     categories.push(times);
     for (const key of [times, offeredKey, bidKey]) if (read[key] !== undefined) values[key] = read[key]!;
   }
-  return categories.length ? { categories, values } : { reason: 'no blank category the page can fill' };
+  if (!categories.length) return { reason: 'no blank category the page can fill' };
+  return { categories, values, ...(replacesMarked(stored, values) ? { clearsMarketMakerNote: true as const } : {}) };
 }
 
 /** The plan cut down to the categories whose times figure survived the hold, with their counts. */
@@ -231,8 +241,12 @@ export function makeChittorgarhSmeCategoryDeps(args: {
         });
         if (gate.refused.length) return { reason: `the new-field check refused it: ${gate.findings.map((f) => f.code).join(', ')}` } as SmeCategoryPlan;
         const columns = schema.subscriptions as unknown as Record<string, unknown>;
-        // COALESCE: a cell an exchange wrote meanwhile is kept.
-        const set = Object.fromEntries(Object.entries(allowed.values).map(([key, v]) => [key, sql`coalesce(${columns[key]}, ${v})`]));
+        // COALESCE: a cell an exchange wrote meanwhile is kept. A marked count is replaced (OD-397).
+        const marked = (shown as unknown as StoredSmeSnapshot).niiMayIncludeMarketMaker ? (MARKED_COUNTS as readonly string[]) : [];
+        const set: Record<string, unknown> = Object.fromEntries(
+          Object.entries(allowed.values).map(([key, v]) => [key, marked.includes(key) ? v : sql`coalesce(${columns[key]}, ${v})`])
+        );
+        if (replacesMarked(shown as unknown as StoredSmeSnapshot, allowed.values)) set.niiMayIncludeMarketMaker = false;
         await tx.update(schema.subscriptions).set(set as never).where(sql`${schema.subscriptions.id} = ${shown.id}::uuid`);
         for (const field of allowed.categories) {
           await fieldSources.withDb(tx as never).trackFieldUpdate({

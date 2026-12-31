@@ -99,6 +99,8 @@ export function judgeSmeCategories(ipo: SmeCheckIpo, reading: ShownReading | nul
   for (const keys of SUBSCRIPTION_CATEGORY_KEYS) {
     const [times, offeredKey] = keys;
     if (!isBlank(reading, keys) || !hasCategory(times, ipo, Number(reading[offeredKey] ?? 0), reading)) continue;
+    // The page shows these bids with the market maker note, so they are not blank (requirement 1.31).
+    if (reading.niiMayIncludeMarketMaker === true && (times === 'niiSubscription' || times === 'bNIISubscription') && reading[keys[2]] != null) continue;
     // Other categories were read, so this NII is the write rule's blank and not a missing reading.
     const onPurpose = times === 'niiSubscription' && reading.scope === 'BSE_ONLY' && SUBSCRIPTION_CATEGORY_KEYS.some((other) => !isBlank(reading, other));
     findings.push(onPurpose

@@ -98,6 +98,8 @@ export function SubscriptionCategoryTable({
   const noOffered = isSme && oneBook === 'NSE' && categories.some((r) => present(r.bid) && !present(r.offered));
   // The bid book was read (sNII is there) but NII was left out: the maker's bid could not be removed.
   const niiWithheld = isSme && oneBook === 'NSE' && !present(snapshot.niiSharesBid) && !present(snapshot.niiSubscription) && present(snapshot.sNiiSharesBid);
+  // Requirement 1.31: the note is stored on the reading whose figures it qualifies, never taken from another.
+  const niiMayIncludeMaker = !!snapshot.niiMayIncludeMarketMaker && present(snapshot.niiSharesBid);
   const labelOf = (label: string): string => {
     if (label === 'Retail') return individualLabel;
     // A fixed-price offer has no anchor round; with no QIB figure its NII row is every other investor.
@@ -145,6 +147,9 @@ export function SubscriptionCategoryTable({
         <p className="mt-1.5 text-xs text-muted-foreground">
           {`${listed(awaited)} ${awaited.length === 1 ? 'is' : 'are'} awaited: the latest reading gives no figure for ${awaited.length === 1 ? 'it' : 'them'}.`}
         </p>
+      )}
+      {niiMayIncludeMaker && (
+        <p className="mt-1.5 text-xs text-muted-foreground">NII and bNII may include the market maker&apos;s bid: NSE does not give that bid separately.</p>
       )}
       {niiWithheld && (
         <p className="mt-1.5 text-xs text-muted-foreground">NII bids are blank: NSE&apos;s figure can include the market maker&apos;s own bid, which we cannot tell apart.</p>
