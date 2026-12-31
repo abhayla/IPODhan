@@ -129,12 +129,43 @@ describe('SubscriptionDashboard — figures stay visible while the trend is coll
   });
 
   it("dates a second-site figure without naming the site or claiming the exchange's count", () => {
-    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:24:00.000Z' }} />);
+    render(<SubscriptionDashboard {...listed} isSme finality={{ state: 'chittorgarh', asOn: '2025-08-14T13:35:00.000Z' }} />);
 
-    expect(screen.getByText(/^Final figures/)).toHaveTextContent('14 Aug 2025, 5:54 PM IST');
+    expect(screen.getByText(/^Final figures/)).toHaveTextContent('14 Aug 2025, 7:05 PM IST');
     expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.getByText(/leaves out the market maker/)).toBeInTheDocument();
     expect(screen.queryByText(/As the exchange counts/)).not.toBeInTheDocument();
+  });
+
+  // A figure only Chittorgarh supplied is final only from a table timed 19:00 IST on the close day or later
+  // (E-final-pass-gaps-30dec; Sobo Films: table of 17:53 on the close day).
+  it.each([
+    ['17:53 on the close day', '2025-08-14T12:23:00.000Z'],
+    ['one second before 19:00', '2025-08-14T13:29:59.000Z'],
+    ['no time', null],
+  ])('does not call a second-site figure final: table %s', (_n, asOn) => {
+    render(<SubscriptionDashboard {...listed} finality={{ state: 'chittorgarh', asOn }} />);
+
+    expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
+    expect(screen.getByText(/Last reading, /)).toHaveTextContent('for Test Co Ltd');
+    expect(screen.getByText('These totals are not from the exchange.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['19:00 on the close day', { state: 'chittorgarh', asOn: '2025-08-14T13:30:00.000Z' } as const],
+    ['a later day', { state: 'chittorgarh', asOn: '2025-08-15T04:00:00.000Z' } as const],
+    ['an early table the exchange has since agreed with', { state: 'chittorgarh', asOn: '2025-08-14T12:23:00.000Z', exchangeAgreed: true } as const],
+  ])('calls a second-site figure final: %s', (_n, finality) => {
+    render(<SubscriptionDashboard {...listed} finality={finality} />);
+
+    expect(screen.getByText(/Final subscription data/)).toBeInTheDocument();
+  });
+
+  it('says not yet confirmed for an early second-site figure of a CLOSED issue', () => {
+    render(<SubscriptionDashboard {...listed} status="CLOSED" finality={{ state: 'chittorgarh', asOn: '2025-08-14T12:23:00.000Z' }} />);
+
+    expect(screen.queryByText(/Final/)).not.toBeInTheDocument();
+    expect(screen.getByText(/not yet confirmed as final/)).toBeInTheDocument();
   });
 });
 

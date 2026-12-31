@@ -6,6 +6,8 @@
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { SUBSCRIPTION_CONFIRMED_METHOD, subscriptionFinality, type SubscriptionFinality } from '@ipodhan/shared/utils/subscription-finality';
 
+export { isTimedAfterExchangeClose } from '@ipodhan/shared/utils/subscription-finality';
+
 /** An exchange reading as stored by the pass; not final until another read agrees. */
 export const SUBSCRIPTION_READ_METHOD = 'final-subscription-read';
 
@@ -18,13 +20,6 @@ export interface MarkStore {
 
 /** No reading is called final on its own close day (R-PR2171 W2): the book may still be filling. */
 export const isLaterIstDay = (closeDate: string, now: Date): boolean => istDayIso(now) > closeDate.slice(0, 10);
-
-/**
- * A second site's table confirms only a reading the exchange timed at 19:00 IST on the close day or later
- * (OD-176, 31 Dec 2026): bidding ends at 17:00 but the exchange's figure can still move until then.
- */
-export const isTimedAfterExchangeClose = (closeDate: string, readAt: string | Date): boolean =>
-  (readAt instanceof Date ? readAt.getTime() : Date.parse(readAt)) >= Date.parse(`${closeDate.slice(0, 10)}T19:00:00+05:30`);
 
 /** Nothing more to ask: recorded final, or a Chittorgarh reading the exchange has agreed with. */
 export const isSettled = (f: SubscriptionFinality): boolean =>
