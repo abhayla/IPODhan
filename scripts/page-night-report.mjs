@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
-import { compare, counts, flagLines, mergedPrs, problems, rowsFor, valueCheck, valueRows } from './lib/page-night.mjs';
+import { compare, counts, falseAbsence, falseAbsenceRows, flagLines, mergedPrs, problems, rowsFor, valueCheck, valueRows } from './lib/page-night.mjs';
 
 const { values: a } = parseArgs({
   options: Object.fromEntries(['current', 'previous', 'baseline-lost', 'value-outcome', 'opening', 'opening-outcome', 'prod-sha', 'staging-sha', 'preflight-log', 'preflight-at', 'values', 'out'].map((k) => [k, { type: 'string' }])),
@@ -73,6 +73,7 @@ if (unread.length) bad.push(`price band advert not read for ${unread.join(', ')}
 const diff = current ? compare(previous, current) : null;
 // The night before's result.json sits beside its baseline report.
 const before = a.previous ? json(join(dirname(a.previous), 'result.json')) : null;
+const absence = current ? falseAbsence(current) : null;
 const result = {
   generatedAt: new Date().toISOString(),
   ok: bad.length === 0,
@@ -82,7 +83,8 @@ const result = {
   comparedWith: previous?.summary?.date ?? null,
   counts: current ? counts(current) : null,
   changes: diff,
-  newRows: [...(diff ? [...rowsFor(diff.newFailures, current), ...valueRows(before?.seenFlags ?? null, values)] : []), ...(openingRecord ? openingRows(openingRecord) : [])],
+  newRows: [...(diff ? [...rowsFor(diff.newFailures, current), ...valueRows(before?.seenFlags ?? null, values)] : []), ...(openingRecord ? openingRows(openingRecord) : []), ...(absence ? falseAbsenceRows(before?.falseAbsence?.named, absence.named) : [])],
+  falseAbsence: absence ?? before?.falseAbsence ?? null,
   opening: openingRecord,
   // Carried across a night the value check failed, so a value that went wrong then still gets its row.
   seenFlags: values.state === 'checked' ? values.flagged : (before?.seenFlags ?? null),
@@ -109,6 +111,11 @@ const md = [
   ...(a['opening-outcome'] ? ['', '## Opening in the next two days, compared with the advert', ...(openingRecord
     ? list(openingRecord.ipos, (i) => `${i.slug}: ${i.unread ? `NOT CHECKED (${i.unread})` : i.fields.map((f) => `${f.field} ${f.status}`).join(', ')}`)
     : ['- NOT CHECKED: the check did not finish'])] : []),
+  '', '## Says "Not stated" but another source has a value',
+  ...(absence
+    ? [...list(absence.named, (n) => `${n.slug}: ${n.field} (${n.sources.join(' and ')} shows a value)`),
+      `Other "Not stated" claims: ${absence.noOtherValue} where no source read shows a value, ${absence.notChecked} not checked (Chittorgarh not read). Exchange values are not read field by field.`]
+    : ['- NOT CHECKED: no report']),
   '', '## Anchor investor tables', ...list(result.anchorProblems, (p) => p),
   '', '## Values against exchange and filing',
   ...(values.state === 'checked'
@@ -124,5 +131,7 @@ const md = [
 mkdirSync(a.out, { recursive: true });
 writeFileSync(`${a.out}/result.json`, JSON.stringify(result, null, 1));
 writeFileSync(`${a.out}/result.md`, `${md}\n`);
+// The job log is what a cloud session can read: the whole list, not only tonight's new rows.
+console.log(`FALSE_ABSENCE ${JSON.stringify(absence)}`);
 console.log(JSON.stringify({ ok: result.ok, problems: bad, pages: result.pages, total: result.counts?.total ?? null, newRows: result.newRows.length }));
 if (!result.ok) { console.error(`nightly page check FAILED: ${bad.join('; ')}`); process.exit(2); }
