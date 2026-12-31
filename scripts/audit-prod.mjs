@@ -31,6 +31,7 @@ import { FIRST_HTML_ROUTES, firstHtmlPendingHit } from './lib/first-html-boundar
 import { canonicalHit } from './lib/self-canonical.mjs';
 import { jsonLdHit } from './lib/json-ld-in-html.mjs';
 import { hubMissingRows, hubMissingLine } from './lib/hub-live-coverage.mjs';
+import { timedGet } from './lib/timed-get.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(__dirname, '..');
@@ -47,20 +48,13 @@ function record(name, pass, detail) {
 }
 
 async function get(path, opts = {}) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(BASE + path, {
-      signal: ctrl.signal,
-      headers: ADMIN_TOKEN && opts.admin ? { Authorization: `Bearer ${ADMIN_TOKEN}` } : {},
-    });
-    const text = await res.text();
-    let json;
-    try { json = JSON.parse(text); } catch { /* not json */ }
-    return { status: res.status, text, json };
-  } finally {
-    clearTimeout(t);
-  }
+  const { status, text } = await timedGet(BASE + path, {
+    timeoutMs: TIMEOUT_MS,
+    headers: ADMIN_TOKEN && opts.admin ? { Authorization: `Bearer ${ADMIN_TOKEN}` } : {},
+  });
+  let json;
+  try { json = JSON.parse(text); } catch { /* not json */ }
+  return { status, text, json };
 }
 
 // T-297 (gap G1) — FABRICATION FINGERPRINTS.
