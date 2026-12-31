@@ -100,10 +100,9 @@ export async function getMainboardProspectusDocuments(
     // Add exchange filter
     if (exchange !== 'All') {
       if (exchange === 'Both') {
-        // Both exchanges: listingExchanges contains both NSE and BSE
-        conditions.push(
-          sql`${ipos.listingExchanges}::jsonb @> '["NSE","BSE"]'::jsonb OR ${ipos.listingExchanges}::jsonb @> '["BSE","NSE"]'::jsonb`
-        );
+        // Containment ignores order. One test only: an OR here would sit unbracketed inside and()
+        // and skip the offering type, segment and hidden-row gates above.
+        conditions.push(sql`${ipos.listingExchanges}::jsonb @> '["NSE","BSE"]'::jsonb`);
       } else {
         // Single exchange: listingExchanges contains specified exchange
         conditions.push(

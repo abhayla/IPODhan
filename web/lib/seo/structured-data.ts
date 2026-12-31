@@ -1,4 +1,5 @@
 import type { IPO } from '../db/types';
+import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
 import { isPulledStatus } from '../ipo-detail/pulled-status';
 
 /**
@@ -219,7 +220,8 @@ export function generateIPOListingSchema(ipos: MinimalIPOForSchema[]): ItemListS
         '@type': 'FinancialProduct',
         name: `${ipo.companyName} IPO`,
         description: ipo.companyDescription || `IPO of ${ipo.companyName}`,
-        url: `${BASE_URL}/ipos/${ipo.slug}`,
+        // Only a row with its own page carries an address (requirement 10.15).
+        ...(isRealIPO(ipo.offeringType) && { url: `${BASE_URL}/ipos/${ipo.slug}` }),
         category: `${ipo.segment || 'N/A'} ${ipo.offeringType}`,
       },
     })),

@@ -290,14 +290,11 @@ test.describe('Rights Issues Page', () => {
       }
     });
 
-    test('should display company names as clickable links', async ({ page }) => {
+    test('should show company names without a link to a missing page', async ({ page }) => {
       await navigateToRightsIssues(page);
 
-      // Find first company link (if data exists)
-      const companyLink = page.locator('tbody td:first-child a').first();
-      if (await companyLink.count() > 0) {
-        await expect(companyLink).toHaveAttribute('href', /\/ipo\//);
-      }
+      // A rights issue has no page of its own (OD-140), so the name column links nowhere (requirement 10.15).
+      await expect(page.locator('tbody td:first-child a[href^="/ipo"]')).toHaveCount(0);
     });
 
     test('should format dates correctly', async ({ page }) => {
