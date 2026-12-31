@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
+import type { drizzle } from 'drizzle-orm/node-postgres';
 import { sql, inArray, like, or } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { IPORepository, SOURCE_KEY_NO_WRITE_ERROR_NAMES } from '@ipodhan/shared';
 import { upsertIPO } from '../../src/services/data-persister.js';
 import { transformIPOData } from '../../src/scrapers/nse-api-client.js';
+import { getTestDb, cleanupTestDb } from '../test-utils/db.js';
 
 /**
  * Requirement 3.9 / OD-70: a rights issue, buyback, tender offer or offer for sale gets its own record or
@@ -45,7 +45,6 @@ const sourceKey = (exchange: 'NSE' | 'BSE') =>
     : { source: 'BSE' as const, keyType: 'BSE_IPO_NO' as const, keyValue: '990301' };
 
 describe.skipIf(!DATABASE_URL)('a later corporate event never enters the IPO record (3.9)', () => {
-  let pool: Pool;
   let db: ReturnType<typeof drizzle<typeof schema>>;
   let repo: IPORepository;
 
@@ -82,13 +81,12 @@ describe.skipIf(!DATABASE_URL)('a later corporate event never enters the IPO rec
     }
   }
 
-  beforeAll(() => {
-    pool = new Pool({ connectionString: DATABASE_URL, options: '-c timezone=UTC' });
-    db = drizzle(pool, { schema });
+  beforeAll(async () => {
+    db = (await getTestDb()) as unknown as typeof db;
     repo = new IPORepository(db as never, noRedis);
   });
   beforeEach(cleanup);
-  afterAll(async () => { await cleanup(); await pool.end(); });
+  afterAll(async () => { await cleanup(); await cleanupTestDb(); });
 
   // 'bare' is the harder record: no date and no price, so nothing but the key and the type can tell it apart.
   const cases = BOARDS.flatMap((b) => KEYS.flatMap((key) => TYPES.flatMap((t) => ['dated', 'bare'].map((facts) => ({ ...b, key, ...t, facts })))));
