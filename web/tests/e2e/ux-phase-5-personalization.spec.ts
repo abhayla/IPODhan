@@ -11,6 +11,14 @@ async function openCardAndGoBack(page: Page, card: Locator) {
   await page.waitForURL(/\/dashboard/);
 }
 
+async function storedViewSlugs(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const stored = localStorage.getItem('ipodhan_user_profile');
+    const views: { slug: string }[] = stored ? JSON.parse(stored).history.viewedIPOs : [];
+    return views.map((view) => view.slug);
+  });
+}
+
 /**
  * UX Transformation Phase 5: Personalization Engine
  * E2E Tests for:
@@ -367,24 +375,23 @@ test.describe('Phase 5: Personalization Engine', () => {
   test('should persist user profile to localStorage', async ({ page }) => {
     // View some IPOs to build profile
     const cards = page.locator('[data-testid="ipo-card"], .ipo-card, article');
+    await expect(cards.first()).toBeVisible();
     const count = Math.min(await cards.count(), 3);
+    const viewed: string[] = [];
 
     for (let i = 0; i < count; i++) {
       await cards.nth(i).click();
-      await page.waitForTimeout(300);
+      await page.waitForURL(/\/ipos\/[^/?]+/);
+      const slug = new URL(page.url()).pathname.split('/')[2];
+      viewed.push(slug);
+      // The view is saved after a short delay; leave only once it is stored.
+      await expect.poll(() => storedViewSlugs(page)).toContain(slug);
       await page.goBack();
-      await page.waitForTimeout(200);
+      await page.waitForURL(/\/dashboard/);
     }
 
-    // Check localStorage
-    const profile = await page.evaluate(() => {
-      const stored = localStorage.getItem('ipodhan_user_profile');
-      return stored ? JSON.parse(stored) : null;
-    });
-
-    expect(profile).toBeTruthy();
-    expect(profile.history).toBeTruthy();
-    expect(profile.history.viewedIPOs).toBeTruthy();
+    // Every view survives the return to the dashboard
+    expect(await storedViewSlugs(page)).toEqual(expect.arrayContaining(viewed));
   });
 
   test('should not store PII in localStorage (privacy compliance)', async ({ page }) => {
