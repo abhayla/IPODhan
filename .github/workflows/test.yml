@@ -14,7 +14,7 @@ env:
 jobs:
   lint:
     name: Lint Code
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
 
   unit-tests:
     name: Unit Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint
     steps:
       - name: Checkout code
@@ -57,7 +57,7 @@ jobs:
 
   integration-tests:
     name: Integration Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint
     services:
       postgres:
@@ -127,7 +127,7 @@ jobs:
 
   test-coverage:
     name: Test Coverage
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [unit-tests, integration-tests]
     services:
       postgres:
@@ -196,10 +196,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
         browser: [chromium, firefox, webkit, edge]
         exclude:
-          - os: ubuntu-latest
+          - os: ubuntu-24.04
             browser: edge
     steps:
       - name: Checkout code
@@ -234,7 +234,7 @@ jobs:
 
   e2e-mobile-tests:
     name: E2E Mobile Tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: lint
     strategy:
       fail-fast: false
@@ -272,7 +272,7 @@ jobs:
 
   test-summary:
     name: Test Summary
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [unit-tests, integration-tests, test-coverage, e2e-tests, e2e-mobile-tests]
     if: always()
     steps:
