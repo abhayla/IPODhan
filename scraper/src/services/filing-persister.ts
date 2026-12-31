@@ -77,7 +77,7 @@ import { PEER_VALUE_COLUMNS } from '../repositories/peer-company-repository.js';
 import { upsertIPO, recordDocumentSourceHints } from './data-persister.js';
 import { incomingDocumentOutranksStored } from '../config/field-priority-matrix.js';
 import { rankFinancialColumn, type FinancialColumnRank, type TableReceipt } from './financial-document-rank.js';
-import { averageNetWorthFor, periodFiguresFor, persistPeriodFigures, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
+import { averageNetWorthFor, periodFiguresFor, persistPeriodFigures, headlineColumnsOfYears, PERIOD_MONEY_COLUMNS } from './filing-period-figures.js';
 import { columnsHeldByHigherDocument, higherDocumentWouldLose, type TableRankOptions } from './document-table-rank.js';
 import { decideListTable, isFinalDocumentType, printedOnlyByDraft } from './final-document-tables.js';
 import {
@@ -5696,6 +5696,26 @@ export async function persistFilingExtraction(
         if (Object.keys(periods).length > 0) await deps.financialData.stampKpiPeriods?.(ipoId, periods);
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
+    }
+  }
+
+  // E-hrs-halfyear-filed-as-full-year: a year column this read turned into a part year takes its headline
+  // figures with it, or they stay stored as that year's.
+  if (apply && partYears.size > 0) {
+    const fullBefore = rowsBefore.filter((r) => r.basis === basis && partYears.has(r.fiscalYear) && !!r.periodEnd && isFullYearRow(r));
+    if (fullBefore.length > 0) {
+      const now = await deps.financialStatements.listByIpo(ipoId);
+      const turned = new Set(
+        fullBefore.map((r) => r.fiscalYear).filter((y) => now.some((r) => r.fiscalYear === y && r.basis === basis && !isFullYearRow(r)))
+      );
+      if (turned.size > 0) {
+        const blank = new Set(headlineColumnsOfYears(await deps.financialData.findByIPO(ipoId), turned).filter((c) => !(c in fd)));
+        for (const column of await adminHeld('financial_data', [...blank])) blank.delete(column);
+        if (blank.size > 0) {
+          await deps.financialData.upsert({ ipoId, ...Object.fromEntries([...blank].map((c) => [c, null])) } as never);
+          logger.info({ ipoId, blanked: [...blank], documentId: options.documentId ?? null }, '[FilingPersister] part-year figures taken out of financial_data');
+        }
+      }
     }
   }
 

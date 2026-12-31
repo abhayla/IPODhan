@@ -6,6 +6,7 @@
 import type { FilingUnit } from './filing-persister.js';
 import { financialStatementsRowKey } from './child-row-keys.js';
 import type { FinancialColumnRank } from './financial-document-rank.js';
+import { STAMP_FIELDS, sameFigure } from '@ipodhan/shared/utils/kpi-period';
 
 export const PERIOD_MONEY_COLUMNS = ['totalAssets', 'totalLiabilities', 'totalBorrowing', 'reserves', 'opCashFlow'] as const;
 const MONEY = PERIOD_MONEY_COLUMNS;
@@ -148,4 +149,20 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
     written += 1;
   }
   return written;
+}
+
+/**
+ * Headline `financial_data` figures stamped for a fiscal year that turned out to be a part year. A stamp whose
+ * value no longer matches the column belongs to an older write, so that column is left alone.
+ */
+export function headlineColumnsOfYears(
+  stored: Record<string, unknown> | null | undefined,
+  years: ReadonlySet<number>
+): string[] {
+  const stamps = (stored?.kpiPeriods ?? {}) as Record<string, { fy?: number | null; v?: number }>;
+  return STAMP_FIELDS.filter((column) => {
+    const stamp = stamps[column];
+    const value = stored?.[column];
+    return value != null && typeof stamp?.fy === 'number' && years.has(stamp.fy) && sameFigure(Number(value), Number(stamp.v));
+  });
 }
