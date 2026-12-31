@@ -73,6 +73,10 @@ describe.skipIf(!process.env.DATABASE_URL)('NSE list rows that are not an IPO or
     await cleanupTestDb();
   });
 
+  // A data-service list holding only types we cannot read is a failed reading; a known other offering is a quiet day.
+  const UNKNOWN = ['', 'Warrants', 'IV'];
+  const quiet = (path: Path, type: string) => path === 'page' || !UNKNOWN.includes(type);
+
   const skipped = PATHS.flatMap((path) => SKIPPED.flatMap((type) => WINDOWS.map((w) => ({ path, type, ...w }))));
   it.each(skipped)('$path, type "$type", company $stored: unchanged, run not failed', async (c) => {
     const name = `${PREFIX} Holdings Limited`;
@@ -80,7 +84,7 @@ describe.skipIf(!process.env.DATABASE_URL)('NSE list rows that are not an IPO or
     send(c.path, name, c.type);
     const result = await new NSEScraperOrchestratorV2().run();
     expect(await mine()).toEqual([before]);
-    expect([result.success, result.iposFailed]).toEqual([true, 0]);
+    expect([result.success, result.iposFailed]).toEqual([quiet(c.path, c.type), 0]);
   });
 
   const skippedNew = PATHS.flatMap((path) => SKIPPED.map((type) => ({ path, type })));
@@ -88,7 +92,7 @@ describe.skipIf(!process.env.DATABASE_URL)('NSE list rows that are not an IPO or
     send(c.path, `${PREFIX} Fresh Limited`, c.type);
     const result = await new NSEScraperOrchestratorV2().run();
     expect(await mine()).toEqual([]);
-    expect([result.success, result.iposFailed]).toEqual([true, 0]);
+    expect([result.success, result.iposFailed]).toEqual([quiet(c.path, c.type), 0]);
   });
 
   const rights = PATHS.flatMap((path) => RIGHTS.map((type) => ({ path, type })));

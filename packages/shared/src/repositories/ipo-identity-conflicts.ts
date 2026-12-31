@@ -11,14 +11,17 @@ const EVENT_OF_TYPE: Readonly<Record<string, string>> = {
   // Debt and trust units are their own offerings too: they never enter an IPO or FPO row.
   NCD: 'DEBT',
   BONDS: 'DEBT',
-  INVITS: 'INVITS',
-  REITS: 'REITS',
+  // REIT and InvIT are one family: aggregators guess which from the name, so it never separates two records.
+  INVITS: 'TRUST',
+  REITS: 'TRUST',
 };
 
 const TRUST_TYPES: ReadonlySet<string> = new Set(['INVITS', 'REITS']);
 
 // No source hands these out as a default, so a record carrying one has stated it.
-const NEVER_ASSUMED: ReadonlySet<string> = new Set(['RIGHTS', 'BUYBACK', 'TENDER', 'NCD', 'BONDS', 'INVITS', 'REITS']);
+const NEVER_ASSUMED: ReadonlySet<string> = new Set(['RIGHTS', 'BUYBACK', 'TENDER', 'NCD', 'BONDS']);
+
+const trustType = (type: string | null | undefined) => (TRUST_TYPES.has(type ?? '') ? type : undefined);
 
 /** The type to match on: `undefined` when the source only assumed it (the 'IPO' default). */
 export function statedOfferingType(record: {
@@ -36,20 +39,22 @@ export function statedOfferingType(record: {
  * is not). IPO<->FPO reclassification keeps resolving to the same row (see
  * `guardSmeOfferingTypeAgainstFpo`). Either side unset means "no information", never a conflict,
  * except against a debt row: a record read as an IPO or FPO, even only by default, is a new offering.
- * A trust row keeps taking an unstated record, because aggregators list REIT and InvIT issues as IPOs.
+ * A record read as a REIT or InvIT is compared by that reading. A trust row keeps taking an unstated IPO
+ * record, because aggregators list REIT and InvIT issues as IPOs.
  */
 export function offeringEventConflict(
   identityOfferingType: string | null | undefined,
   candidateOfferingType: string | null | undefined,
   detectedOfferingType?: string | null
 ): boolean {
-  if (!identityOfferingType && EVENT_OF_TYPE[candidateOfferingType ?? ''] === 'DEBT') {
+  const recordType = identityOfferingType || trustType(detectedOfferingType);
+  if (!recordType && EVENT_OF_TYPE[candidateOfferingType ?? ''] === 'DEBT') {
     return detectedOfferingType === 'IPO' || detectedOfferingType === 'FPO';
   }
-  if (!identityOfferingType || !candidateOfferingType) {
+  if (!recordType || !candidateOfferingType) {
     return false;
   }
-  return (EVENT_OF_TYPE[identityOfferingType] ?? null) !== (EVENT_OF_TYPE[candidateOfferingType] ?? null);
+  return (EVENT_OF_TYPE[recordType] ?? null) !== (EVENT_OF_TYPE[candidateOfferingType] ?? null);
 }
 
 /**
@@ -58,9 +63,11 @@ export function offeringEventConflict(
  */
 export function trustMeetsIpoRow(
   identityOfferingType: string | null | undefined,
-  candidateOfferingType: string | null | undefined
+  candidateOfferingType: string | null | undefined,
+  detectedOfferingType?: string | null
 ): boolean {
-  return TRUST_TYPES.has(identityOfferingType ?? '') && (candidateOfferingType === 'IPO' || candidateOfferingType === 'FPO');
+  const recordType = identityOfferingType || trustType(detectedOfferingType);
+  return TRUST_TYPES.has(recordType ?? '') && (candidateOfferingType === 'IPO' || candidateOfferingType === 'FPO');
 }
 
 /**

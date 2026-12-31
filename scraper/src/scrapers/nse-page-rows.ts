@@ -72,6 +72,8 @@ export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()
   const ipos = new Map<string, ScrapedIPO>();
   const brokenRows = new Set<string>();
   const blankedCells = new Set<string>();
+  const unknownTypeRows = new Set<string>();
+  let rowsRead = 0;
   let issueTables = 0;
 
   for (const table of tables) {
@@ -86,7 +88,11 @@ export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()
 
       const cell = (column: Column) => (at[column] === undefined ? undefined : cells[at[column] as number]?.trim());
       // Before anything else is judged: a row we do not read cannot make the reading fail.
-      if (nseListRowSkipped({ companyName: cell('companyName'), series: cell('series'), issueType: cell('series') })) continue;
+      const skip = nseListRowSkipped({ companyName: cell('companyName'), series: cell('series'), issueType: cell('series') });
+      if (skip === 'unknown') {
+        unknownTypeRows.add(`NSE page row of unreadable type (${cell('companyName') ?? 'no company name'}): "${cell('series') ?? ''}"`);
+      }
+      if (skip) continue;
 
       const record: Partial<Record<Column, string>> = {};
       for (const [column, index] of Object.entries(at) as [Column, number][]) {
@@ -114,12 +120,16 @@ export function readNSEPageTables(tables: NSEPageTable[], now: Date = new Date()
       readNumber('noOfSharesOffered', 'shares offered', (text) => parsePrintedNumber(text).value ?? undefined);
 
       const ipo = transformIPOData({ ...record, issueType: record.series });
+      rowsRead++;
       if (ipo.closeDate !== undefined && ipo.closeDate < oldestClose) continue;
       for (const reason of blanked) blankedCells.add(reason);
       // The same row is in the page once per tab clicked.
       ipos.set(`${ipo.companyName}|${ipo.openDate ?? ''}`, ipo);
     }
   }
+
+  // With nothing read, rows we could not type are a failed reading, not a day with no issues.
+  if (rowsRead === 0) for (const reason of unknownTypeRows) brokenRows.add(reason);
 
   return { ipos: [...ipos.values()], brokenRows: [...brokenRows], blankedCells: [...blankedCells], issueTables };
 }

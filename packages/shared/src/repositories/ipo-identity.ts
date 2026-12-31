@@ -949,6 +949,11 @@ async function resolveIpoRowVisibleOrHidden(
       const row = await ipoRepository.findByIdUncached(byKey.ipoId);
       if (row) {
         if (!(await keysSetByAdmin(db, byKey.keyIds))) {
+          // Requirement 3.9: a saved key never carries a REIT or InvIT record into an IPO or FPO row.
+          if (trustMeetsIpoRow(rawIdentity.offeringType, row.offeringType, rawIdentity.detectedOfferingType)) {
+            throw await heldAndFlagged(ipoRepository, rawIdentity, row as IPO, row.id,
+              `a ${rawIdentity.offeringType ?? rawIdentity.detectedOfferingType} record matches the ${row.offeringType} row "${row.companyName}" by saved key`);
+          }
           const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
           await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
           await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
@@ -1282,8 +1287,8 @@ async function resolveIpoRowByOrderWithTier(
   // only a kept alias matched and judgeAliasMatch let it bind.
   let keyTier: IpoBindTier | null = null;
   const holdTrustOnIpoRow = (candidate: IPO) => {
-    if (aliasHold || !trustMeetsIpoRow(offeringType, candidate.offeringType)) return;
-    aliasHold = { candidate, reason: `a ${offeringType} record matches the ${candidate.offeringType} row "${candidate.companyName}"` };
+    if (aliasHold || !trustMeetsIpoRow(offeringType, candidate.offeringType, identity.detectedOfferingType)) return;
+    aliasHold = { candidate, reason: `a ${offeringType ?? identity.detectedOfferingType} record matches the ${candidate.offeringType} row "${candidate.companyName}"` };
   };
   const pickKeyMatch = (kind: 'isin' | 'symbol', value: string, candidates: IPO[]): IPO | null => {
     const tier = kind === 'isin' ? 'Tier 1 ISIN' : 'Tier 2 symbol';

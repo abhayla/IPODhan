@@ -22,7 +22,7 @@ import { nseIssueKeyValue } from '@ipodhan/shared/repositories';
 import { offeringEventConflict } from '@ipodhan/shared/repositories/ipo-identity-conflicts';
 import logger from '../utils/logger.js';
 import { nseFetch } from './nse-host-guard.js';
-import { canonicalNseSeries, nseListRowType } from '../utils/nse-series.js';
+import { canonicalNseSeries, isKnownOtherNseOffering, nseListRowType } from '../utils/nse-series.js';
 import type { ScrapedIPO, ScrapedSubscription } from '../utils/validators.js';
 import { scrapeSecurityTypeFromWebsite, batchScrapeSecurityTypes } from './nse-security-type-scraper.js';
 import {
@@ -550,16 +550,18 @@ export function computeNSEIssueSizeRupees(
 }
 
 /**
- * True, with the reason logged, for a row of an NSE IPO list that must not be read at all. It is not a
- * read failure: the run stays successful.
+ * Why a row of an NSE IPO list must not be read at all, with the reason logged: `'other'` is a known
+ * non-IPO offering (a quiet day), `'unknown'` a type we cannot read (a list of only those is a failed read).
  */
-export function nseListRowSkipped(row: { series?: string; issueType?: string; companyName?: string; company?: string }): boolean {
-  if (nseListRowType(row.series, row.issueType) !== null) return false;
+export function nseListRowSkipped(row: {
+  series?: string; issueType?: string; companyName?: string; company?: string;
+}): 'other' | 'unknown' | null {
+  if (nseListRowType(row.series, row.issueType) !== null) return null;
   logger.warn(
     { companyName: row.companyName || row.company, series: row.series ?? null, issueType: row.issueType ?? null },
     '[NSE] row skipped: its type is not an IPO, FPO, rights, debt, InvIT or REIT issue'
   );
-  return true;
+  return isKnownOtherNseOffering(row.series, row.issueType) ? 'other' : 'unknown';
 }
 
 /**
@@ -987,7 +989,7 @@ export async function fetchCurrentIPOs(): Promise<NSEAPIResult> {
   const ipos: ScrapedIPO[] = [];
   const subscriptions: ScrapedSubscription[] = [];
 
-  let skipped = 0;
+  let otherOfferings = 0;
 
   try {
     logger.info('Fetching current IPOs from NSE API (Priority: /api/ipo-current-issue)');
@@ -1002,8 +1004,9 @@ export async function fetchCurrentIPOs(): Promise<NSEAPIResult> {
 
       for (const item of currentData) {
         try {
-          if (nseListRowSkipped(item)) {
-            skipped++;
+          const skip = nseListRowSkipped(item);
+          if (skip) {
+            if (skip === 'other') otherOfferings++;
             continue;
           }
           // Transform IPO data
@@ -1016,7 +1019,7 @@ export async function fetchCurrentIPOs(): Promise<NSEAPIResult> {
           logger.warn({ item, error }, 'Failed to transform IPO data from current issues');
         }
       }
-      assertSomeRowsMapped(ENDPOINTS.CURRENT_IPOS, currentData.length - skipped, ipos.length);
+      assertSomeRowsMapped(ENDPOINTS.CURRENT_IPOS, currentData.length - otherOfferings, ipos.length);
     }
 
     const duration = Date.now() - startTime;
@@ -1053,13 +1056,17 @@ export async function fetchCurrentIssueList(): Promise<ScrapedIPO[]> {
   const data = await makeRequest(ENDPOINTS.CURRENT_IPOS);
   if (!Array.isArray(data)) return [];
   const rows: ScrapedIPO[] = [];
+  let otherOfferings = 0;
   for (const item of data) {
     try {
-      if (!nseListRowSkipped(item)) rows.push(transformIPOData(item));
+      const skip = nseListRowSkipped(item);
+      if (!skip) rows.push(transformIPOData(item));
+      else if (skip === 'other') otherOfferings++;
     } catch (error) {
       logger.warn({ symbol: item?.symbol, error: error instanceof Error ? error.message : String(error) }, 'NSE current-issue row could not be mapped');
     }
   }
+  assertSomeRowsMapped(ENDPOINTS.CURRENT_IPOS, data.length - otherOfferings, rows.length);
   return rows;
 }
 
@@ -1188,7 +1195,7 @@ export async function fetchAllIPOs(category: 'ipo' | 'ofs' | 'rights' | 'tender'
   const ipos: ScrapedIPO[] = [];
   const subscriptions: ScrapedSubscription[] = [];
 
-  let skipped = 0;
+  let otherOfferings = 0;
 
   try {
     logger.info({ category }, 'Fetching all IPOs from NSE API');
@@ -1202,8 +1209,9 @@ export async function fetchAllIPOs(category: 'ipo' | 'ofs' | 'rights' | 'tender'
       for (const item of data) {
         try {
           // Only the 'ipo' list leaves the type to the row; the others state it by the list asked for.
-          if (category === 'ipo' && nseListRowSkipped(item)) {
-            skipped++;
+          const skip = category === 'ipo' ? nseListRowSkipped(item) : null;
+          if (skip) {
+            if (skip === 'other') otherOfferings++;
             continue;
           }
           const ipo = transformIPOData(item, category);
@@ -1224,7 +1232,7 @@ export async function fetchAllIPOs(category: 'ipo' | 'ofs' | 'rights' | 'tender'
           logger.warn({ item, error: error instanceof Error ? error.message : String(error) }, 'Failed to transform IPO data');
         }
       }
-      assertSomeRowsMapped(ENDPOINTS.ALL_IPOS, data.length - skipped, ipos.length);
+      assertSomeRowsMapped(ENDPOINTS.ALL_IPOS, data.length - otherOfferings, ipos.length);
     }
 
     const duration = Date.now() - startTime;
