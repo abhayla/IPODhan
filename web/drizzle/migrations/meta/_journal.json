@@ -750,6 +750,13 @@
       "when": 1798713746486,
       "tag": "20261231104226_lethal_mojo",
       "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798750621704,
+      "tag": "20261231205701_hot_miracleman",
+      "breakpoints": true
     }
   ]
 }
