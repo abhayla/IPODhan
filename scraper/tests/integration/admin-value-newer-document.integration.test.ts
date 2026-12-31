@@ -71,20 +71,20 @@ async function makeIpo(type: (typeof TYPES)[number]) {
   return ipo.id;
 }
 
-/** One read of a document, saved the way the document cycle saves it. `documentId` re-reads it. */
-async function read(ipoId: string, docType: string, filingDate: string, fields: Record<string, unknown>, documentId?: string) {
+/** A document we hold and have not read yet. */
+async function file(ipoId: string, docType: string, filingDate: string) {
   const n = ++seq;
-  const id =
-    documentId ??
-    String(
-      (
-        (await db.execute(sql`
-          INSERT INTO documents (ipo_id, type, title, url, extraction_status, filing_date, sha256)
-          VALUES (${ipoId}::uuid, ${docType}, ${`${tag} ${docType} ${n}`}, ${`https://example.invalid/${tag}-${n}.pdf`},
-                  'PENDING', ${filingDate}::date, ${`${tag}-${n}`})
-          RETURNING id::text AS id`)) as unknown as { rows: { id: string }[] }
-      ).rows[0].id
-    );
+  const r = (await db.execute(sql`
+    INSERT INTO documents (ipo_id, type, title, url, extraction_status, filing_date, sha256)
+    VALUES (${ipoId}::uuid, ${docType}, ${`${tag} ${docType} ${n}`}, ${`https://example.invalid/${tag}-${n}.pdf`},
+            'PENDING', ${filingDate}::date, ${`${tag}-${n}`})
+    RETURNING id::text AS id`)) as unknown as { rows: { id: string }[] };
+  return r.rows[0].id;
+}
+
+/** One read of a document, saved the way the document cycle saves it. `documentId` reads that one. */
+async function read(ipoId: string, docType: string, filingDate: string, fields: Record<string, unknown>, documentId?: string) {
+  const id = documentId ?? (await file(ipoId, docType, filingDate));
   const extraction = {
     doc_type: docType,
     unit: null,
@@ -262,4 +262,50 @@ describe('a newer document only suggests (requirement 8.4, real save path, ipodh
     const names = (await db.execute(sql`SELECT name FROM ipo_intermediaries WHERE ipo_id = ${ipoId}::uuid AND role = 'BRLM'`)) as unknown as { rows: { name: string }[] };
     expect(names.rows.map((r) => r.name)).toEqual(['Alpha Capital Limited']);
   }, 120000);
+
+  it.each(TYPES)('$label: a document held before the save but first read after it suggests once', async (type) => {
+    const ipoId = await makeIpo(type);
+    await read(ipoId, 'DRHP', '2026-11-01', { registrar_name: OLD });
+    const unread = await file(ipoId, 'RHP', '2026-12-01');
+    await walk(ipoId);
+    await adminSave(ipoId, 'registrar', ADMIN);
+
+    await read(ipoId, 'RHP', '2026-12-01', { registrar_name: SECOND }, unread);
+    await walk(ipoId);
+    await read(ipoId, 'RHP', '2026-12-01', { registrar_name: SECOND }, unread);
+    await walk(ipoId);
+
+    expect((await page(ipoId)).registrar).toBe(ADMIN);
+    expect(await suggestions(ipoId, 'registrar')).toMatchObject([{ value: SECOND, documentId: unread, page: '7', open: true }]);
+  }, 120000);
+
+  it.each(TYPES)('$label: a re-read of a document first read before the save suggests nothing', async (type) => {
+    const ipoId = await makeIpo(type);
+    const old = await read(ipoId, 'DRHP', '2026-11-01', { face_value: 10 });
+    await walk(ipoId);
+    await adminSave(ipoId, 'registrar', ADMIN);
+
+    // A newer reader prints a field the first read did not: the document is still the one the admin knew.
+    await read(ipoId, 'DRHP', '2026-11-01', { face_value: 10, registrar_name: OLD }, old);
+    await walk(ipoId);
+
+    expect(await suggestions(ipoId, 'registrar')).toEqual([]);
+  }, 120000);
+
+  it.each(TYPES)('$label: the same registrar spelled another way is not a difference', async (type) => {
+    const ipoId = await makeIpo(type);
+    await read(ipoId, 'DRHP', '2026-11-01', { registrar_name: OLD });
+    await walk(ipoId);
+    await adminSave(ipoId, 'registrar', ADMIN);
+
+    for (const spelling of ['ADMIN REGISTRAR PRIVATE LIMITED', 'Admin   Registrar  Private Limited', 'Admin Registrar Pvt. Ltd.']) {
+      await read(ipoId, 'RHP', '2026-12-01', { registrar_name: spelling });
+      await walk(ipoId);
+    }
+    expect(await suggestions(ipoId, 'registrar')).toEqual([]);
+
+    const other = await read(ipoId, 'PROSPECTUS', '2026-12-10', { registrar_name: 'SECOND REGISTRAR PVT. LTD.' });
+    await walk(ipoId);
+    expect(await open(ipoId, 'registrar')).toMatchObject([{ value: 'SECOND REGISTRAR PVT. LTD.', documentId: other }]);
+  }, 180000);
 });
