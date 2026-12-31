@@ -316,3 +316,34 @@ describe('a category stated by shares bid alone, without a multiple (requirement
     expect(deps.persist).not.toHaveBeenCalled();
   });
 });
+
+// Oswal Cables and Transline Technologies, 31 Dec 2026 00:05 IST (run 52895167842): NSE's last total was the same
+// to two decimals and a category differed; both were held because Chittorgarh had marked the 18:03 reading final.
+// The totals are the real ones; which category moved is not in the log, retail by 0.01 stands for it.
+describe.each([
+  ['Oswal Cables', 5.891307178179525, 5.892119380502961, { qibSubscription: '1.44', niiSubscription: '14.01', retailSubscription: '4.89' }],
+  ['Transline Technologies', 12.199645, 12.200707778772813, { qibSubscription: '1.64', niiSubscription: '36.42', retailSubscription: '7.85' }],
+])('%s: the last answer after closing, a category differing (E-final-pass-gaps-30dec)', (_name, at1803, last, counts) => {
+  const moved = { qibSubscription: Number(counts.qibSubscription), niiSubscription: Number(counts.niiSubscription), retailSubscription: Number(counts.retailSubscription) + 0.01 };
+
+  it('is written at once over a reading not yet confirmed, and not confirmed by that one answer', async () => {
+    const { deps, run } = setup(row(at1803, { counts }), [answer(last, moved)]);
+    expect(await run(day(1))).toEqual(['WRITTEN']);
+    expect(deps.persist).toHaveBeenCalledOnce();
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+
+  it('waits for a later day over a reading already marked final', async () => {
+    const { deps, run } = setup(row(at1803, { counts, confirmed: true }), [answer(last, moved)]);
+    expect(await run(day(1))).toEqual(['SUPPRESSED']);
+    expect(deps.persist).not.toHaveBeenCalled();
+  });
+});
+
+describe('a higher total over a final figure (case table of E-final-pass-gaps-30dec)', () => {
+  it('is written at once and left unconfirmed', async () => {
+    const { deps, run } = setup(row(9.44, { confirmed: true }), [answer(9.51)]);
+    expect(await run(day(1))).toEqual(['WRITTEN']);
+    expect(deps.confirm).not.toHaveBeenCalled();
+  });
+});

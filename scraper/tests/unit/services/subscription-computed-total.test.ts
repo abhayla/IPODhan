@@ -72,3 +72,28 @@ describe('the final pass marks keep a computed total marked (OD-310)', () => {
     expect(trackFieldUpdate.mock.calls[0][0].dataLineage).toMatchObject({ snapshotId: 'snap-1', computedFromBids: true });
   });
 });
+
+// Review B1: the persister's own note moves the mark to the new snapshot before markReading sees it.
+describe('a computed total drops what the mark said about an earlier reading (E-final-pass-gaps-30dec)', () => {
+  it('persister note, read mark, confirmation: no agreement with Chittorgarh is inherited', async () => {
+    let row = {
+      source: 'CHITTORGARH',
+      dataLineage: { method: 'final-subscription-confirmed', snapshotId: 'old', basis: 'SAME', agreedWith: 'CHITTORGARH', asOn: 'x', url: 'u', readAt: 'r' } as Record<string, unknown>,
+    };
+    // As the repository does: the new lineage is merged into the stored one.
+    const fieldSources = {
+      findByField: async () => row,
+      trackFieldUpdate: async (i: { source: string; dataLineage: Record<string, unknown> }) => {
+        row = { source: i.source, dataLineage: { ...row.dataLineage, ...i.dataLineage } };
+      },
+    };
+    const { repository } = fakes();
+
+    await createSubscriptionSnapshot(repository as never, 'ipo-8167', validateSubscriptionData(computed).data!, { source: 'BSE', fieldSources: fieldSources as never });
+    await markReading(fieldSources as never, 'ipo-8167', 'BSE', 'snap-1', computed.timestamp);
+    await confirmReading(fieldSources as never, 'ipo-8167', 'BSE', 'snap-1');
+
+    expect(row.dataLineage).toMatchObject({ snapshotId: 'snap-1', computedFromBids: true });
+    for (const key of ['basis', 'agreedWith', 'asOn', 'url']) expect(row.dataLineage[key] ?? null).toBeNull();
+  });
+});

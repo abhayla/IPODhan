@@ -218,7 +218,9 @@ async function answerListingDate(deps: BseFetcherDeps, state: BseFieldFetcherSta
     assertListingShape(rows);
     const row = findBseListing(rows, ipo);
     const value = row && listingDateForIssue(parseBseListingDay(row.LISTING_DATE), ipo.closeDate);
-    return value ? { outcome: 'SUPPLIED', value } : { outcome: 'NOT_AVAILABLE_YET' };
+    if (value) return { outcome: 'SUPPLIED', value };
+    // A date BSE printed but this code refused is not a blank one.
+    return row && !String(row.LISTING_DATE ?? '').trim() ? { outcome: 'NOT_AVAILABLE_YET', recordBlank: true } : { outcome: 'NOT_AVAILABLE_YET' };
   } catch (error) {
     return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error) };
   }
@@ -298,7 +300,10 @@ export function buildBseFetcher(deps: BseFetcherDeps, state: BseFieldFetcherStat
     let value: unknown;
     if (camelFieldName === 'openDate' || camelFieldName === 'closeDate') {
       const window = bseBiddingWindow(row);
-      if (window.kind === 'MISSING') return { outcome: 'NOT_AVAILABLE_YET' };
+      if (window.kind === 'MISSING') {
+        const printed = String((camelFieldName === 'openDate' ? row.Start_Dt : row.End_Dt) ?? '').trim();
+        return printed ? { outcome: 'NOT_AVAILABLE_YET' } : { outcome: 'NOT_AVAILABLE_YET', recordBlank: true };
+      }
       if (window.kind === 'NOT_A_WINDOW') {
         return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: BSE window ${window.open} to ${window.close} is not a bidding window` };
       }
