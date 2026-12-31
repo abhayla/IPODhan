@@ -282,21 +282,21 @@ test.describe('UX Integration: Complete User Journey', () => {
 
     // Navigate through key pages
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     await page.goto('/ipos');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: '404' })).toBeVisible();
 
     // Click first IPO
     const firstCard = page.locator('[data-testid="ipo-card"], .ipo-card, article').first();
     if (await firstCard.count() > 0) {
       await firstCard.click();
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
     }
 
     // Navigate back
     await page.goBack();
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     // Should have minimal errors (allow for benign errors)
     expect(errors.length).toBeLessThan(3);

@@ -169,16 +169,16 @@ test.describe('Journey 1: Investor Research', () => {
 
     // Navigate through journey
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     await page.goto('/dashboard');
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
 
     const currentUrl = page.url();
 
     // Go back
     await page.goBack();
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
 
     // Should be back on homepage
     expect(page.url()).toContain('/');
@@ -186,7 +186,7 @@ test.describe('Journey 1: Investor Research', () => {
 
     // Go forward
     await page.goForward();
-    await page.waitForLoadState('networkidle');
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Dashboard' })).toBeVisible();
 
     // Should be back on dashboard
     expect(page.url()).toContain('/dashboard');
