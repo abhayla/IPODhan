@@ -128,15 +128,11 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
   });
 
   test('should display year navigation controls', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Scroll to detailed table
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-
-    // Assert - Year should be visible (current year)
+    // Assert - the year control of the listed table shows the current year
     const currentYear = new Date().getFullYear().toString();
-    await expect(page.locator(`text=${currentYear}`)).toBeVisible({ timeout: 10000 });
+    const yearControl = page.getByRole('combobox', { name: 'Year', exact: true });
+    await expect(yearControl).toBeVisible({ timeout: 10000 });
+    await expect(yearControl).toHaveValue(currentYear);
   });
 
   // ==================== TEST: Navigation ====================
@@ -159,17 +155,8 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
     // Hover over "Mainboard IPOs" in navigation
     await page.hover('text=Mainboard IPOs', { timeout: 10000 });
 
-    // Assert - Dropdown menu visible with sub-items
-    // Note: Dropdown implementation may vary, adjust selectors as needed
-    await page.waitForTimeout(500); // Wait for dropdown animation
-
-    // Check for at least one submenu item (Performance Tracker or others)
-    const submenuVisible = await page
-      .locator('a:has-text("Performance Tracker")')
-      .or(page.locator('a:has-text("Prospectus")'))
-      .isVisible();
-
-    expect(submenuVisible).toBe(true);
+    // Assert - the Mainboard submenu item is now visible
+    await expect(page.locator('a[href="/mainboard-ipo-performance-tracker"]').first()).toBeVisible();
   });
 
   // ==================== TEST: IPO Card Interactions ====================

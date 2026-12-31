@@ -1,7 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 import path from 'path';
 
-const BASE_URL = 'http://localhost:3003';
 const SCREENSHOT_DIR = path.join(__dirname, '../../test-screenshots/mainboard-hub');
 
 // Helper function to take screenshots
@@ -17,8 +16,15 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
   let testResults: any[] = [];
   let consoleErrors: string[] = [];
   let apiCalls: any[] = [];
+  let resultsBefore = 0;
+
+  // A test that records FAIL must fail, not only print it.
+  test.afterEach(() => {
+    expect(testResults.slice(resultsBefore).filter((r) => r.status === 'FAIL')).toEqual([]);
+  });
 
   test.beforeEach(async ({ page }) => {
+    resultsBefore = testResults.length;
     // Capture console errors
     page.on('console', (msg) => {
       if (msg.type() === 'error') {
@@ -38,7 +44,7 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
     });
 
     // Navigate to the Mainboard IPOs page
-    await page.goto(`${BASE_URL}/mainboard-ipos`, { waitUntil: 'networkidle' });
+    await page.goto(`/mainboard-ipos`, { waitUntil: 'networkidle' });
     await page.waitForTimeout(2000); // Allow for dynamic content to load
   });
 
@@ -54,7 +60,7 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
     expect(title).toContain('Mainboard');
 
     // Check if main content is visible
-    const mainContent = page.locator('main');
+    const mainContent = page.locator('#main-content');
     await expect(mainContent).toBeVisible();
     console.log('✓ Main content is visible');
 
@@ -335,13 +341,28 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
     });
   });
 
-  test('7. Data Accuracy - Mainboard Category Verification', async ({ page }) => {
+  test('7. Data Accuracy - Mainboard Category Verification', async ({ page, request }) => {
     console.log('\n=== TEST 7: Data Accuracy - Mainboard Category Verification ===');
 
-    // Get all IPO entries on the page
-    const pageText = await page.locator('body').textContent();
+    // Read the IPO tables only: the site menu links to the SME pages on every page.
+    await expect(page.locator('#main-content table tbody tr').first()).toBeVisible();
+    const pageText = (await page.locator('#main-content table').allInnerTexts()).join(' ');
 
-    // Check if "SME" appears anywhere (it shouldn't)
+    // No SME company may be listed. A Mainboard name can contain an SME one
+    // ("Digital X Ltd" and "X Ltd"), so those are taken out before looking.
+    const names = async (segment: string): Promise<string[]> => {
+      const response = await request.get(`/api/ipos?segment=${segment}&limit=100`);
+      expect(response.status()).toBe(200);
+      return (await response.json()).data.map((ipo: { companyName: string }) => ipo.companyName);
+    };
+    const [sme, mainboard] = [await names('SME'), await names('MAINBOARD')];
+    expect(sme.length).toBeGreaterThan(0);
+    const leaked = sme.filter((name) =>
+      mainboard.filter((m) => m.includes(name)).reduce((t, m) => t.split(m).join(''), pageText).includes(name)
+    );
+    expect(leaked).toEqual([]);
+
+    // Check if "SME" appears in any table (it shouldn't)
     const hasSME = pageText?.toLowerCase().includes('sme');
 
     if (hasSME) {
@@ -490,7 +511,7 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
         const newUrl = page.url();
         console.log(`Navigated to: ${newUrl}`);
 
-        if (newUrl.includes('/ipo/') || newUrl !== `${BASE_URL}/mainboard-ipos`) {
+        if (newUrl.includes('/ipo/') || new URL(newUrl).pathname !== '/mainboard-ipos') {
           console.log('✓ Successfully navigated to IPO detail page');
 
           // Navigate back
@@ -685,7 +706,7 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
     console.log('\n=== TEST 15: Loading States ===');
 
     // Navigate to page again to capture loading state
-    await page.goto(`${BASE_URL}/mainboard-ipos`);
+    await page.goto(`/mainboard-ipos`);
 
     // Try to capture loading state quickly
     const loadingIndicator = page.locator('[class*="loading"], [class*="spinner"], [aria-busy="true"]');
@@ -709,7 +730,8 @@ test.describe('Mainboard IPOs Hub - Comprehensive Testing', () => {
       });
     }
 
-    await page.waitForLoadState('networkidle');
+    // 'networkidle' never fires after a second load of this page; wait for what the reader sees.
+    await expect(page.locator('#main-content table tbody tr').first()).toBeVisible();
   });
 
   test.afterAll(async () => {

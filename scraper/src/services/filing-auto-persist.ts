@@ -2134,6 +2134,19 @@ export function buildAutoPersistDeps(
           );
         }
       }
+      // Requirement 8.4: after the commit and non-fatal, so a suggestion failure never loses the read.
+      if (ipoId && withReceipt) {
+        try {
+          // Lazy, as the walk's deps load it: the module pulls the schema in at import time.
+          const { recordSuggestionsForDocumentRead } = await import('./newer-document-suggestions.js');
+          await recordSuggestionsForDocumentRead(db as never, ipoId, receiptFields);
+        } catch (suggestionError) {
+          logger.error(
+            { documentId, ipoId, error: suggestionError instanceof Error ? suggestionError.message : String(suggestionError), cause: (suggestionError as { cause?: { message?: string } })?.cause?.message },
+            'Could not record admin suggestions for a document read (non-fatal; the walk retries held fields)'
+          );
+        }
+      }
       // OD-358: after the commit, so a failure here can never undo a completed read.
       if (ipoId && status === 'COMPLETED' && fieldAnswers) {
         try {

@@ -43,14 +43,14 @@ test.describe('IPO Comparison Tool', () => {
     await waitForPageLoad(page);
 
     // Hover over Tools menu
-    await page.locator('text=Tools').hover();
+    await page.getByRole('button', { name: 'Tools', exact: true }).hover();
 
     // Click on "Compare IPOs" link
-    await page.locator('text=Compare IPOs').click();
+    await page.getByRole('link', { name: /Compare IPOs/ }).first().click();
 
     // Verify navigation to comparison page
     await expect(page).toHaveURL(`${BASE_URL}/tools/compare`);
-    await expect(page.locator('text=IPO Comparison Tool')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'IPO Comparison Tool' })).toBeVisible();
   });
 
   test('should display empty state when no IPOs selected', async ({ page }) => {

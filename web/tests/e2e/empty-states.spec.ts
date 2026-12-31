@@ -18,7 +18,7 @@ test.describe('Empty States', () => {
     // Check for empty state
     await expect(page.getByTestId('empty-state')).toBeVisible();
     await expect(page.getByText(/no ipos found/i)).toBeVisible();
-    await expect(page.getByRole('button', { name: /clear/i })).toBeVisible();
+    await expect(page.getByTestId('empty-state').getByRole('button', { name: 'Clear Search' })).toBeVisible();
   });
 
   test('displays empty state when filters return no results', async ({ page }) => {

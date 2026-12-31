@@ -37,14 +37,14 @@ test.describe('OFS (Offer for Sale) Page', () => {
 
   test('should display educational banner explaining OFS concept', async ({ page }) => {
     // Check for educational banner
-    const banner = page.locator('text=What is an OFS?');
+    const banner = page.getByRole('heading', { name: 'What is an OFS?' }).locator('..');
     await expect(banner).toBeVisible();
 
     // Check for key OFS concepts
-    await expect(page.locator('text=Offer for Sale (OFS)')).toBeVisible();
-    await expect(page.locator('text=Non-Retail Date')).toBeVisible();
-    await expect(page.locator('text=Retail Date')).toBeVisible();
-    await expect(page.locator('text=Institutional')).toBeVisible();
+    await expect(banner).toContainText('Offer for Sale (OFS)');
+    await expect(banner).toContainText('Non-Retail Date');
+    await expect(banner).toContainText('Retail Date');
+    await expect(banner).toContainText('Institutional');
   });
 
   // ==================== AC#6: Responsive Design ====================

@@ -163,7 +163,10 @@ export function guardLines(log) {
 export const MAX_FIXES = 10;
 // The reader that turns a filing into values, and the version step that makes every document be read again.
 export const isReaderPath = (f) => /^scraper\/scripts\/(?!test_)[^/]+\.py$|^scraper\/scripts\/requirements[\w-]*\.txt$|^scraper\/src\/services\/extractor-version-floors\.ts$/.test(f);
-const isShipped = (f) => !(isDocPath(f) || isTestPath(f) || /^(\.github|\.claude|\.husky|scripts\/ci|scripts\/tests)\//.test(f));
+// Read only by `lhci autorun` in ci.yml and the perf:* npm scripts, never by the build, the start command or a
+// deploy. Full names on purpose: any other file under web/ reaches the site.
+const CI_ONLY_WEB = new Set(['web/lighthouserc.js', 'web/lighthouserc.json']);
+const isShipped = (f) => !(CI_ONLY_WEB.has(f) || isDocPath(f) || isTestPath(f) || /^(\.github|\.claude|\.husky|scripts\/ci|scripts\/tests)\//.test(f));
 
 /**
  * A fix = a pull request (or a commit without one) that changes running code which still differs from production.

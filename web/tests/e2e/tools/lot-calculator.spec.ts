@@ -29,8 +29,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
  * Wait for page to be fully loaded
  */
 async function waitForPageLoad(page: import('@playwright/test').Page) {
-  await page.waitForLoadState('networkidle');
-  await page.waitForLoadState('domcontentloaded');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
 /**
@@ -208,7 +207,7 @@ test.describe('Lot Calculator - Critical User Journey', () => {
     const amountInput = page.locator('#investment-amount');
     await amountInput.fill('50000');
     await page.waitForTimeout(500);
-    await expect(page.locator('text=Number of Lots')).toBeVisible();
+    await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
 
     // Clear input
     await amountInput.clear();
@@ -298,7 +297,7 @@ test.describe('Lot Calculator - Critical User Journey', () => {
     await page.waitForTimeout(500);
 
     // Verify calculation completes without error
-    await expect(page.locator('text=Number of Lots')).toBeVisible();
+    await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
 
     // Verify formatted currency appears correctly
     await expect(amountInput).toHaveValue(/10,00,000/);
@@ -322,7 +321,7 @@ test.describe('Lot Calculator - Critical User Journey', () => {
 
     // Get first result
     const firstLotsResult = await page
-      .locator('text=Number of Lots')
+      .getByText('Number of Lots', { exact: true })
       .locator('..')
       .locator('.text-2xl')
       .textContent();
@@ -336,7 +335,7 @@ test.describe('Lot Calculator - Critical User Journey', () => {
       await page.waitForTimeout(500);
 
       // Verify calculation updated (result may be different)
-      await expect(page.locator('text=Number of Lots')).toBeVisible();
+      await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
     }
   });
 
@@ -348,9 +347,11 @@ test.describe('Lot Calculator - Critical User Journey', () => {
     const ipoSelect = page.locator('#ipo-select');
     await ipoSelect.click();
     await page.waitForTimeout(500);
-    const firstOption = page.locator('[role="option"]').first();
-    const selectedIPOName = await firstOption.textContent();
-    await firstOption.click();
+    // Not the first: that is also what a page that forgot the choice would show
+    const chosenOption = page.locator('[role="option"]').nth(1);
+    const selectedIPOName = await chosenOption.textContent();
+    expect(selectedIPOName).toBeTruthy();
+    await chosenOption.click();
     await page.waitForTimeout(500);
 
     // Refresh page
@@ -421,7 +422,7 @@ test.describe('Lot Calculator - Mobile Responsive', () => {
     await waitForPageLoad(page);
 
     // Verify calculator card is visible
-    const calculatorCard = page.locator('text=Select IPO').locator('..');
+    const calculatorCard = page.locator('label[for="ipo-select"]').locator('..');
     await expect(calculatorCard).toBeVisible();
 
     // Verify inputs are usable
@@ -590,7 +591,7 @@ test.describe('Lot Calculator - Cross-Browser Compatibility', () => {
     await amountInput.fill('50000');
     await page.waitForTimeout(500);
 
-    await expect(page.locator('text=Number of Lots')).toBeVisible();
+    await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
   });
 
   test('should work correctly on Firefox', async ({ page, browserName }) => {

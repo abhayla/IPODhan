@@ -27,8 +27,7 @@ const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
  * Wait for page to be fully loaded
  */
 async function waitForPageLoad(page: import('@playwright/test').Page) {
-  await page.waitForLoadState('networkidle');
-  await page.waitForLoadState('domcontentloaded');
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 }
 
 // ==================== TESTS ====================
@@ -44,14 +43,14 @@ test.describe('Market Holidays Calendar Page', () => {
     await waitForPageLoad(page);
 
     // Hover over Tools menu
-    await page.locator('text=Tools').hover();
+    await page.getByRole('button', { name: 'Tools', exact: true }).hover();
 
     // Click on "Market Holidays" link
-    await page.locator('text=Market Holidays').click();
+    await page.getByRole('link', { name: /Market Holidays/ }).first().click();
 
     // Verify navigation to market holidays page
     await expect(page).toHaveURL(`${BASE_URL}/market-holidays`);
-    await expect(page.locator('text=Market Holidays Calendar')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Market Holidays Calendar' })).toBeVisible();
   });
 
   test('should display page header and description', async ({ page }) => {
@@ -72,9 +71,10 @@ test.describe('Market Holidays Calendar Page', () => {
     await waitForPageLoad(page);
 
     // Verify breadcrumbs
-    await expect(page.locator('text=Home')).toBeVisible();
-    await expect(page.locator('text=Tools').first()).toBeVisible();
-    await expect(page.locator('text=Market Holidays').first()).toBeVisible();
+    const breadcrumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(breadcrumbs.getByText('Home', { exact: true })).toBeVisible();
+    await expect(breadcrumbs.getByText('Tools', { exact: true })).toBeVisible();
+    await expect(breadcrumbs.getByText('Market Holidays', { exact: true })).toBeVisible();
   });
 
   test('should display filter controls', async ({ page }) => {
@@ -82,13 +82,13 @@ test.describe('Market Holidays Calendar Page', () => {
     await waitForPageLoad(page);
 
     // Verify year filter
-    await expect(page.locator('text=Year')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Year' })).toBeVisible();
 
     // Verify exchange filter
-    await expect(page.locator('text=Exchange')).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Exchange' })).toBeVisible();
 
     // Verify upcoming toggle
-    await expect(page.locator('text=Upcoming only')).toBeVisible();
+    await expect(page.getByText('Upcoming only', { exact: true })).toBeVisible();
   });
 
   test('should change year filter and reload holidays', async ({ page }) => {
@@ -210,7 +210,7 @@ test.describe('Market Holidays Calendar Page', () => {
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 
     // Verify data source section
-    await expect(page.locator('text=Data Source')).toBeVisible();
+    await expect(page.getByText('Data Source', { exact: true })).toBeVisible();
     await expect(page.locator('text=/NSE Trading Holidays/i')).toBeVisible();
     await expect(page.locator('text=/BSE Market Holidays/i')).toBeVisible();
   });
@@ -261,7 +261,7 @@ test.describe('Market Holidays Calendar Page', () => {
     await waitForPageLoad(page);
 
     // Page should load (filters reset to default, which is expected behavior)
-    await expect(page.locator('text=Market Holidays Calendar')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Market Holidays Calendar' })).toBeVisible();
   });
 
   test('should combine multiple filters', async ({ page }) => {

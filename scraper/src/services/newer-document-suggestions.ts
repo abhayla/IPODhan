@@ -9,10 +9,13 @@
  * accepts one (`acceptCorrigendumSuggestion`, the OD-90 path, through `writeAdminFieldValue`).
  *
  * Which documents: every COMPLETED document of this IPO whose own receipt
- * (`document_field_receipts`, what THAT document printed for the field) holds a value, first seen
- * (`documents.created_at`) AFTER the admin's save. A document first seen before the save is never
- * suggested: the admin decided after it existed. A value equal to the admin value (same
- * normalisation as the receipts, `normalizeReceiptValue`) is agreement, not a suggestion.
+ * (`document_field_receipts`, what THAT document printed for the field) holds a value, first READ
+ * after the admin's save: requirement 8.4, "a document read after the save". The first read is the
+ * oldest receipt the document has for ANY field (a re-read updates a receipt and keeps its
+ * `created_at`), so a filing we held but had not read at the save is suggested, and a re-read of one
+ * already read is not, even when a newer reader finds a field the first read missed. A value equal to
+ * the admin value (same normalisation as the receipts, `normalizeReceiptValue`; for the registrar
+ * also `sameRegistrarFirm`, one firm spelled two ways) is agreement, not a suggestion.
  *
  * The admin's save time is the ADMIN field_sources row's `updated_at` (the walk's witness refresh
  * never moves it); a hold with no ADMIN row falls back to the protection row's edit time.
@@ -31,6 +34,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { readAdminFieldVersion, protectionTableName } from '@ipodhan/shared/services/admin-field-write';
 import { NEWER_DOCUMENT_ORIGIN, newerDocumentSuggestionKey } from '@ipodhan/shared/services/corrigendum-suggestions';
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
+import { sameRegistrarFirm } from '@ipodhan/shared/utils/registrar-matcher';
 import { normalizeReceiptValue } from '../../config/plan-supersession-rule.mjs';
 import logger from '../utils/logger.js';
 
@@ -87,7 +91,7 @@ export async function recordNewerDocumentSuggestions(
          AND r.table_name = ${args.tableName} AND r.row_key = ${rowKey} AND r.field_name = ${field}
          AND r.value IS NOT NULL
          AND save.at IS NOT NULL
-         AND d.created_at > save.at
+         AND (SELECT min(m.created_at) FROM document_field_receipts m WHERE m.document_id = d.id) > save.at
        ORDER BY d.created_at, d.id`)
   );
   result.newerDocuments = docs.length;
@@ -106,10 +110,11 @@ export async function recordNewerDocumentSuggestions(
     return result;
   }
   const adminValue = normalizeReceiptValue(current.currentValue ?? null);
+  const isRegistrar = args.tableName === 'ipos' && field === 'registrar';
 
   for (const d of docs) {
     const documentValue = String(d.value);
-    if (documentValue === adminValue) {
+    if (documentValue === adminValue || (isRegistrar && sameRegistrarFirm(documentValue, adminValue))) {
       result.equal++;
       continue;
     }
@@ -163,3 +168,33 @@ export async function recordNewerDocumentSuggestions(
   return result;
 }
 
+
+/**
+ * The same suggestions, raised by the document's own save. The walk's held-field read only happens while
+ * the field's plan row is claimable: a row an exchange filled, a settled one, or a field with no plan row
+ * is never asked again, so a newer document would disagree silently (requirement 8.4). Runs after the
+ * COMPLETED write commits; the unique suggestion key makes the walk's later run a no-op.
+ */
+export async function recordSuggestionsForDocumentRead(
+  db: Db,
+  ipoId: string,
+  receipt: ReadonlyArray<{ tableName: string; rowKey: string; fieldName: string }>
+): Promise<number> {
+  if (receipt.length === 0) return 0;
+  const held = new Set(
+    rowsOf(
+      await db.execute(sql`
+        SELECT table_name, field_name FROM field_protection_metadata
+         WHERE ipo_id = ${ipoId}::uuid AND is_protected`)
+    ).map((r) => `${String(r.table_name)}|${String(r.field_name)}`)
+  );
+  let inserted = 0;
+  const done = new Set<string>();
+  for (const f of receipt) {
+    const key = `${protectionTableName(f.tableName, f.rowKey ?? '')}|${columnToCamelCase(f.fieldName)}`;
+    if (!held.has(key) || done.has(key)) continue;
+    done.add(key);
+    inserted += (await recordNewerDocumentSuggestions(db, { ipoId, tableName: f.tableName, rowKey: f.rowKey ?? '', fieldName: f.fieldName })).inserted;
+  }
+  return inserted;
+}
