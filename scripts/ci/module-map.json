@@ -275,6 +275,10 @@
       "module": "extraction"
     },
     {
+      "glob": "scraper/src/scrapers/nse-page-rows.ts",
+      "module": "extraction"
+    },
+    {
       "glob": "scraper/src/scrapers/nse-scraper.ts",
       "module": "extraction"
     },
