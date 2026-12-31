@@ -10,7 +10,7 @@
 'use client';
 
 import { useState, useCallback } from 'react';
-import Link from 'next/link';
+import { IpoPageLink } from '@/components/shared/IpoPageLink';
 import { DataTable, type ColumnDef, renderFunctions, getAvailableYears, getLatestYearWithData } from '@/components/shared/DataTable';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
 import { useAdminSession } from '@/hooks/useAdminSession';
@@ -41,12 +41,14 @@ function buildNcdColumns(isAdmin: boolean): ColumnDef<NCDData>[] {
     minWidth: '250px',
     render: (value, row) => (
       <>
-        <Link
-          href={`/ipos/${row.slug}`}
+        <IpoPageLink
+          slug={row.slug}
+          offeringType="NCD"
           className="text-primary hover:underline font-semibold"
+          plainClassName="font-semibold"
         >
           {value}
-        </Link>
+        </IpoPageLink>
         <AdminRowEditLink slug={row.slug} isAdmin={isAdmin} offeringType="NCD" className="ml-2 inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-xs font-medium text-amber-800 hover:bg-amber-100" />
       </>
     ),
