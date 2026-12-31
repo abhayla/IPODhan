@@ -2356,7 +2356,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       .update(ipos)
       .set({ ...patch, lastManualEditAt: sql`now()` } as never)
       .where(eq(ipos.id, id));
-    if (fieldName === 'leadManagers') await syncBrlmChildRows(tx, id, Array.isArray(value) ? value : []);
+    if (fieldName === 'leadManagers') await syncBrlmChildRows(tx, id, Array.isArray(value) ? value : [], { adminWrite: true });
   }
 
   /**

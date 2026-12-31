@@ -93,7 +93,10 @@ export interface BrlmSyncResult {
 export async function syncBrlmChildRows(
   tx: NodePgDatabase<typeof schema>,
   ipoId: string,
-  names: readonly unknown[] | null | undefined
+  names: readonly unknown[] | null | undefined,
+  // 8.5: the admin's own lead manager save must reach the BRLM rows the page shows, also when the
+  // admin already owns the intermediaries list. Only scraper writers are held off an owned list.
+  opts: { adminWrite?: boolean } = {}
 ): Promise<BrlmSyncResult> {
   const wanted = new Map<string, string>();
   for (const n of names ?? []) {
@@ -103,7 +106,7 @@ export async function syncBrlmChildRows(
   }
   const { exists, owned } = await lockAndReadListOwnership(tx as never, ipoId, 'ipo_intermediaries');
   if (!exists) return { skipped: 'NO_IPO', inserted: 0, deleted: 0, renamed: 0 };
-  if (owned) return { skipped: 'ADMIN_OWNED', inserted: 0, deleted: 0, renamed: 0 };
+  if (owned && !opts.adminWrite) return { skipped: 'ADMIN_OWNED', inserted: 0, deleted: 0, renamed: 0 };
 
   const stored = await tx
     .select({ id: ipoIntermediaries.id, key: ipoIntermediaries.normalizedName, name: ipoIntermediaries.name })
