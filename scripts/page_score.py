@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, 'lib'))
 import page_compare as C
 import page_proofs as P
+import page_gone_blank as G
 from page_score_differs import fingerprint
 
 METHOD = 3   # what "proven" means; a previous run counted another way gives no "change"
@@ -294,7 +295,9 @@ def main():
     previous = json.load(open(args.previous)) if args.previous and os.path.exists(args.previous) else {}
     C.FILING_DIRS[:] = args.filings
     fields = {r['key']: r for r in csv.DictReader(open(args.fields, newline=''))}
-    checker = {r['slug']: r.get('fields', {}) for r in json.load(open(args.checker))['results']}
+    results = json.load(open(args.checker))['results']
+    checker = {r['slug']: r.get('fields', {}) for r in results}
+    tonight = {}
     answered = json.load(open(args.values)) if args.values else {}
     docs = document_verdicts(answered.get('rows', []))
     not_read, copied = answered.get('documentsNotRead', {}), answered.get('documentsFromCopy', {})
@@ -327,6 +330,9 @@ def main():
             wanted = [P.price_block(shown_page)[0]] + ([(x, dt.date.fromisoformat(listed)) for x in ('NSE', 'BSE')] if listed else [])
             missing = any(w in day_file.failed for w in wanted)
         values[slug] = dict(type=kind, document=filing is not None, document_not_read=[d['type'] for d in not_read.get(slug, [])], price_file_missing=missing, cells=printed)
+        codes = {k: checker.get(slug, {}).get(fields.get(field_type(k), {}).get('old_61_key'), {}).get('reason') for k in set(cells) | set(previous.get('values', {}).get(slug, {}).get('cells', {}))}
+        tonight[slug] = dict(type=kind, status=ipo.get('status'), close=ipo.get('close'), cells=cells, printed=printed,
+                             reasons={k: v for k, v in codes.items() if v}, document_not_read=values[slug]['document_not_read'])
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}
         total[kind] += count; old[kind] += old_61(checker.get(slug, {})); n[kind] += 1
@@ -346,6 +352,9 @@ def main():
     proven = proven_summary(total)
     md += table('Proven values (offer document, NSE/BSE or our own calculation), first', PROVEN_HEAD, proven_rows(proven, previous))
     md += lost_section(previous, dict(values=values, unread=unread))
+    not_reached = unread + [r['slug'] for r in results if r.get('unread')]
+    gone = G.gone_blank(previous, tonight, not_reached, dt.date.today())
+    md += G.section(gone)
     md += unread_section(not_read, copied)
     md += table('Filled fields (old 61), second', ['Type', 'IPOs'] + old_cols, rows(old, old_cols))
     md += table('Full list (every printed value, table cells one by one)', ['Type', 'IPOs'] + COLUMNS, rows(total, COLUMNS))
@@ -359,7 +368,7 @@ def main():
            f'Cell types not in the field list: {", ".join(f"{k} {v}" for k, v in unlisted.most_common()) or "none"}']
     os.makedirs(args.out, exist_ok=True)
     json.dump(dict(method=METHOD, proven=proven, totals={k: total[k] for k in kinds}, old61={k: old[k] for k in kinds}, ipos=n, perIpo=per_ipo,
-                   neverShown=never, unlisted=unlisted, unread=unread, values=values), open(f'{args.out}/page-score.json', 'w'), indent=1, ensure_ascii=False)
+                   neverShown=never, unlisted=unlisted, unread=unread, goneBlank=gone, values=values), open(f'{args.out}/page-score.json', 'w'), indent=1, ensure_ascii=False)
     json.dump(evidence, open(f'{args.out}/page-proofs.json', 'w'), indent=1, ensure_ascii=False)
     json.dump(odd, open(f'{args.out}/page-differs.json', 'w'), indent=1, ensure_ascii=False)
     with open(f'{args.out}/page-unproven.csv', 'w', newline='') as f:

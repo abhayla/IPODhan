@@ -228,12 +228,21 @@ jobs:
         continue-on-error: true
         timeout-minutes: 30
         run: |
+          code=0
           python3 scripts/page_score.py --pages pages --checker tonight/page-completeness.json --out tonight \
             --values values/release-values.json --api values/staging.json --filings /tmp/release-value-docs --bhav bhav \
-            --previous previous/page-score.json
+            --previous previous/page-score.json || code=$?
           [ -f tonight/page-score.md ] && sed -n '1,/^## Each IPO/p' tonight/page-score.md >> "$GITHUB_STEP_SUMMARY"
           [ -f tonight/page-score.json ] && echo "PROVEN_JSON $(jq -c .proven tonight/page-score.json)"
           [ -f tonight/page-score.json ] && echo "SCORE_JSON $(jq -c .totals tonight/page-score.json)"
+          [ -f tonight/page-score.json ] && echo "GONE_BLANK_JSON $(jq -c '.goneBlank | del(.carried)' tonight/page-score.json)"
+          exit "$code"
+      # Requirement 14.9: a night that compared nothing says so, and tomorrow still has a last reading.
+      - name: Keep the last reading when the score did not finish
+        if: always() && steps.count.outcome == 'success' && hashFiles('tonight/page-score.json') == ''
+        run: |
+          echo 'GONE_BLANK_JSON {"why":"the page score did not finish"}'
+          if [ -f previous/page-score.json ]; then mkdir -p tonight && cp previous/page-score.json tonight/page-score.json; fi
       - name: Keep the result for tomorrow
         if: always() && hashFiles('tonight/page-completeness.json') != ''
         uses: actions/upload-artifact@v4
