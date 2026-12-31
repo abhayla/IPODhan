@@ -161,19 +161,48 @@ jobs:
 
       - name: Run Lighthouse CI Performance Tests
         if: ${{ !cancelled() }}
+        # A page that does not load, or misses its limit in the Lighthouse settings file, fails this step and is named.
+        # Its own seeded database, and a rebuild against it, so that the pages measured hold data: the build
+        # above has no database and the static pages come out of it empty.
         run: |
-          npm install -g @lhci/cli@latest
-          lhci autorun || echo "::warning::Lighthouse CI failed but continuing build"
+          psql postgresql://postgres:postgres@localhost:5432/postgres -c 'CREATE DATABASE lighthouse'
+          npx drizzle-kit migrate
+          touch .env.local
+          npm run seed:force > "$RUNNER_TEMP/seed.log" 2>&1 || { tail -50 "$RUNNER_TEMP/seed.log"; exit 1; }
+          npm run build
+          npm install -g @lhci/cli@0.15.1
+          status=0
+          set -o pipefail
+          lhci autorun 2>&1 | tee "$RUNNER_TEMP/lhci.log" || status=$?
+          if [ "$status" != 0 ]; then
+            if grep -q 'Status code' "$RUNNER_TEMP/lhci.log"; then
+              echo "::error::Page did not load: $(grep -o 'http://localhost[^ ]*' "$RUNNER_TEMP/lhci.log" | grep -v '^$' | tail -1) ($(grep -m1 -o 'Status code: [0-9]*' "$RUNNER_TEMP/lhci.log"))"
+            fi
+            grep 'result(s) for' "$RUNNER_TEMP/lhci.log" | sed 's/\x1b\[[0-9;]*m//g; s/^/::error::Over its limit: /'
+          fi
+          node -e '
+            const fs = require("fs");
+            for (const f of fs.existsSync(".lighthouseci") ? fs.readdirSync(".lighthouseci") : []) {
+              if (!/^lhr-.*[.]json$/.test(f)) continue;
+              const r = JSON.parse(fs.readFileSync(".lighthouseci/" + f));
+              const v = (k) => +r.audits[k].numericValue.toFixed(3);
+              console.log("measured", r.requestedUrl, "performance", r.categories.performance.score,
+                "lcp", v("largest-contentful-paint"), "cls", v("cumulative-layout-shift"), "tbt", v("total-blocking-time"));
+            }'
+          exit $status
         working-directory: ./web
         env:
-          LHCI_GITHUB_APP_TOKEN: ${{ secrets.LHCI_GITHUB_APP_TOKEN }}
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/lighthouse
+          REDIS_URL: redis://localhost:6379/1
+          PGPASSWORD: postgres
 
       - name: Upload Lighthouse results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lighthouse-results
-          path: .lighthouseci/
+          path: web/.lighthouseci/
+          include-hidden-files: true
           retention-days: 3
         continue-on-error: true  # Don't fail if storage quota exceeded
 
