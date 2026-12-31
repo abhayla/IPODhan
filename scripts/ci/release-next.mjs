@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 
 import { activeHold, api as github, contains, HOLD_LABEL, runs, version as servedVersion } from '../deploy/staging-due.mjs';
 import { sizeOfRelease } from './release-brief.mjs';
-import { closedPullsSince, isAncestor, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
+import { closedPullsSince, isAncestor, prOfSubject, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
 import { cancelledByRevert, pickedFrom } from './release-picks.mjs';
 import { groupMembers } from './release-reviews.mjs';
 
@@ -22,17 +22,17 @@ const CHECK_WORKFLOWS = ['release-brief.yml', 'release-preflight.yml'];
 const git = (cwd, args) => execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).trim();
 const lines = (text) => text.split('\n').filter(Boolean);
 
-const STRONG = /^revert\b|^\s*(this )?reverts\b/im;
+const SAYS_REVERTS = /^\s*(this )?reverts\b/im;
 const PHRASE = /\brevert(s|ed)?\b|\btakes? .*\bout\b|\bleaves the release\b/i;
 
 /**
- * The changes main has taken out since `prodSha`: {on, by} = a version holding commit `on` must also hold `by`.
- * A revert of a take-out puts the change back and binds nothing; `on` = null means the target cannot be told, so
- * no version may stop short of `by`. Targets: "This reverts commit <sha>", or the shas and PR numbers named on the
- * line that says what is reverted or taken out.
+ * The changes main has taken out since `prodSha`: {on, by} = a version holding `on` must also hold `by`, both
+ * commits of main's own line. Every commit is read, so a revert inside a group merge counts. A revert of a take-out
+ * puts the change back and binds nothing; `on` = null means the target cannot be told, so no version may stop short
+ * of `by`. Targets: "This reverts commit <sha>", or the shas and PR numbers on the line that says what is taken out.
  */
-export function takeouts({ prodSha, trunk, pulls, cwd = process.cwd() }) {
-  const oldest = [...trunk].reverse();
+export function takeouts({ prodSha, head, pulls, cwd = process.cwd() }) {
+  const trunk = readCommits(prodSha, head, cwd).reverse();
   const full = (short) => {
     try {
       return git(cwd, ['rev-parse', '--verify', '--quiet', `${short}^{commit}`]);
@@ -40,33 +40,43 @@ export function takeouts({ prodSha, trunk, pulls, cwd = process.cwd() }) {
       return null;
     }
   };
-  // The first commit on main's line that holds a sha or a pull request; null when it is live already.
-  const holding = (sha) => (isAncestor(sha, prodSha, cwd) ? null : (oldest.find((u) => isAncestor(sha, u.sha, cwd))?.sha ?? null));
-  const holdingPr = (n) => {
-    const own = oldest.find((u) => u.pr === n)?.sha;
-    const head = pulls.find((p) => p.number === n)?.head?.sha;
-    return own ?? (head && full(head) ? holding(head) : null);
+  // The first commit on main's line that holds a commit; null when it is live already or not on the way to `head`.
+  const holding = (sha) => (isAncestor(sha, prodSha, cwd) ? null : (trunk.find((u) => isAncestor(sha, u.sha, cwd))?.sha ?? null));
+  const liveSubjects = () => lines(git(cwd, ['log', '--format=%s', prodSha]));
+  let live = null;
+  // The commit a pull request number stands for; undefined when nobody can tell.
+  const commitOfPr = (n) => {
+    const own = trunk.find((u) => u.pr === n)?.sha;
+    if (own) return own;
+    const sha = pulls.find((p) => p.number === n)?.head?.sha;
+    if (sha && full(sha)) return sha;
+    live ??= new Set(liveSubjects().map(prOfSubject));
+    return live.has(n) ? null : undefined;
   };
 
   const kind = new Map();
   const out = [];
-  for (const u of oldest) {
-    const message = git(cwd, ['log', '-1', '--format=%B', u.sha]);
+  for (const sha of lines(git(cwd, ['rev-list', '--topo-order', '--reverse', `${prodSha}..${head}`]))) {
+    const message = git(cwd, ['log', '-1', '--format=%B', sha]);
+    const subject = message.split('\n')[0];
     const exact = [...message.matchAll(/^This reverts commit ([0-9a-f]{40})/gm)].map((m) => m[1]);
     const said = message.split('\n').filter((l) => PHRASE.test(l)).join('\n');
     const shas = exact.length ? exact : (said.match(/\b[0-9a-f]{7,40}\b/g) ?? []).map(full).filter(Boolean);
-    const prs = exact.length ? [] : [...said.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])).filter((n) => n !== u.pr);
-    if (!shas.length && !prs.length) {
-      if (STRONG.test(message)) out.push({ on: null, by: u.sha });
-      continue;
-    }
-    for (const on of new Set([...shas.map(holding), ...prs.map(holdingPr)])) {
-      if (!on || on === u.sha) continue;
-      if (kind.get(on) === 'takeout') kind.set(u.sha, 'restore');
-      else {
-        kind.set(u.sha, 'takeout');
-        out.push({ on, by: u.sha });
+    const prs = exact.length ? [] : [...said.matchAll(/#(\d+)\b/g)].map((m) => Number(m[1])).filter((n) => n !== prOfSubject(subject));
+    const targets = [...shas, ...prs.map(commitOfPr)];
+    const by = holding(sha);
+    if (!by) continue;
+    const unknown = targets.includes(undefined) || (!targets.length && (/^revert\b/i.test(subject) || SAYS_REVERTS.test(message)));
+    if (unknown) out.push({ on: null, by });
+    for (const target of new Set(targets.filter(Boolean))) {
+      const on = holding(target);
+      if (kind.get(target) === 'takeout') {
+        kind.set(sha, 'restore');
+        continue;
       }
+      if (!on) continue;
+      kind.set(sha, 'takeout');
+      if (on !== by) out.push({ on, by });
     }
   }
   return out;
@@ -88,7 +98,7 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
   }
 
   const trunk = readCommits(prodSha, head, cwd);
-  const out = takeouts({ prodSha, trunk, pulls, cwd });
+  const out = takeouts({ prodSha, head, pulls, cwd });
 
   const sizeAt = (candidate) => {
     const units = readCommits(prodSha, candidate, cwd);
@@ -115,7 +125,8 @@ export function pickVersion({ prodSha, head, pulls, cwd = process.cwd() }) {
 
   const all = trunk.length ? sizeAt(head).fixes : [];
   const ordered = (ids) => [...ids].sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  if (!best) return all.length ? none(first ? first.lines.join('; ') : 'no commit on main holds the live changes without one main has taken out', ordered(all)) : none(null);
+  const unread = out.find((t) => t.on === null);
+  if (!best) return all.length ? none(unread ? `the revert in ${unread.by.slice(0, 12)} does not say what it takes out` : first ? first.lines.join('; ') : 'no commit on main holds the live changes without one main has taken out', ordered(all)) : none(null);
   const chosen = new Set(best.fixes);
   return { version: best.version, fixes: ordered(best.fixes), reader: best.reader.length > 0, waiting: ordered(all.filter((id) => !chosen.has(id))), blocked: null };
 }

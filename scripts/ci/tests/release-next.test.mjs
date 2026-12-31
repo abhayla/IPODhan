@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 
-import { checkRef, checksLost, decide, givenUp, inHand, pickVersion, readRecord, recordBody, start } from '../release-next.mjs';
+import { checkRef, checksLost, decide, givenUp, inHand, pickVersion, readRecord, recordBody, start, takeouts } from '../release-next.mjs';
 
 const NOW = Date.parse('2026-12-31T06:00:00Z');
 const READER = 'scraper/scripts/read_filing.py';
@@ -258,4 +258,35 @@ test('checks that were never built are started again', () => {
   assert.equal(checksLost({ ...at, runs: [{ ...run, status: 'in_progress' }] }), false);
   assert.equal(checksLost({ ...at, runs: [] }), true);
   assert.equal(checksLost({ ...at, runs: [], now: Date.parse(at.started) + 60_000 }), false);
+});
+
+test('a revert inside a group merge is read, and the version stops before the change it takes out', () => {
+  const r = repo();
+  const a = r.fix();
+  const bad = r.fix();
+  Array.from({ length: 11 }, () => r.fix());
+  r.git('checkout', '-qb', 'member');
+  r.git('revert', '--no-edit', bad.sha);
+  r.git('checkout', '-q', 'main');
+  r.git('merge', '-q', '--no-ff', '-m', 'Merge pull request #950 from x/group', 'member');
+  assert.equal(pick(r).version, a.sha);
+});
+
+test('a take-out naming a pull request nobody can find binds as unknown; one already live binds nothing', () => {
+  const r = repo();
+  r.fix();
+  const unit = () => ({ sha: r.git('rev-parse', 'HEAD') });
+  r.commit('web/x.ts', 'fix: x (#700)\n\nReverts the code of #999999.');
+  assert.deepEqual(takeouts({ prodSha: r.base, head: unit().sha, pulls: [], cwd: r.dir }).map((t) => t.on), [null]);
+  const live = r.fix();
+  r.commit('web/y.ts', `fix: y (#701)\n\nReverts the code of #${live.n}.`);
+  const got = takeouts({ prodSha: live.sha, head: unit().sha, pulls: [], cwd: r.dir });
+  assert.deepEqual(got, []);
+});
+
+test('a normal change whose body starts a line with Revert is not a take-out', () => {
+  const r = repo();
+  r.fix();
+  r.commit('web/x.ts', 'fix: x (#700)\n\nRevert this PR to roll back.');
+  assert.deepEqual(takeouts({ prodSha: r.base, head: r.git('rev-parse', 'HEAD'), pulls: [], cwd: r.dir }), []);
 });
