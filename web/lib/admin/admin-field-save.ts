@@ -32,6 +32,7 @@ import {
 } from '@/lib/cache/cache-keys';
 import { invalidateIPOCaches } from '@/lib/cache/ipo-cache-invalidation';
 import { revalidateForSlugs } from '@/lib/services/page-revalidation-service';
+import { getIntermediariesKey } from '@ipodhan/shared/repositories/ipo-intermediaries-repository';
 
 /**
  * M3 (F-171): the exact cache keys a save in each admin-writable table leaves stale, beyond the IPO's
@@ -49,6 +50,7 @@ export const TABLE_CACHE_KEYS: Record<string, (ipoId: string) => string[]> = {
   ipo_scores: (id) => [getIPOScoreKey(id)],
   peer_companies: (id) => [getPeerCompaniesKey(id)],
   documents: (id) => [getDocumentsKey(id)],
+  ipo_intermediaries: (id) => [getIntermediariesKey(id)],
 };
 
 /**
