@@ -5,7 +5,7 @@
  * Features:
  * - IPO-level lock check (master lock)
  * - Field-level protection check
- * - Caching with Redis (1h TTL)
+ * - IPO lock cached in Redis (1h); field holds are read from the database every time
  * - Graceful degradation if Redis unavailable
  * - Dependency injection for database and Redis
  */
@@ -124,8 +124,6 @@ export class FieldProtectionService {
     tableName: string,
     fieldName: string
   ): Promise<FieldProtectionStatus> {
-    const cacheKey = `protection:field:${ipoId}:${tableName}:${fieldName}`;
-
     // Check IPO-level lock first (master lock overrides everything)
     const ipoLocked = await this.isIPOLocked(ipoId);
     if (ipoLocked) {
@@ -138,18 +136,9 @@ export class FieldProtectionService {
       };
     }
 
-    // Try cache if Redis available
-    if (this.redis) {
-      try {
-        const cached = await this.redis.get(cacheKey);
-        if (cached !== null) {
-          return JSON.parse(cached);
-        }
-      } catch (error) {
-        console.warn('[FieldProtection] Redis error, falling back to database:', error);
-      }
-    }
-
+    // Never cached (W8-04): holds are set and cleared by many writers (admin save, relaunch clear,
+    // exchange override, repair SQL), and a stored answer older than any of them either overwrites an
+    // admin value or keeps a released one blank. One indexed read per field.
     // Query database
     const result = await this.db
       .select()
@@ -175,15 +164,6 @@ export class FieldProtectionService {
 
     if (status.isProtected) {
       status.reason = status.autoProtected ? 'auto_protected' : 'field_protected';
-    }
-
-    // Cache result if Redis available
-    if (this.redis) {
-      try {
-        await this.redis.setex(cacheKey, PROTECTION_CACHE_TTL, JSON.stringify(status));
-      } catch (error) {
-        // Silent fail
-      }
     }
 
     return status;
