@@ -248,6 +248,7 @@ export function makeChittorgarhOfferFillDeps(args: {
       if (id === null) return false;
       // Names the snapshot, so the page can say this one figure is Chittorgarh's, and as on when.
       const prior = await fieldSources.findByField(c.ipoId, 'subscriptions', 'totalSubscription');
+      // app-clock-ok: lineage note of when the page was read, never ordered against a database time
       await mark(fieldSources, c, 'subscriptions', 'totalSubscription', reading.totalSubscription, fetchedAt, ownReadingLineage(prior, id, { method: CHITTORGARH_FILL_METHOD, url: c.verifierUrl, fetchedAt: fetchedAt.toISOString(), snapshotId: id, asOn: reading.timestamp }) as Record<string, unknown>);
       return true;
     },
