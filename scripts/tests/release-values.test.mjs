@@ -15,6 +15,7 @@ import {
   pageFlags,
   diffCells, filingLines, findInFiling, holdsBack, judge, pageCells, readSecondOpinion, renderReport, ruleFindings, secondOpinionText,
   summarize, withheldRows,
+  SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, liveOnTest, snapshotScope, toJudge,
 } from '../lib/release-values.mjs';
 
 const socialWorth = {
@@ -349,4 +350,197 @@ test('a stored copy standing in for a zip says only that file was read', async (
   writeFileSync(join(copiesDir, `${sha(PDF)}.pdf`), PDF);
   const got = await readFilings('x', zipDoc(sha(PDF)), { cacheDir, copiesDir, fetchDoc: timeout, toText });
   assert.match(got.fromCopy[0].note, /only that file of the zip was read/);
+});
+
+// ---- Row W14-11 (requirement 14.9): the test site before the deploy against after its data run.
+
+const LIVE = '02a4d72bedc';
+const CAND = '8606789122e';
+const NOW = Date.parse('2027-01-01T06:00:00Z');
+const TEST = 'https://staging.ipodhan.com';
+const detail = (over = {}) => ({
+  ipo: { status: 'OPEN', priceRangeMax: 120, lotSize: 1200, closeDate: '2027-01-04', ...over.ipo },
+  ipoDetails: { minInvestment: 144000, ...over.ipoDetails },
+  financialData: { peRatio: '16.40', ...over.financialData },
+  ...(over.subscriptions && { subscriptions: over.subscriptions }),
+  page: over.page ?? {},
+});
+// One of each board: mainboard, NSE SME, BSE SME.
+const boards = ['integris-medtech-ltd', 'yogiraj-powertech-ltd', 'shree-balajee-tapes-ltd'];
+const shot = (version, takenAt, details = {}) => ({
+  [SNAPSHOT_META]: { base: TEST, version, takenAt },
+  ...Object.fromEntries(boards.map((s) => [s, details[s] ?? detail()])),
+});
+const good = () => ({ before: shot(LIVE, '2027-01-01T04:00:00Z'), after: shot(CAND, '2027-01-01T05:30:00Z'), candidate: `${CAND}0000`, live: LIVE, testBase: TEST, required: boards, now: NOW });
+const judged = (before, after) => deployChanges(before, after).map((c) => {
+  const blank = c.change === 'blanked';
+  const d = blank ? before : after;
+  return { ...c, ...judge({ key: c.key, value: blank ? c.before : c.after, detail: d, rules: ruleFindings(d) }) };
+});
+const failKeys = (before, after) => judged(before, after).filter(deployFails).map((r) => r.key);
+
+test('a value the deploy blanks fails, on mainboard, NSE SME and BSE SME', () => {
+  for (const slug of boards) {
+    const after = detail({ financialData: { peRatio: null } });
+    assert.deepEqual(failKeys(detail(), after), ['financialData.peRatio'], slug);
+  }
+});
+
+test('a planted wrong value the data run writes fails', () => {
+  const after = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(failKeys(detail(), after), ['ipoDetails.minInvestment']);
+});
+
+test('an unchanged cell the release turns wrong through another cell fails', () => {
+  const after = detail({ ipo: { lotSize: 1000 } });
+  assert.deepEqual(failKeys(detail(), after), ['ipoDetails.minInvestment']);
+});
+
+test('a difference that was there before the deploy does not fail and is not to judge', () => {
+  const old = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(judged(old, old), []);
+});
+
+test('a value changed from wrong to right passes, and a wrong value blanked passes', () => {
+  const wrong = detail({ ipoDetails: { minInvestment: 100 } });
+  assert.deepEqual(failKeys(wrong, detail()), []);
+  assert.deepEqual(failKeys(wrong, detail({ ipoDetails: { minInvestment: null } })), []);
+});
+
+test('a changed value with no proven source is listed to judge, not passed silently', () => {
+  const rows = judged(detail(), detail({ financialData: { peRatio: '18.10' } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['financialData.peRatio']);
+});
+
+test('subscription lost on the same test site is a loss, not a stale reading', () => {
+  const before = detail({ subscriptions: [{ timestamp: '2026-12-31T10:00:00Z', totalSubscription: '4.01' }] });
+  assert.deepEqual(failKeys(before, detail()), ['subscription.totalSubscription']);
+});
+
+test('a complete pair of snapshots has no problem', () => {
+  assert.deepEqual(deployProblems(good()), []);
+});
+
+test('a missing, stale, foreign or incomplete snapshot is never a pass, each with its reason', () => {
+  const why = (change) => deployProblems({ ...good(), ...change }).join(' | ');
+  assert.match(why({ before: null }), /no snapshot of the test site taken before the deploy/);
+  assert.match(why({ before: { [boards[0]]: detail() } }), /records no version/);
+  assert.match(why({ before: shot(CAND, '2027-01-01T04:00:00Z') }), /served 8606789122e, not the live version/);
+  assert.match(why({ before: shot('31afcae37f5', '2027-01-01T04:00:00Z') }), /not the live version/);
+  assert.match(why({ before: shot(LIVE, '2026-12-30T04:00:00Z') }), /older than 24 h/);
+  assert.match(why({ after: shot(LIVE, '2027-01-01T05:30:00Z') }), /not the version under release/);
+  assert.match(why({ before: shot(LIVE, '2027-01-01T05:45:00Z') }), /not taken after/);
+  assert.match(why({ testBase: 'https://ipodhan.com' }), /not from https:\/\/ipodhan\.com/);
+  assert.match(why({ required: [...boards, 'new-ipo'] }), /new-ipo: missing from the snapshot before/);
+  assert.match(why({ required: [] }), /no open, upcoming/);
+  const noPage = good();
+  delete noPage.after[boards[2]].page;
+  assert.match(deployProblems(noPage).join(), /shree-balajee-tapes-ltd: missing from the reading after \(page\)/);
+});
+
+test('the IPOs the gate needs are open, upcoming and closed within 7 days, whatever their status now', () => {
+  const rows = [
+    { slug: 'o', status: 'OPEN' }, { slug: 'u', status: 'UPCOMING' },
+    { slug: 'c7', status: 'CLOSED', closeDate: '2026-12-25' }, { slug: 'l', status: 'LISTED', closeDate: '2026-12-28' },
+    { slug: 'old', status: 'LISTED', closeDate: '2026-12-15' },
+  ];
+  assert.deepEqual(rows.filter((r) => inReleaseScope(r, '2027-01-01')).map((r) => r.slug), ['o', 'u', 'c7', 'l']);
+});
+
+test('the script refuses a missing before snapshot with a plain reason and a non-zero exit', async () => {
+  const server = createServer((req, res) => {
+    const body = req.url.startsWith('/api/version') ? { data: { sha: LIVE } } : req.url.startsWith('/api/ipos?') ? { data: [] } : null;
+    res.statusCode = body ? 200 : 404;
+    res.end(JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const dir = mkdtempSync(join(tmpdir(), 'deploy-'));
+  try {
+    const run = promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--prod', base, '--staging', base,
+      '--test-before', join(dir, 'none.json'), '--candidate', CAND, '--out', join(dir, 'out'), '--gate']);
+    await assert.rejects(run, (e) => e.code === 2 && /no snapshot of the test site taken before the deploy/.test(e.stderr));
+  } finally {
+    server.close();
+  }
+});
+
+test('an IPO that was in scope before the deploy stays required, so one the data run removes is never a pass', () => {
+  const before = shot(LIVE, '2027-01-01T04:00:00Z');
+  before['old-ipo'] = { ipo: { status: 'LISTED', closeDate: '2026-12-09' } };
+  assert.deepEqual(snapshotScope(before), boards);
+  assert.deepEqual(snapshotScope(null), []);
+});
+
+// ---- review 20270101-R-W14-11-1: four blockers
+test('B1: a document link, a valuation figure or the company name lost on the test site fails', () => {
+  const full = {
+    ...detail(), ipo: { ...detail().ipo, companyName: 'Oswal Cables' },
+    documents: [{ type: 'DRHP', sequenceNumber: 1, isActive: true, url: 'https://www.sebi.gov.in/a.PDF', sha256: 'ab', extractedAt: '2026-12-26' }],
+    valuationFigures: [{ fiscalYear: 2025, basis: 'RESTATED', periodEnd: '2025-03-31', pat: '297.72', nav: '5.74' }],
+  };
+  const emptied = { ...full, ipo: { ...full.ipo, companyName: 'Oswal' }, documents: [], valuationFigures: [] };
+  assert.deepEqual(failKeys(full, emptied).sort(), ['document[DRHP].urls', 'valuation[2025 RESTATED 2025-03-31].nav', 'valuation[2025 RESTATED 2025-03-31].pat']);
+  assert.ok(judged(full, emptied).some((r) => r.key === 'ipo.companyName'));
+  assert.deepEqual(judged(full, { ...full, documents: [{ ...full.documents[0], extractedAt: '2027-01-01' }] }), []);
+});
+
+test('B2: a correct cell blanked beside another wrong one fails, and a blank that passes is listed', () => {
+  const before = detail({ ipo: { issueSize: 10 }, ipoDetails: { freshIssue: 500, ofsIssue: 300 } });
+  const after = detail({ ipo: { issueSize: 10 }, ipoDetails: { freshIssue: null, ofsIssue: null } });
+  assert.deepEqual(failKeys(before, after), ['ipoDetails.freshIssue', 'ipoDetails.ofsIssue']);
+  const wrong = detail({ ipoDetails: { minInvestment: 100 } });
+  const rows = judged(wrong, detail({ ipoDetails: { minInvestment: null } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['ipoDetails.minInvestment']);
+});
+
+test('B4: a cell that already broke its rule before the deploy and only moved is to judge, not a fail', () => {
+  const rows = judged(detail({ ipoDetails: { minInvestment: 100 } }), detail({ ipoDetails: { minInvestment: 200 } }));
+  assert.equal(rows.filter(deployFails).length, 0);
+  assert.deepEqual(toJudge(rows).map((r) => r.key), ['ipoDetails.minInvestment']);
+});
+
+test('B3: an IPO the live site names by another slug is required under the test site slug', () => {
+  const live = [
+    { slug: 'anjali-labtech', isin: 'INE000A01011', companyName: 'Anjali Labtech Ltd' },
+    { slug: 'no-isin', companyName: 'Priyanka Foods Limited' },
+    { slug: 'same', companyName: 'Same' },
+    { slug: 'live-only', companyName: 'Live Only Ltd' },
+  ];
+  const testRows = [
+    { slug: 'anjali-labtech-ltd', isin: 'INE000A01011', companyName: 'Anjali Labtech' },
+    { slug: 'priyanka-foods-ltd', companyName: 'Priyanka Foods Ltd.' },
+    { slug: 'same', companyName: 'Same' },
+  ];
+  assert.deepEqual(liveOnTest(live, testRows), ['anjali-labtech-ltd', 'priyanka-foods-ltd', 'same', 'live-only']);
+});
+
+test('B3: a withdrawn IPO that closed this week is saved by --snapshot, so it can be required', async () => {
+  const row = { slug: 'w-ltd', status: 'WITHDRAWN', closeDate: new Date(Date.now() - 86_400_000).toISOString().slice(0, 10) };
+  const server = createServer((req, res) => {
+    const u = req.url.split('?')[0];
+    const body = u === '/api/version' ? { data: { sha: LIVE } } : u === '/api/ipos' ? { data: [row] } : u === '/api/ipos/w-ltd' ? { ipo: row } : u === '/ipos/w-ltd' ? '<html></html>' : null;
+    res.statusCode = body ? 200 : 404;
+    res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  });
+  await new Promise((r) => server.listen(0, r));
+  const file = join(mkdtempSync(join(tmpdir(), 'snap-')), 'b.json');
+  try {
+    await promisify(execFile)(process.execPath, ['scripts/audit-release-values.mjs', '--snapshot', file, '--prod', `http://127.0.0.1:${server.address().port}`]);
+    assert.ok(JSON.parse(readFileSync(file, 'utf8'))['w-ltd']);
+  } finally {
+    server.close();
+  }
+});
+
+test('B1 again: two links of one document type are both watched, one lost or replaced is listed, the last lost fails', () => {
+  const ad = (url) => ({ type: 'PRICE_BAND_AD', sequenceNumber: 1, isActive: true, url });
+  const two = { ...detail(), documents: [ad('https://a/1.pdf'), ad('https://a/2.pdf')] };
+  const listedKeys = (after) => judged(two, after).map((r) => r.key);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/2.pdf')] }), ['document[PRICE_BAND_AD].urls']);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/wrong.pdf'), ad('https://a/2.pdf')] }), ['document[PRICE_BAND_AD].urls']);
+  assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/2.pdf'), ad('https://a/1.pdf')] }), []);
+  assert.deepEqual(failKeys(two, { ...two, documents: [] }), ['document[PRICE_BAND_AD].urls']);
 });
