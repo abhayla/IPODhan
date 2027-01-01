@@ -81,3 +81,10 @@ test('--now that cannot be parsed exits 2 instead of reading every workflow as f
 test('the test-site update workflow is watched for staleness', () => {
   assert.equal(WATCHED.find((w) => w.file === 'staging-auto.yml')?.maxAgeHours, 26);
 });
+
+test('an entry that names an event ignores runs started another way', async () => {
+  const runs = [{ conclusion: 'success', created_at: hAgo(1), event: 'workflow_dispatch' }, { conclusion: 'success', created_at: hAgo(40), event: 'schedule' }];
+  const { lines, bad } = await checkAll({ now: NOW, watched: [{ file: 'test.yml', maxAgeHours: 26, event: 'schedule' }], fetchRuns: async () => runs });
+  assert.equal(bad, 1);
+  assert.match(lines[0], /^STALE test\.yml.*40\.0 h old/);
+});
