@@ -5,6 +5,10 @@
  */
 
 import { test, expect } from '@playwright/test';
+import { waitForHydration } from './support/hydration';
+import {
+  SEARCH, expectOnlyYear, historyRows, listingGains, openHistoryFilters, pickOldestYear, shownCount,
+} from './support/history';
 
 test.describe('Historical IPOs Page', () => {
   test.beforeEach(async ({ page }) => {
@@ -28,23 +32,8 @@ test.describe('Historical IPOs Page', () => {
   });
 
   test('applies year filter and sees filtered results', async ({ page }) => {
-    // Wait for initial load
-    await page.waitForLoadState('networkidle');
-
-    // On desktop, filters are in sidebar
-    if (await page.locator('.lg\\:block').first().isVisible()) {
-      await page.getByRole('checkbox', { name: '2024' }).click();
-    } else {
-      // On mobile, open filter drawer
-      await page.getByRole('button', { name: /Filters/i }).click();
-      await page.getByRole('checkbox', { name: '2024' }).click();
-    }
-
-    // Wait for results to update
-    await page.waitForLoadState('networkidle');
-
-    // Check URL contains year filter
-    await expect(page).toHaveURL(/year=2024/);
+    const year = await pickOldestYear(page);
+    await expectOnlyYear(page, year);
   });
 
   test('applies sector filter and sees filtered results', async ({ page }) => {
@@ -63,17 +52,14 @@ test.describe('Historical IPOs Page', () => {
   });
 
   test('applies performance filter for positive gains', async ({ page }) => {
-    await page.waitForLoadState('networkidle');
+    await openHistoryFilters(page);
+    await page.getByRole('radio', { name: 'Listed in gain' }).click();
 
-    if (await page.locator('.lg\\:block').first().isVisible()) {
-      await page.getByRole('radio', { name: /Positive Gains/i }).click();
-    } else {
-      await page.getByRole('button', { name: /Filters/i }).click();
-      await page.getByRole('radio', { name: /Positive Gains/i }).click();
-    }
-
-    await page.waitForLoadState('networkidle');
     await expect(page).toHaveURL(/performance=Positive/);
+    await expect(page.getByText(/^Showing .*\(filtered\)/)).toBeVisible();
+    const gains = await listingGains(page);
+    expect(gains.length).toBeGreaterThan(0);
+    expect(gains.every((g) => g >= 0)).toBe(true);
   });
 
   test('searches by company name', async ({ page }) => {
@@ -88,13 +74,15 @@ test.describe('Historical IPOs Page', () => {
   });
 
   test('sorts by listing gain percentage', async ({ page }) => {
-    await page.waitForLoadState('networkidle');
-
-    // Click on "Listing Gain %" column header to sort
-    await page.getByRole('columnheader', { name: /Listing Gain %/i }).click();
-    await page.waitForLoadState('networkidle');
+    await waitForHydration(page, 'th');
+    await page.locator('th', { hasText: 'Listing gain %' }).click();
 
     await expect(page).toHaveURL(/sort=listing_gain/);
+    await expect(async () => {
+      const gains = await listingGains(page);
+      expect(gains.length).toBeGreaterThan(1);
+      expect(gains).toEqual([...gains].sort((a, b) => b - a));
+    }).toPass();
   });
 
   test('navigates to page 2 using pagination', async ({ page }) => {
@@ -121,21 +109,13 @@ test.describe('Historical IPOs Page', () => {
   });
 
   test('clears all filters using clear button', async ({ page }) => {
-    await page.waitForLoadState('networkidle');
+    const before = await shownCount(page);
+    await pickOldestYear(page);
+    await page.getByRole('button', { name: 'Clear All Filters' }).click();
 
-    // Apply a filter first
-    if (await page.locator('.lg\\:block').first().isVisible()) {
-      await page.getByRole('checkbox', { name: '2024' }).click();
-      await page.waitForTimeout(500);
-
-      // Click clear filters button
-      const clearButton = page.getByRole('button', { name: /Clear/i });
-      if (await clearButton.isVisible()) {
-        await clearButton.click();
-        await page.waitForLoadState('networkidle');
-        await expect(page).toHaveURL('/history');
-      }
-    }
+    await expect(page).toHaveURL(/\/history$/);
+    await expect(page.getByText(/\(filtered\)/)).toHaveCount(0);
+    await expect.poll(() => shownCount(page)).toBe(before);
   });
 
   test('displays card layout on mobile viewport', async ({ page }) => {
@@ -167,16 +147,10 @@ test.describe('Historical IPOs Page', () => {
   });
 
   test('shows empty state when no results match filters', async ({ page }) => {
-    // Apply filters that likely return no results
-    const searchInput = page.getByPlaceholder('Search by company name...');
-    await searchInput.fill('XYZ_NONEXISTENT_COMPANY_12345');
-    await page.waitForTimeout(600);
-    await page.waitForLoadState('networkidle');
+    await waitForHydration(page, SEARCH);
+    await page.getByPlaceholder('Search by company name...').fill('XYZ_NONEXISTENT_COMPANY_12345');
 
-    // Check for empty state message
-    const emptyMessage = page.getByText(/No historical IPOs/i);
-    if (await emptyMessage.isVisible()) {
-      await expect(emptyMessage).toBeVisible();
-    }
+    await expect(page.getByRole('heading', { name: 'No Historical IPOs Found' })).toBeVisible();
+    await expect(historyRows(page)).toHaveCount(0);
   });
 });
