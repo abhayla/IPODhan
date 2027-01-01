@@ -46,6 +46,7 @@ const NOT_PAGE_FIELDS: Readonly<Record<string, string>> = {
 
 /** Columns added since then that no page block shows, each with why. */
 const NOT_SHOWN_COLUMNS: Readonly<Record<string, string>> = {
+  'write_path_rule_changes.field_key': 'which field an admin changed the source order of; the admin change list only, never a page (requirement 8.7)',
   'subscriptions.nii_may_include_market_maker': 'a mark, not a figure: it prints the market maker note under the NII bids, which subscriptions share counts own (OD-397)',
   'ipo_valuation.holding_post_pct_at_floor': 'rendered by the promoter holding card as a floor to cap range until the price is fixed, not by a key-facts block',
   'ipo_valuation.holding_post_pct_at_cap': 'rendered by the promoter holding card as a floor to cap range until the price is fixed, not by a key-facts block',
