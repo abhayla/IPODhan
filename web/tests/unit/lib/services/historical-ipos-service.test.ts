@@ -21,6 +21,9 @@ vi.mock('@/lib/repositories/listing-performance-repository', () => ({
 
 import { getHistoricalIPOsData } from '@/lib/services/historical-ipos-service';
 
+/** Inside the 90-day price window (requirement 10.7), where a fresh quote can exist. */
+const RECENT_LISTING = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
+
 describe('getHistoricalIPOsData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -34,7 +37,7 @@ describe('getHistoricalIPOsData', () => {
           companyName: 'Real Historical Co Ltd',
           slug: 'real-historical-co-ltd',
           segment: 'MAINBOARD',
-          listingDate: '2026-01-10',
+          listingDate: RECENT_LISTING,
           issuePrice: '120.00',
           listingClose: '130.50',
           listingGainPercent: 8.75,

@@ -249,7 +249,8 @@ export class ListingPerformanceRepository
         }
         if (Object.keys(taken).length === 0) return [] as string[];
         // The headline is worked from what is really stored, never from a refused quote.
-        const served = servedCurrentQuotes({ ...cur, ...taken }, now);
+        // The job writes only inside its window (chosen from ipos.listing_date), so no window applies here.
+        const served = servedCurrentQuotes({ ...cur, ...taken, listingDate: null }, now);
         const issue = cur.issuePrice === null ? null : Number(cur.issuePrice);
         const headline = await filterPatchUnderHold(tx as never, ipoId, 'listing_performance', {
           currentPrice: served.price,

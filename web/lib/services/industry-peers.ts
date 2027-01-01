@@ -65,7 +65,7 @@ async function queryIndustryPeers(sector: string, now: Date): Promise<IndustryPe
         listingDate: ipo.listingDate as string,
         peRatio,
         listingDayGain: numberOrNull(servedListingDay(listing)?.listingGainPercent),
-        currentGain: numberOrNull(servedCurrentQuotes(listing && { ...listing, heldPrice }, now).gainPercent),
+        currentGain: numberOrNull(servedCurrentQuotes(listing && { ...listing, heldPrice, listingDate: ipo.listingDate }, now).gainPercent),
       };
     })
   );
