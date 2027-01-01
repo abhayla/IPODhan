@@ -36,6 +36,8 @@ export interface HoldingRefusal {
   url: string;
   at: string;
   times: number;
+  /** This refusal has already failed a run, so it does not fail another. */
+  alarmed?: true;
 }
 
 export interface StoredHolding {
@@ -96,8 +98,9 @@ export function recordHoldingRefusal(c: HoldingCandidate, url: string, at: strin
   return pendingHoldingColumns(c).map((column) => {
     const value = c.columns[column].value as string;
     const last = (c.columns[column].lineage as { holdingRefusal?: HoldingRefusal } | null)?.holdingRefusal;
-    const times = (last && Number(last.value) === Number(value) ? last.times : 0) + 1;
-    return { column, refusal: { value, url, at, times } };
+    const same = last && Number(last.value) === Number(value) ? last : undefined;
+    const alarmed = same?.alarmed ? { alarmed: same.alarmed } : {};
+    return { column, refusal: { value, url, at, times: (same?.times ?? 0) + 1, ...alarmed } };
   });
 }
 
@@ -209,8 +212,9 @@ type Marks = ReturnType<typeof decideHoldingCheck>;
 
 export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCycle = HOLDING_PAGES_PER_CYCLE) {
   const summary = {
-    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, refused: [] as string[], failed: [] as string[], alarms: [] as string[],
+    waiting: 0, checked: 0, agrees: 0, differs: 0, noPage: 0, pending: 0, refused: [] as string[], failed: [] as string[], alarms: [] as string[], alarmRefusals: false,
   };
+  const refusedNow: Array<{ c: HoldingCandidate; refusals: RefusalRecords }> = [];
   const candidates = await deps.loadCandidates();
   const unproven = (c: HoldingCandidate) => pendingHoldingColumns(c).some((column) => !isProven(c, column));
   const waiting = candidates.filter((c) => pendingHoldingColumns(c).length > 0);
@@ -248,7 +252,9 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
     if (isRefused(page)) {
       summary.refused.push(c.slug);
       await deps.markTried(c.ipoId);
-      await deps.writeRefusal(c, recordHoldingRefusal(c, page.refused, deps.now()));
+      const refusals = recordHoldingRefusal(c, page.refused, deps.now());
+      await deps.writeRefusal(c, refusals);
+      refusedNow.push({ c, refusals });
       continue;
     }
     const marks = decideHoldingCheck(c, page, deps.now());
@@ -283,6 +289,15 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
       `${uncounted.length} with a missing or differing figure not counted, no compared page still reads: ${uncounted.join(', ')}`
     );
   }
+  // 2A.5: a run that compared nothing fails once for each refused IPO. A refusal has no last try, so failing on every
+  // repeat would fail the job in every slot and use up the day's only alert for it.
+  const news = (r: RefusalRecords) => r.some(({ refusal }) => !refusal.alarmed);
+  if (summary.checked > 0 && summary.refused.length === summary.checked && refusedNow.some((x) => news(x.refusals))) {
+    summary.alarmRefusals = true;
+    for (const { c, refusals } of refusedNow) {
+      await deps.writeRefusal(c, refusals.map(({ column, refusal }) => ({ column, refusal: { ...refusal, alarmed: true } })));
+    }
+  }
   deps.logger.info(summary, 'promoter holding check complete');
   return summary;
 }
@@ -291,19 +306,22 @@ export function holdingCheckStepResult(summary: {
   checked: number;
   failed: string[];
   refused?: string[];
+  alarmRefusals?: boolean;
   alarms?: string[];
 }): { success: boolean; errors?: string[] } {
   // A kept value is our own, proven by the filing: a remark on a completed run, never a failed one (1.14).
   const alarms = summary.alarms ?? [];
-  if (alarms.length > 0) noteJobRemark(`promoter holding check kept our value: ${alarms.join('; ')}`);
   const refused = summary.refused ?? [];
-  // 2A.5: a run that could compare nothing is a failed run. The names come first: the alert cuts a long reason.
-  if (summary.checked > 0 && refused.length === summary.checked) {
-    const uncompared = `promoter holding check: every page asked was refused, ${refused.length} not compared: ${refused.join(', ')}`;
-    return { success: false, errors: [uncompared, ...alarms] };
-  }
+  const allRefused = summary.checked > 0 && refused.length === summary.checked;
+  // The names come first: the alert cuts a long reason.
+  const uncompared = `refused, not compared (${refused.length}): ${refused.join(', ')}`;
+  const remarks = alarms.length > 0 ? [`promoter holding check kept our value: ${alarms.join('; ')}`] : [];
+  if (allRefused && !summary.alarmRefusals) remarks.unshift(`every page ${uncompared}`);
+  if (remarks.length > 0) noteJobRemark(remarks.join('; '));
+  if (summary.alarmRefusals) return { success: false, errors: [`every page ${uncompared}`, ...alarms] };
   if (summary.failed.length === 0) return { success: true };
-  const problems = [...summary.failed, ...alarms];
+  const named = refused.length > 0 ? [uncompared] : [];
+  const problems = [...named, ...summary.failed, ...alarms];
   return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 

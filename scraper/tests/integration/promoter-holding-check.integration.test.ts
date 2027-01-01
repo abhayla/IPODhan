@@ -88,13 +88,16 @@ describe.skipIf(!process.env.DATABASE_URL)('promoter holding check on real Postg
           fetchHtml: async () => page + table,
           pageIsOwn: async (_id, url) => url === KNOWN,
         });
-        expect(holdingCheckStepResult(summary)).toMatchObject({ success: false, errors: [expect.stringContaining('1 not compared: ')] });
+        // The first run fails; the stored mark keeps the repeats from failing the job again.
+        expect(holdingCheckStepResult(summary)).toMatchObject(
+          cycle === 0 ? { success: false, errors: [expect.stringContaining('refused, not compared (1): ')] } : { success: true }
+        );
       }
       const after = await candidate();
       expect(pendingHoldingColumns(after)).toEqual(['promoterHoldingPreIssue', 'promoterHoldingPostIssue']);
       for (const row of await sources()) {
         expect(row.dataLineage).not.toHaveProperty('holdingCheck');
-        expect(row.dataLineage).toMatchObject({ holdingRefusal: { times: 3 } });
+        expect(row.dataLineage).toMatchObject({ holdingRefusal: { times: 3, alarmed: true } });
       }
       expect((await sources()).find((r) => r.fieldName === 'promoterHoldingPreIssue')).toMatchObject({ source: 'DRHP', confidence: 90 });
     }
