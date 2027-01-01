@@ -48,12 +48,14 @@ export default function DynamicAdminPage() {
   // Compute enableProtection using useMemo to avoid timing issues
   const computedIpoId = useMemo(() => {
     if (isCreateMode || !recordData) return null;
-    return tableName === 'ipos' ? recordData.id : recordData.ipoId;
+    // The record arrives keyed as the form names it (`ipo_id`).
+    return tableName === 'ipos' ? recordData.id : recordData.ipo_id;
   }, [tableName, isCreateMode, recordData]);
 
+  // Offered only where a single field can be held: the record came with version tokens.
   const enableProtection = useMemo(() => {
-    return !isCreateMode && !!computedIpoId;
-  }, [isCreateMode, computedIpoId]);
+    return !isCreateMode && !!computedIpoId && !!fieldVersions;
+  }, [isCreateMode, computedIpoId, fieldVersions]);
 
   // Load table metadata
   useEffect(() => {
@@ -97,6 +99,7 @@ export default function DynamicAdminPage() {
           // label/validation on issue_size.
           setRecordData(response.data);
           setFieldVersions(response.versions);
+          setProtectedFields(new Set(response.heldFields ?? []));
         } else {
           throw new Error(response.error || 'Failed to load record');
         }
@@ -110,36 +113,6 @@ export default function DynamicAdminPage() {
 
     loadRecord();
   }, [tableName, recordId, isCreateMode, tableMetadata]);
-
-  // Load field protection data
-  useEffect(() => {
-    const loadProtectedFields = async () => {
-      console.log('[Field Protection] useEffect triggered', { isCreateMode, hasComputedIpoId: !!computedIpoId, tableName });
-
-      if (!computedIpoId) {
-        console.log('[Field Protection] Skipping - no computed IPO ID');
-        return;
-      }
-
-      try {
-        console.log('[Field Protection] Fetching protection data for IPO:', computedIpoId);
-        const response = await adminGet(`/api/admin/protection/fields/${computedIpoId}`);
-        console.log('[Field Protection] Response:', response);
-
-        if (response.success && response.data && response.data.protections) {
-          const protectedFieldNames = response.data.protections
-            .filter((field: any) => field.tableName === tableName && field.isProtected)
-            .map((field: any) => field.fieldName);
-          console.log('[Field Protection] Protected fields:', protectedFieldNames);
-          setProtectedFields(new Set(protectedFieldNames));
-        }
-      } catch (err) {
-        console.error('[Field Protection] Failed to load protected fields:', err);
-      }
-    };
-
-    loadProtectedFields();
-  }, [tableName, computedIpoId]);
 
   // Handle form submission
   const handleSubmit = async (data: Record<string, any>) => {
@@ -223,35 +196,31 @@ export default function DynamicAdminPage() {
       return;
     }
 
+    // The token this field was loaded with: a value that changed since is refused, not held.
+    const property = fieldName.replace(/_([a-z])/g, (_, l: string) => l.toUpperCase());
     try {
       const response = await adminPost('/api/admin/protection/fields/bulk', {
         ipoId: computedIpoId,
         tableName: tableName,
         fieldNames: [fieldName],
+        versions: { [fieldName]: fieldVersions?.[property] },
         isProtected: isProtected
       });
 
-      if (response.success) {
-        // Update local state
-        setProtectedFields(prev => {
-          const updated = new Set(prev);
-          if (isProtected) {
-            updated.add(fieldName);
-          } else {
-            updated.delete(fieldName);
-          }
-          return updated;
-        });
-      } else {
-        throw new Error(response.error || 'Failed to update field protection');
-      }
+      if (!response.success) throw new Error(response.error || 'Failed to update field protection');
+      const held = response.data?.saved?.find((f: { fieldName: string }) => f.fieldName === fieldName);
+      if (!held) throw new Error(response.message || `${fieldName} was not protected`);
+      // Show what the database holds now, and keep this field's new token. The other fields keep the
+      // token they were loaded with, so the optimistic lock still covers them.
+      const stored = await adminGet(`/api/admin/dynamic/${tableName}/${recordId}`);
+      setProtectedFields(new Set(stored.heldFields ?? []));
+      setFieldVersions(prev => ({ ...prev, [property]: held.version }));
     } catch (err) {
       console.error('Protection toggle error:', err);
       throw err;
     }
   };
 
-  // Handle record deletion
   const handleDelete = async () => {
     if (!confirm('Are you sure you want to delete this record? This action cannot be undone.')) {
       return;
@@ -341,10 +310,10 @@ export default function DynamicAdminPage() {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
           {/* Breadcrumb Navigation */}
           <div className="mb-4">
-            <Breadcrumb />
+            <Breadcrumb className="flex-wrap gap-y-1" />
           </div>
 
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-3">
             <div>
               <h1 className="text-2xl font-bold text-gray-900">
                 Dynamic Admin System
@@ -364,9 +333,9 @@ export default function DynamicAdminPage() {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="flex gap-8">
+        <div className="flex flex-col gap-8 lg:flex-row">
           {/* Sidebar - Table Navigation */}
-          <aside className="w-64 flex-shrink-0">
+          <aside className="order-2 w-full lg:order-1 lg:w-64 lg:flex-shrink-0">
             <div className="bg-white rounded-lg shadow p-4">
               <h3 className="text-lg font-semibold text-gray-900 mb-4">Available Tables</h3>
               <nav className="space-y-1">
@@ -444,7 +413,7 @@ export default function DynamicAdminPage() {
           </aside>
 
           {/* Main Content - Dynamic Form */}
-          <main className="flex-1">
+          <main className="order-1 min-w-0 flex-1 lg:order-2">
             {/* IPO Context Banner */}
             {!isCreateMode && recordData?.ipoId && (
               <div className="mb-6">
@@ -458,7 +427,7 @@ export default function DynamicAdminPage() {
             <div className="bg-white rounded-lg shadow">
               <div className="p-6">
                 {/* Page Title */}
-                <div className="mb-6 flex justify-between items-center">
+                <div className="mb-6 flex flex-wrap justify-between items-center gap-3">
                   <h2 className="text-xl font-bold text-gray-900">
                     {isCreateMode ? 'Create New' : 'Edit'} {tableName.replace(/([A-Z])/g, ' $1').trim()}
                   </h2>

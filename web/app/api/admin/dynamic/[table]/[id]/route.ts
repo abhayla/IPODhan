@@ -25,6 +25,7 @@ import { resolveDynamicTable } from '@/lib/admin/dynamic-table-allow-list';
 import { type AdminAuthContext, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { readAdminFieldVersion } from '@ipodhan/shared/services/admin-field-write';
 import { saveAdminFieldValues, adminFieldsSaveResponse } from '@/lib/admin/admin-field-save';
+import { readHeldFormNames } from '@/lib/admin/admin-field-hold';
 import {
   holdsIpoFieldValues,
   isAdminWritableTable,
@@ -128,6 +129,8 @@ export async function GET(
 
     // §9.2 item 20: the editor saves each field with the token it loaded here.
     let versions: Record<string, string> | undefined;
+    // Requirement 8.2: which fields are held, as stored; absent for a table no single field can be held in.
+    let heldFields: string[] | undefined;
     if (isAdminWritableTable(table)) {
       const sqlName = sqlTableName(table);
       const ipoId = String(sqlName === 'ipos' ? (record as any).id : (record as any).ipoId);
@@ -136,12 +139,14 @@ export async function GET(
         const v = await readAdminFieldVersion(db as never, ipoId, sqlName, field);
         if (v) versions[field] = v.version;
       }
+      heldFields = await readHeldFormNames(db, ipoId, sqlName);
     }
 
     return NextResponse.json({
       success: true,
       data: snakeCaseRecord,
       versions,
+      heldFields,
       message: 'Record retrieved successfully'
     });
   } catch (error) {

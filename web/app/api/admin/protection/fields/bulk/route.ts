@@ -6,6 +6,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { unprotectGoneResponse, saveAdminFieldValue } from '@/lib/admin/admin-field-save';
+import { resolveHoldNames } from '@/lib/admin/admin-field-hold';
 import { getDb } from '@/lib/db';
 import { sendNotification } from '@/lib/services/notification-service';
 import { invalidateProtectionCacheForIpo } from '@/lib/admin/field-protection-checker';
@@ -44,21 +45,31 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
     // that field was opened with (`versions[fieldName]`); a missing token or an empty field refuses
     // that field. Nothing sets a bare protection row any more.
     const versions: Record<string, unknown> = body.versions && typeof body.versions === 'object' ? body.versions : {};
+    const saved: Array<{ fieldName: string; version: string }> = [];
     const refused: Array<{ fieldName: string; kind: string; reason: string }> = [];
-    let updatedCount = 0;
     for (const fieldName of fieldNames as string[]) {
+      // `versions` and the answer are keyed by the name the caller sent; the write takes the schema's names.
       const token = versions[fieldName];
       const hold = await saveAdminFieldValue({
         ipoId,
-        tableName,
-        fieldName,
+        ...resolveHoldNames(tableName, fieldName),
         mode: { kind: 'holdShown' },
         expectedVersion: typeof token === 'string' ? token : '',
         actor: { name: adminContext.adminName, adminId: adminContext.adminId },
         entryPoint: 'api/admin/protection/fields/bulk',
       });
-      if (hold.kind === 'OK') updatedCount++;
-      else refused.push({ fieldName, kind: hold.kind, reason: hold.kind === 'CONFLICT' ? 'the field changed after the editor opened' : hold.reason });
+      if (hold.kind === 'OK') saved.push({ fieldName, version: hold.version });
+      else refused.push({ fieldName, kind: hold.kind, reason: hold.kind === 'CONFLICT' ? 'the field changed after the page was opened; reload and check the newer value' : hold.reason });
+    }
+    const updatedCount = saved.length;
+    const refusalText = refused.map((r) => `${r.fieldName}: ${r.reason}`).join('; ');
+    // An answer that stored nothing is never a success (requirement 8.2).
+    if (updatedCount === 0) {
+      const status = refused.every((r) => r.kind === 'CONFLICT') ? 409 : refused.every((r) => r.kind === 'NOT_FOUND') ? 404 : 400;
+      return NextResponse.json(
+        { success: false, error: `Nothing was protected. ${refusalText}`, data: { ipoId, tableName, fieldNames, updatedCount, saved, refused } },
+        { status }
+      );
     }
     const db = await getDb();
 
@@ -100,9 +111,12 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
         fieldNames,
         isProtected,
         updatedCount,
+        saved,
         refused,
       },
-      message: `${updatedCount} fields ${isProtected ? 'protected' : 'unprotected'} successfully`,
+      message: refused.length
+        ? `${updatedCount} fields protected. NOT protected: ${refusalText}`
+        : `${updatedCount} fields protected successfully`,
     });
   } catch (error) {
     console.error('[Admin API] Failed to bulk update field protections:', error);
