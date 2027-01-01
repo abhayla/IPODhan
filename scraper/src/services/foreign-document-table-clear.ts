@@ -89,6 +89,52 @@ function printedBy(receipts: Row[]): Map<string, Printed> {
 
 const asText = (v: unknown): string => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
+export type ForeignRowDecision =
+  | { action: 'remove' | 'blank'; fields: string[] }
+  | { action: 'untouched' | 'held' | 'laterSource' | 'ownAgrees' | 'unproven'; fields?: never };
+
+/** One stored row against what the foreign document and this IPO's own documents printed for its row key. Pure. */
+export function decideForeignRow(input: {
+  table: Pick<ChildTable, 'kind' | 'columns'>;
+  row: Row;
+  printed: Map<string, string[]>;
+  ownRow: Map<string, string[]> | undefined;
+  /** Admin row, admin protection or hidden IPO. */
+  held: boolean;
+  /** A later source rewrote the whole list. */
+  rewritten: boolean;
+  /** Columns of this row whose current record names a later source. */
+  laterFields: ReadonlySet<string>;
+  sameValue: (a: string, b: string) => boolean;
+}): ForeignRowDecision {
+  const { table, row, printed, ownRow } = input;
+  const stored = (field: string): unknown => (table.columns[field] ? row[table.columns[field].name] : null);
+  const matches = (values: readonly string[] | undefined, field: string): boolean =>
+    (values ?? []).some((v) => input.sameValue(v, asText(stored(field))));
+  const held = [...printed].filter(([field]) => stored(field) != null);
+  const matched = held.filter(([field, values]) => matches(values, field)).map(([field]) => field);
+  const differs = held.length - matched.length;
+  const values = matched.filter((f) => !NOT_A_VALUE.has(f));
+  if (values.length === 0 && differs === 0) return { action: 'untouched' };
+  if (input.held) return { action: 'held' };
+  if (input.rewritten) return { action: 'laterSource' };
+
+  if (table.kind === 'list' && !ownRow) {
+    // The whole row is the foreign document's only while it still holds everything that document printed.
+    return differs > 0 || input.laterFields.size > 0 ? { action: 'unproven' } : { action: 'remove', fields: [] };
+  }
+  const ownAgrees = (field: string): boolean => matches(ownRow?.get(field), field);
+  const fields = values.filter((f) => !table.columns[f].notNull && !ownAgrees(f) && !input.laterFields.has(f));
+  if (fields.length === 0) {
+    if (values.some((f) => input.laterFields.has(f))) return { action: 'laterSource' };
+    return values.some(ownAgrees) ? { action: 'ownAgrees' } : { action: 'untouched' };
+  }
+  const left = Object.entries(table.columns).some(
+    ([field, c]) => !c.notNull && !NOT_A_VALUE.has(field) && !fields.includes(field) && row[c.name] != null
+  );
+  return table.kind === 'cells' && !left ? { action: 'remove', fields: [] } : { action: 'blank', fields };
+}
+
 export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: ForeignTableClearContext): Promise<ForeignTableClearResult> {
   const { ipoId, documentId, apply, cause } = ctx;
   const result: ForeignTableClearResult = { cleared: [], held: [], laterSource: [], ownDocumentAgrees: [], unproven: [], reopenedPlanRows: 0 };
@@ -147,53 +193,26 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
       if (key === null || !printed) continue;
       const label = `${t.name}[${key}]`;
 
-      const matched: string[] = [];
-      let differs = 0;
-      for (const [field, values] of printed) {
-        const column = t.columns[field];
-        const current = column ? row[column.name] : null;
-        if (current == null) continue;
-        if (values.some((v) => ctx.sameValue(v, asText(current)))) matched.push(field);
-        else differs += 1;
-      }
-      if (matched.every((f) => NOT_A_VALUE.has(f)) && differs === 0) continue;
-
       const rowHold = (await lockAndReadFieldHolds(tx, [ipoId], protectionTableName(t.name, key))).get(ipoId);
       const keyed = provenance.filter((p) => p.row_key === key);
-      const adminRow = [...keyed, ...listRecords].some((p) => p.source === 'ADMIN');
-      if (!tableHold || !rowHold || tableHold.hidden || tableHold.protectedFields.size > 0 || rowHold.protectedFields.size > 0 || adminRow) {
-        result.held.push(label);
+      const decision = decideForeignRow({
+        table: t, row, printed, ownRow: own.get(t.name)?.get(key), sameValue: ctx.sameValue,
+        held: !tableHold || !rowHold || tableHold.hidden || tableHold.protectedFields.size > 0 || rowHold.protectedFields.size > 0 ||
+          [...keyed, ...listRecords].some((p) => p.source === 'ADMIN'),
+        rewritten: rewrittenBy !== undefined,
+        laterFields: new Set(keyed.filter((p) => p.source !== 'DRHP').map((p) => String(p.field_name))),
+      });
+      if (decision.action === 'untouched') continue;
+      if (decision.action === 'held' || decision.action === 'laterSource' || decision.action === 'ownAgrees') {
+        result[decision.action === 'ownAgrees' ? 'ownDocumentAgrees' : decision.action].push(label);
         continue;
       }
-      if (rewrittenBy) {
-        result.laterSource.push(label);
+      if (decision.action === 'unproven') {
+        unproven += 1;
         continue;
       }
-
-      const ownRow = own.get(t.name)?.get(key);
-      const ownAgrees = (field: string): boolean =>
-        (ownRow?.get(field) ?? []).some((v) => ctx.sameValue(v, asText(row[t.columns[field].name])));
-      const laterSourced = (field: string): boolean => keyed.some((p) => p.field_name === field && p.source !== 'DRHP');
-      const blankable = matched.filter((f) => !NOT_A_VALUE.has(f) && !t.columns[f].notNull && !ownAgrees(f) && !laterSourced(f));
-      if (matched.some((f) => !NOT_A_VALUE.has(f) && laterSourced(f))) result.laterSource.push(label);
-
-      let removeRow = false;
-      if (t.kind === 'list' && !ownRow) {
-        // The whole row is the foreign document's only while it still holds everything that document printed.
-        if (differs > 0 || keyed.some((p) => p.source !== 'DRHP')) {
-          unproven += 1;
-          continue;
-        }
-        removeRow = true;
-      } else if (blankable.length === 0) {
-        if (matched.some((f) => !NOT_A_VALUE.has(f) && ownAgrees(f))) result.ownDocumentAgrees.push(label);
-        continue;
-      } else if (t.kind === 'cells') {
-        const left = Object.entries(t.columns).filter(
-          ([field, c]) => !c.notNull && !NOT_A_VALUE.has(field) && !blankable.includes(field) && row[c.name] != null
-        );
-        removeRow = left.length === 0;
-      }
+      const blankable = decision.fields;
+      const removeRow = decision.action === 'remove';
 
       changedRows += 1;
       if (removeRow) {
