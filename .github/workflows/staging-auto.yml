@@ -83,6 +83,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run staging-auto.yml --repo "$GITHUB_REPOSITORY" --ref main -f delay_minutes=4
 
+  release:
+    name: Prepare the next release if fixes wait
+    needs: wait
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One at a time, so two runs never prepare two releases.
+    concurrency:
+      group: release-next
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write # starts release-brief.yml stage 1
+      issues: write # the record of the release being prepared, and the stopped alert
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0 # the change list is read from history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare
+        env:
+          STAGING_GUARD_TOKEN: ${{ github.token }}
+        run: node scripts/ci/release-next.mjs
+
   watch:
     name: Alert if the box's runner is not updating
     if: github.event_name == 'schedule'
