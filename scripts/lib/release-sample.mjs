@@ -38,12 +38,19 @@ export const notCompared = (before, after) => Object.keys(before).filter((slug) 
 const IST = 330 * 60_000;
 const istText = (iso) => new Date(Date.parse(iso) + IST).toISOString().slice(0, 16).replace('T', ' ');
 
-/** IST start of the first data job that started after the deploy and finished ok, from run-records-readings.yml (part=db); null when none. */
+/**
+ * IST start of the first data job after the deploy that finished ok AND did the slot's work, from
+ * run-records-readings.yml (part=db); null when none. A wake between the slots records job:data ok too and reads
+ * nothing: only the wake whose own discovery step ran ok, and was not just a re-read, counts.
+ */
 export function firstDataRunAfter(log, deployedAt) {
-  for (const [, at] of String(log).matchAll(/RUN (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) job:data ok /g)) {
-    if (Date.parse(`${at.replace(' ', 'T')}+05:30`) > Date.parse(deployedAt)) return at;
-  }
-  return null;
+  const runs = [...String(log).matchAll(/RUN (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) (\S+) (\S+) (\d+) ?([^\r\n]*)/g)]
+    .map(([, at, step, status, ms, reason]) => ({ at, t: Date.parse(`${at.replace(' ', 'T')}+05:30`), step, status, ms: Number(ms), reason }));
+  const read = runs.filter((r) => r.step === 'primarySourceDiscovery' && r.status === 'ok' && !r.reason.startsWith('re-read drain:'));
+  // The discovery row is written inside its own data job, so its time falls within that job (a minute's slack for rounding).
+  const slot = runs.filter((r) => r.step === 'job:data' && r.status === 'ok' && r.t > Date.parse(deployedAt) && read.some((d) => d.t >= r.t && d.t <= r.t + r.ms + 60_000))
+    .sort((a, b) => a.t - b.t)[0];
+  return slot?.at ?? null;
 }
 
 const dated = (v) => /^\d{4}-\d\d-\d\d(T|$)/.test(String(v));
@@ -111,8 +118,10 @@ export function pickSample(changes, stored, size = SAMPLE_SIZE) {
 const cell = (v) => (v === null ? '(blank)' : (typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 80));
 const listed = (rows, line, max = 20) => [...rows.slice(0, max).map(line), ...(rows.length > max ? [`- and ${rows.length - max} more`] : [])];
 
+const changeLine = (c) => `- ${c.slug} ${c.key}: ${cell(c.before)} -> ${cell(c.after)} (${SITE}/ipos/${c.slug})`;
+
 export function renderSample({ picked, changed, recorded, unrecorded, blanked }, size = SAMPLE_SIZE, unread = []) {
-  const line = (c) => `- ${c.slug} ${c.key}: ${cell(c.before)} -> ${cell(c.after)} (${SITE}/ipos/${c.slug})`;
+  const line = changeLine;
   const out = [];
   if (blanked.length) out.push(`## Went blank: look now (${blanked.length})`, '', ...listed(blanked, line), '');
   if (unread.length) out.push(`Not compared, not read on live: ${unread.join(', ')}`, '');
@@ -158,6 +167,7 @@ export async function afterLive(dir, deps) {
     writeFileSync(join(dir, 'after-live.md'), text);
     return { exit, text };
   };
+  let found = [];
   try {
     const data = await deps.dataRun();
     if (!data.finished) {
@@ -170,6 +180,10 @@ export async function afterLive(dir, deps) {
     const after = await deps.snapshot();
     const changes = liveChanges(before, after, shown);
     const unreadLive = notCompared(before, after);
+    // A blank is written and fails the step even if reading the stored sources then fails.
+    const blanks = pickSample(changes.filter((c) => c.after === null), {}).blanked;
+    if (blanks.length && exit !== 1) exit = 3;
+    found = blanks;
     const slugs = [...new Set(changes.filter((c) => c.after !== null && address(c.key)).map((c) => c.slug))];
     const stored = slugs.length ? await deps.readSources(slugs) : {};
     const unread = slugs.filter((s) => !stored[s]);
@@ -177,8 +191,9 @@ export async function afterLive(dir, deps) {
     const sample = pickSample(changes, stored);
     out.push('', renderSample(sample, SAMPLE_SIZE, unreadLive));
     if (unreadLive.length) exit ||= 2;
-    if (sample.blanked.length && exit !== 1) exit = 3;
+
   } catch (error) {
+    if (!out.some((l) => l.includes('## Went blank')) && found.length) out.push('', `## Went blank: look now (${found.length})`, '', ...listed(found, changeLine));
     out.push('', `The five values NOT WRITTEN: ${error.message}. Run --after-live again.`, '');
     exit ||= 2;
   }

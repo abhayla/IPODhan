@@ -711,14 +711,33 @@ test('an IPO not read on live is named and stops "no value changed"', async () =
   assert.doesNotMatch(got.text, /no value changed/);
 });
 
-test('only an ok data job that started after the deploy counts as a finished live data run', async () => {
+// Lines of production reading run 52937960873 (31 Dec 2026): a wake between the slots, and a slot that read.
+const BETWEEN_SLOTS = [
+  '2026-12-31T08:00:00.1Z RUN 2026-12-31 10:30:12 job:data ok 101923 ',
+  '2026-12-31T08:00:00.2Z RUN 2026-12-31 10:31:52 primarySourceDiscovery skipped 387 data job not due: slot 08:00 IST already finished; re-read drain: nothing_pending',
+];
+const SLOT_RUN = [
+  '2026-12-31T08:00:00.3Z RUN 2026-12-30 00:00:10 job:data ok 960000 ',
+  '2026-12-31T08:00:00.4Z RUN 2026-12-30 00:15:54 primarySourceDiscovery ok 576860 ipos=12 skipped=1 found=2 not_yet=16 blocked=16 calls=68',
+];
+
+test('a live data run counts only when that wake did the slot work, not a wake between the slots or a re-read', async () => {
   const { firstDataRunAfter } = await import('../lib/release-sample.mjs');
-  const log = [
-    '2027-01-01T05:00:00.1Z RUN 2027-01-01 09:00:05 job:data ok 87430 ',
-    '2027-01-01T05:00:00.2Z RUN 2027-01-01 10:00:11 job:data failed 998236 discovery:NSE: read failed',
-    '2027-01-01T05:00:00.3Z RUN 2027-01-01 10:10:00 job:price ok 129698 ',
-    '2027-01-01T05:00:00.4Z RUN 2027-01-01 10:30:00 job:data running 0 started',
-  ];
-  assert.equal(firstDataRunAfter(log.join('\n'), '2027-01-01T04:00:00Z'), null);
-  assert.equal(firstDataRunAfter([...log, 'x RUN 2027-01-01 11:00:02 job:data ok 5 '].join('\n'), '2027-01-01T04:00:00Z'), '2027-01-01 11:00:02');
+  // Deployed 31 Dec 10:22:44 IST.
+  assert.equal(firstDataRunAfter(BETWEEN_SLOTS.join('\n'), '2026-12-31T04:52:44Z'), null);
+  const drain = ['RUN 2026-12-30 01:00:00 job:data ok 800000 ', 'RUN 2026-12-30 01:13:22 primarySourceDiscovery ok 698060 re-read drain: ipos=2 reads=4'];
+  assert.equal(firstDataRunAfter(drain.join('\n'), '2026-12-29T00:00:00Z'), null);
+  assert.equal(firstDataRunAfter([...SLOT_RUN, ...drain, ...BETWEEN_SLOTS].join('\n'), '2026-12-29T18:00:00Z'), '2026-12-30 00:00:10');
+  // A slot that ran before the deploy does not count.
+  assert.equal(firstDataRunAfter(SLOT_RUN.join('\n'), '2026-12-29T19:00:00Z'), null);
+  // A failed data job is not a run, whatever its discovery step says.
+  assert.equal(firstDataRunAfter([SLOT_RUN[0].replace(' ok ', ' failed '), SLOT_RUN[1]].join('\n'), '2026-12-29T18:00:00Z'), null);
+});
+
+test('blanks already found are written even when the stored sources cannot be read', async () => {
+  const gone = { ...live.after, main: { ...live.after.main, ipo: { ...live.after.main.ipo, lotSize: null } } };
+  const got = await afterLive(releaseDir(), deps('success', { snapshot: async () => gone, readSources: async () => { throw new Error('queue busy'); } }));
+  assert.equal(got.exit, 3);
+  assert.match(got.text, /## Went blank: look now \(1\)/);
+  assert.match(got.text, /five values NOT WRITTEN: queue busy/);
 });
