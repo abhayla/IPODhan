@@ -128,7 +128,7 @@ import {
   IpoFieldPlanRepository,
   } from '@/lib/repositories/ipo-field-plan-repository';
 import { advertHoldingRange, hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
-import { blockSources, calculatedWords, listingSourceMap, sourceWords, statementCellKey, statementsNote, tableSource, writerSource } from '@/lib/services/provenance-field-groups';
+import { blockSources, calculatedWords, listingSourceMap, pageSourceMap, sourceWords, statementsNote, tableSource } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
@@ -543,23 +543,12 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const blank = blankLabels(blankReasons);
 
   // Requirement 10.1: one line per block, read from the stored source of the values the block prints.
-  // Marks kept per table or per row, not per field, join the field map under the keys the lines below use.
+  // Marks kept per table join the lines below.
   const marksOf = async (table: string) => safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, table), []);
-  const [valuationMarks, statementSources, shareholdingMarks, anchorMarks] = await Promise.all(
-    ['ipo_valuation', 'financial_statements', 'ipo_shareholding', 'anchor_investors'].map(marksOf)
+  const [statementSources, shareholdingMarks, anchorMarks] = await Promise.all(
+    ['financial_statements', 'ipo_shareholding', 'anchor_investors'].map(marksOf)
   );
-  const sourceMap = { ...fieldProvenance };
-  const valuationEvent = printedValuation(valuationRows)?.pricingEvent;
-  const valuationMark = valuationMarks.find((r) => r.fieldName === valuationEvent);
-  if (valuationMark) sourceMap['ipo_valuation.total_shares_at_cap'] = { key: 'ipo_valuation.total_shares_at_cap', tableName: 'ipo_valuation', fieldName: 'total_shares_at_cap', ...writerSource(valuationMark.source, valuationMark.dataLineage) };
-  // The EPS the P/E divides by: that year's own cell mark, else the table's.
-  if (readTime.peFiscalYear) {
-    const row = financialStatementRows.find((r) => r.fiscalYear === readTime.peFiscalYear && (!readTime.peBasis || (r.basis ?? '') === readTime.peBasis));
-    const cellKey = statementCellKey(readTime.peFiscalYear, row?.basis, 'epsDiluted');
-    const own = statementSources.find((r) => `${r.rowKey}|${r.fieldName}` === cellKey);
-    const eps = own ? writerSource(own.source, own.dataLineage) : tableSource(statementSources);
-    if (eps) sourceMap['financial_statements.eps_diluted'] = { key: 'financial_statements.eps_diluted', tableName: 'financial_statements', fieldName: 'eps_diluted', ...eps };
-  }
+  const sourceMap = pageSourceMap(fieldProvenance);
   const sourcesFor = (shown: ReadonlyArray<readonly [string, unknown]>) =>
     blockSources(sourceMap, shown.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([key]) => key));
   const calc = (...inputs: string[]) => calculatedWords(sourceMap, inputs);

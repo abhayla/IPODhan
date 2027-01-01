@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ADMIN_TYPED_SOURCE } from '@/lib/ipo-detail/admin-typed-source';
-import { blockSources, calculatedWords, publicSourceCode, sourceWords, statementCellSources, statementsNote, valueSource, writerSource } from '@/lib/services/provenance-field-groups';
+import { blockSources, calculatedWords, pageSourceMap, publicSourceCode, sourceWords, statementCellSources, statementsNote, valueSource, writerSource } from '@/lib/services/provenance-field-groups';
 
 const read = new Date('2026-09-21T06:00:00Z');
 const at = (source: string, documentType: string | null = null) => ({ chosenSource: source, chosenDocumentType: documentType, confirmedAt: read });
@@ -62,6 +64,39 @@ describe('calculated values (10.2)', () => {
     expect(calculatedWords(map, ['a', 'b'])).toBe('Calculated by IPODhan from the offer document');
     expect(calculatedWords(map, ['a', 'c'])).toBe('Calculated by IPODhan');
     expect(calculatedWords(map, ['a', 'missing'])).toBe('Calculated by IPODhan');
+  });
+});
+
+describe('page inputs whose own mark is not proven claim no origin (10.1)', () => {
+  const SHARES = 'ipo_valuation.total_shares_at_cap';
+  const EPS = 'financial_statements.eps_diluted';
+  // The field plan names the offer document for both, whatever the printed value's own mark says:
+  // a Chittorgarh count beside an advert row, a Chittorgarh EPS cell, or a true document mark.
+  const plan = {
+    [SHARES]: at('DOC', 'PRICE_BAND_AD'),
+    [EPS]: at('DOC', 'RHP'),
+    'ipos.price_range_max': at('DOC', 'RHP'),
+    'ipo_details.market_maker_shares': at('DOC', 'RHP'),
+  };
+
+  it('neither the share count nor the EPS carries a source, also through a field-plan entry', () => {
+    const got = blockSources(pageSourceMap(plan), ['ipos.price_range_max', SHARES, EPS]);
+    expect(got.line).toBe('From the offer document, read 21 Sep 2026. † Source not recorded');
+    expect(got.marks).toEqual({ [SHARES]: '†', [EPS]: '†' });
+  });
+
+  it('a figure worked from either input claims no document, and the others keep their claim', () => {
+    const map = pageSourceMap(plan);
+    expect(calculatedWords(map, [SHARES, 'ipo_details.market_maker_shares'])).toBe('Calculated by IPODhan');
+    expect(calculatedWords(map, ['ipos.price_range_max', EPS])).toBe('Calculated by IPODhan');
+    expect(calculatedWords(map, ['ipos.price_range_max'])).toBe('Calculated by IPODhan from the offer document');
+    expect(plan[SHARES]).toBeDefined();
+  });
+
+  it('the page takes its source map from there and adds no mark of its own for the two inputs', () => {
+    const page = readFileSync(path.resolve(__dirname, '../../../../app/ipos/[slug]/page.tsx'), 'utf8');
+    expect(page).toContain('const sourceMap = pageSourceMap(fieldProvenance);');
+    expect(page).not.toMatch(/sourceMap\[[^\]]*\]\s*=[^=]/);
   });
 });
 

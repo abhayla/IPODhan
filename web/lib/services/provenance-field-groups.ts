@@ -204,6 +204,14 @@ export function calculatedWords(map: Record<string, SourcedValue>, inputs: reado
   return fromDocument ? 'Calculated by IPODhan from the offer document' : 'Calculated by IPODhan';
 }
 
+// The page cannot yet pick these values' own mark (W10-01): another row's mark could name the wrong source.
+const UNPROVEN_INPUTS = ['ipo_valuation.total_shares_at_cap', 'financial_statements.eps_diluted'];
+
+/** The page's source map: an unproven input claims nothing, so no figure worked from it does either. */
+export function pageSourceMap(plan: Record<string, SourcedValue>): Record<string, SourcedValue> {
+  return Object.fromEntries(Object.entries(plan).filter(([key]) => !UNPROVEN_INPUTS.includes(key)));
+}
+
 /** The block ids match the page's own section order, not the component names. */
 export type ProvenanceBlock =
   | 'factRibbon'
