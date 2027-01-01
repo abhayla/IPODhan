@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const scraperLogCreateMock = vi.fn().mockResolvedValue({});
 const metricsRecordSuccessMock = vi.fn().mockResolvedValue(undefined);
 const failureTrackerRecordSuccessMock = vi.fn();
+const zeroYieldMock = vi.fn().mockResolvedValue(0);
 const evaluateAndRecordDegradationMock = vi.fn().mockResolvedValue({
   coldStart: true,
   degraded: false,
@@ -48,6 +49,8 @@ vi.mock('../../src/scheduler/cache-invalidator.js', () => ({
 vi.mock('../../src/services/scraper-metrics-tracker.js', () => ({
   ScraperMetricsTracker: vi.fn().mockImplementation(() => ({
     recordSuccess: metricsRecordSuccessMock,
+    recordZeroYieldCycle: zeroYieldMock,
+    isZeroYieldDegraded: (streak: number) => streak >= 3,
     recordFailure: vi.fn().mockResolvedValue(undefined),
     shouldSendAlert: vi.fn().mockResolvedValue({ sendAlert: false, reason: null }),
     getMetrics: vi.fn().mockResolvedValue({ success: 0, failure: 0, rate: 100 }),
@@ -138,5 +141,37 @@ describe('BaseScraperOrchestrator.run() — selector-degradation wiring (T-195 c
       { rowCount: 2, blankFieldRate: 2 / 6 } // 2 blank values (null, '') out of 6 total field reads
     );
     expect(result.errors.length).toBe(2); // both IPOs failed validation as stubbed
+  }, 20000);
+
+  async function runEmptyRead(confirmedEmpty?: boolean) {
+    const { BaseScraperOrchestrator } = await import('../../src/base/BaseScraperOrchestrator.js');
+    class EmptyOrchestrator extends BaseScraperOrchestrator<any> {
+      protected getScraperName() {
+        return 'BSE' as const;
+      }
+      protected async scrapeData() {
+        return { ipos: [], subscriptions: [], confirmedEmpty };
+      }
+      protected validateIPO() {
+        return { success: false, error: { issues: [] } };
+      }
+    }
+    return new EmptyOrchestrator().run();
+  }
+
+  it('does not judge a confirmed empty read as selector degradation, and counts it as a healthy read', async () => {
+    const result = await runEmptyRead(true);
+
+    expect(evaluateAndRecordDegradationMock).not.toHaveBeenCalled();
+    expect(zeroYieldMock).toHaveBeenCalledWith('BSE', 0, { healthyEmptyRead: true });
+    expect(result.success).toBe(true);
+    // SUCCESS is what the freshness check reads as the last good scrape.
+    expect(scraperLogCreateMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'SUCCESS' }));
+  }, 20000);
+
+  it('still judges an empty read that nothing confirmed', async () => {
+    await runEmptyRead();
+
+    expect(evaluateAndRecordDegradationMock).toHaveBeenCalledWith(expect.any(Object), 'BSE', { rowCount: 0, blankFieldRate: 0 });
   }, 20000);
 });
