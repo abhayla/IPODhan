@@ -969,6 +969,94 @@ export function afterLiveDeps(dir, { run = runNode, start = dispatch, free = liv
   };
 }
 
+// ---- the data run of this version (requirement 14.7) ----
+
+const DATA_RUN = 'Data run of this version on the test site (14.7)';
+const RECORDS = 'run-records-readings.yml';
+
+/** Only a whole reading of the test site's own database counts. */
+const readableRecords = (log) => /slot=staging release=/.test(log ?? '') && /connected database: ipodhan_staging\b/.test(log) && !/READING FAILED/.test(log);
+
+/**
+ * The scraper's run records carry no version, so a run belongs to the version the test site served throughout it:
+ * it started after a deploy of exactly this version finished and ended before the next test-site deploy started.
+ * `deploys` = every test-site deploy job since the version exists: {sha, startedAt, completedAt, ok, url}.
+ */
+export function judgeDataRun({ candidate, deploys, records }) {
+  const fail = (...lines) => check(DATA_RUN, 'FAIL', lines);
+  if (!readableRecords(records)) return fail('the record of data runs on the test site cannot be read, so no data run is proven');
+  const short = candidate.slice(0, 12);
+  const own = deploys.filter((d) => d.ok && d.sha && candidate.startsWith(d.sha));
+  if (!own.length) return fail(`${short} never finished a deploy to the test site since it was committed: deploy it, then run the data job`);
+  for (const d of own) {
+    const next = Math.min(...deploys.filter((x) => x !== d && Date.parse(x.startedAt) > Date.parse(d.startedAt)).map((x) => Date.parse(x.startedAt)), Infinity);
+    const at = firstDataRunAfter(records, d.completedAt);
+    if (!at) continue;
+    const ms = Number(new RegExp(`RUN ${at} job:data ok (\\d+)`).exec(records)[1]);
+    if (Date.parse(`${at.replace(' ', 'T')}+05:30`) + ms > next) continue;
+    return check(DATA_RUN, 'PASS', [`the data run started ${at} IST finished on the test site serving ${short} (deploy ${d.url})`]);
+  }
+  const newest = Math.max(...own.map((d) => Date.parse(d.completedAt)));
+  const seen = [...records.matchAll(/RUN (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) job:data (\S+)/g)]
+    .filter(([, at]) => Date.parse(`${at.replace(' ', 'T')}+05:30`) > newest)
+    .map(([, at, status]) => `job:data ${status} at ${at} IST`);
+  return fail(
+    `no finished data run of ${short} on the test site: none started after its deploy finished, read the sources and ended before another deploy`,
+    ...(seen.length ? capped(seen, 10) : ['no data job has run since its newest deploy']),
+    'run scraper-run-now.yml (job=data) while the test site serves this version, wait for it to finish, then run this stage again',
+  );
+}
+
+/** Every test-site deploy job since `since`, with the version each finished one put there. */
+async function stagingDeploys(since, get) {
+  const runs = [];
+  for (let page = 1; ; page += 1) {
+    if (page > 5) throw new Error(`the deploy runs since ${since} do not fit in 5 pages`);
+    const got = (await get(`actions/workflows/deploy-linux.yml/runs?per_page=100&page=${page}`)).workflow_runs;
+    runs.push(...got.filter((r) => Date.parse(r.updated_at) >= Date.parse(since)));
+    if (got.length < 100 || got.some((r) => Date.parse(r.created_at) < Date.parse(since))) break;
+  }
+  const out = [];
+  for (const run of runs.filter((r) => r.conclusion !== 'skipped')) {
+    const { jobs } = await get(`actions/runs/${run.id}/jobs?filter=all&per_page=50`);
+    // A queued or skipped job has put nothing on the test site; a failed or running one leaves it unknown.
+    for (const j of jobs.filter((x) => x.name === 'Deploy (staging)' && x.conclusion !== 'skipped' && ['in_progress', 'completed'].includes(x.status))) {
+      const ok = j.conclusion === 'success';
+      const sha = ok ? (/Deploying ([0-9a-f]{7,40}) to slot 'staging'/.exec(await get(`actions/jobs/${j.id}/logs`, { text: true }))?.[1] ?? null) : null;
+      out.push({ sha, startedAt: j.started_at, completedAt: j.completed_at, ok, url: j.html_url });
+    }
+  }
+  return out;
+}
+
+/** The newest reading of the test site's run records: started now, or, for a shadow, one made since `since`. */
+async function runRecords({ shadow, since, get, start, free }) {
+  const readingJob = async (run) => (await get(`actions/runs/${run.id}/jobs?per_page=50`)).jobs.find((j) => j.name === 'Run records (staging, db)' && j.conclusion === 'success');
+  const logOf = (job) => get(`actions/jobs/${job.id}/logs`, { text: true });
+  if (!shadow) {
+    await free();
+    const run = await start(RECORDS, 'main', { slot: 'staging', part: 'db', days: '7' });
+    const job = run.conclusion === 'success' ? await readingJob(run) : null;
+    return job ? logOf(job) : null;
+  }
+  // The run list does not name the slot, so production readings are passed over by their job name.
+  const done = (await get(`actions/workflows/${RECORDS}/runs?per_page=50`)).workflow_runs
+    .filter((r) => r.status === 'completed' && r.conclusion === 'success' && r.created_at >= since);
+  for (const run of done) {
+    const job = await readingJob(run);
+    if (job) return logOf(job);
+  }
+  return undefined;
+}
+
+export async function dataRunCheck({ candidate, since, shadow = false, get = api, start = dispatch, free = liveQueueFree }) {
+  const deploys = await stagingDeploys(since, get);
+  const records = await runRecords({ shadow, since, get, start, free });
+  // A shadow starts nothing, so no reading at all is "not run", not a verdict on the version.
+  if (records === undefined) return check(DATA_RUN, 'NOT RUN', [`no reading of the test site's run records since ${ist(new Date(since))}`]);
+  return judgeDataRun({ candidate, deploys, records });
+}
+
 async function noGmp() {
   const { code, out } = await runNode('scripts/ci/check-no-public-gmp.mjs');
   return check('No GMP on public surfaces', code === 0 ? 'PASS' : 'FAIL', code === 0 ? [] : out.trim().split('\n').slice(-10));
@@ -1072,6 +1160,7 @@ async function main() {
   });
   const liveValues = () => guarded(LIVE_CHECK, () => judgeLiveValues({ report: readJson(args['live-values']), candidate, prodSha, now: Date.now() }));
   const values = () => valuesCheck({ before: args['values-before'], candidate, liveSha: prodSha, outDir: args.out });
+  const dataRun = () => guarded(DATA_RUN, () => dataRunCheck({ candidate, since: mode.since, shadow: mode.shadow }));
   const writeStage1 = (checks, v) => {
     const early = checks.filter((c) => [CI_CHECK, LIVE_CHECK].includes(c.name));
     const out = { candidate, prodSha, passed: v.ready, failed: v.failed, finishedAt: ranAt().finishedAt, checks: early };
@@ -1114,6 +1203,7 @@ async function main() {
     const checks = await finishChecks(saved.checks, again, args['state-current'] ? [STATE_CHECK] : []);
     // A run made before the check existed does not hold it.
     if (!checks.some((c) => c.name === STATE_CHECK)) checks.push(await liveState());
+    if (runStage !== '1' && !checks.some((c) => c.name === DATA_RUN)) checks.push(await dataRun());
     // Stage 1's own results travel with its pass, as in a stage 2 run that was given the record.
     if (record) checks.unshift(...record.checks.filter((c) => !checks.some((have) => have.name === c.name)));
     const v = finish(checks);
@@ -1146,6 +1236,7 @@ async function main() {
   const checks = [...(record?.checks ?? [])];
   if (args['stage1-off-github']) checks.push(inputMissing(STAGE_1, ['stage 1 is finished by the release thread, which holds its files: --complete with --stage1']));
   checks.push(await guarded('Candidate is on staging', () => stagingCheck(candidate, stagingSha)));
+  checks.push(await dataRun());
   checks.push(await guarded(PREFLIGHT, () => preflight(candidate, args.ref, shadow, { fresh: needsFreshPreflight({ offGithub: args['stage1-off-github'], record, prodSha }) })));
   checks.push(await guarded(COMPARISON, () => comparison(args.ref, mode)));
   checks.push(await guarded(AUDITS, () => auditRuns(args.ref, mode)));

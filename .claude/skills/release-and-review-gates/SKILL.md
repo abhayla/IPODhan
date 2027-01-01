@@ -35,6 +35,9 @@ A test that failed only on the candidate in the single run may be proven to fail
    not), save its values: `node scripts/audit-release-values.mjs --snapshot <before.json> --prod https://staging.ipodhan.com`.
    Then deploy, go back and forward, run the data job.
 3. `node scripts/ci/release-brief.mjs --stage 2 --stage1 <dir>/stage1.json --values-before <before.json> --candidate <C> --ref <branch at C> ... --out <dir2>`.
+   It fails unless the test site finished a data run on exactly this version (requirement 14.7): one that started
+   after a deploy of this sha there finished, ran ok with the sources read, and ended before any other test-site
+   deploy. It reads the deploy runs and `run-records-readings.yml` (slot=staging); a record it cannot read fails.
    The value check fails when the deploy or the data run blanks a value (not proven wrong before) or turns one wrong.
    `TO JUDGE` lines (changed, no proven source) are for the release review. Differences from live are listed only.
    No snapshot, one of another version or an IPO missing from it is never a pass. If the data run finds a new IPO,

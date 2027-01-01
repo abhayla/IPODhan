@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd, valuesCheck } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd, valuesCheck, judgeDataRun, dataRunCheck } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 import { judgeTests } from '../release-d178.mjs';
@@ -549,6 +549,8 @@ test('--complete judges the tracker state file again instead of keeping an old F
 test('stage 2 on GitHub runs without the stage 1 record and reads it as missing', () => {
   const got = runBrief(['--stage', '2', '--stage1-off-github', '--shadow', '--out', 'out']);
   assert.match(got.stdout, /Stage 1 passed on this version \| INPUT MISSING/, got.stderr);
+  // No reading of the test site's run records exists here, so the version has no proven data run.
+  assert.match(got.stdout, /Data run of this version on the test site \(14\.7\) \| NOT RUN/);
 });
 
 // ---- review 20261230-R-W14-03-1: three ways to a false pass ----
@@ -835,4 +837,123 @@ test('value check: a long to-judge list does not push the differences from live 
   const got = await valuesCheck({ before: 'b.json', candidate: C, liveSha: P, outDir: 'out', run: async () => ({ code: 0, out }) });
   assert.ok(got.lines.includes('LIVE DIFFERENCE x ipo.lotSize: 1 -> 2 (n)'));
   assert.equal(got.lines.filter((l) => l.startsWith('TO JUDGE')).length, 40);
+});
+
+// Requirement 14.7, first proof: the exact version has a finished data run on the test site.
+const V = 'a'.repeat(40);
+const deploy = (sha, from, to, ok = true) => ({ sha, startedAt: from, completedAt: to, ok, url: `run-${sha}` });
+const DEPLOY_V = deploy('aaaaaaa', '2027-01-01T03:00:00Z', '2027-01-01T03:10:00Z');
+// RUN lines as run-records-readings.yml prints them (IST): the job row and the discovery step written inside it.
+const reading = (status, at = '2027-01-01 09:00:00', step = 'ok') => [
+  '2027-01-01T04:00:00.1Z slot=staging release=/var/www/ipodhan/releases-staging/x expected_db=ipodhan_staging',
+  '2027-01-01T04:00:00.2Z connected database: ipodhan_staging',
+  `2027-01-01T04:00:00.3Z RUN ${at} job:data ${status} 600000 `,
+  `2027-01-01T04:00:00.4Z RUN ${at.slice(0, 14)}05:00 primarySourceDiscovery ${step} 5000 ipos=6`,
+].join('\n');
+const dataRun = (deploys, records) => judgeDataRun({ candidate: V, deploys, records });
+
+test('data run: a finished run of this version passes and says when it ran', () => {
+  const got = dataRun([DEPLOY_V], reading('ok'));
+  assert.equal(got.status, 'PASS', got.lines.join());
+  assert.match(got.lines[0], /2027-01-01 09:00:00 IST/);
+});
+
+test('data run: no finished data run of the exact version fails and says what is missing', () => {
+  for (const records of [reading('ok', '2027-01-01 08:00:00'), reading('ok', '2027-01-01 09:00:00', 'skipped')]) {
+    const got = dataRun([DEPLOY_V], records);
+    assert.equal(got.status, 'FAIL');
+    assert.match(got.lines[0], /no finished data run of aaaaaaaaaaaa on the test site/);
+  }
+});
+
+test('data run: a data run of another version is not accepted', () => {
+  const other = deploy('bbbbbbb', '2027-01-01T03:20:00Z', '2027-01-01T03:25:00Z');
+  assert.equal(dataRun([DEPLOY_V, other], reading('ok')).status, 'FAIL');
+  const only = dataRun([other], reading('ok'));
+  assert.equal(only.status, 'FAIL');
+  assert.match(only.lines[0], /never finished a deploy to the test site/);
+});
+
+test('data run: a run that another deploy cut into is not accepted, an earlier window of this version is', () => {
+  // 09:00 IST = 03:30Z, ten minutes long.
+  const during = deploy(null, '2027-01-01T03:35:00Z', null, false);
+  assert.equal(dataRun([DEPLOY_V, during], reading('ok')).status, 'FAIL');
+  const wayBack = deploy('bbbbbbb', '2027-01-01T03:45:00Z', '2027-01-01T03:50:00Z');
+  const again = deploy('aaaaaaa', '2027-01-01T04:00:00Z', '2027-01-01T04:05:00Z');
+  assert.equal(dataRun([again, wayBack, DEPLOY_V], reading('ok')).status, 'PASS');
+});
+
+test('data run: a failed deploy of this version gives no window', () => {
+  assert.equal(dataRun([deploy('aaaaaaa', '2027-01-01T03:00:00Z', '2027-01-01T03:10:00Z', false)], reading('ok')).status, 'FAIL');
+});
+
+test('data run: an unfinished run and a failed run are not accepted', () => {
+  for (const status of ['running', 'failed', 'skipped']) {
+    const got = dataRun([DEPLOY_V], reading(status));
+    assert.equal(got.status, 'FAIL', status);
+    assert.match(got.lines.join('\n'), new RegExp(`job:data ${status}`));
+  }
+});
+
+test('data run: an unreadable record is a fail, never a pass', () => {
+  const whole = reading('ok');
+  for (const records of [null, '', 'garbage', whole.replace('ipodhan_staging\n2027', 'ipodhan\n2027').replace('connected database: ipodhan_staging', 'connected database: ipodhan'), `${whole}\nREADING FAILED: timeout`, whole.replace('slot=staging', 'slot=prod')]) {
+    const got = dataRun([DEPLOY_V], records);
+    assert.equal(got.status, 'FAIL', String(records));
+    assert.match(got.lines[0], /cannot be read/);
+  }
+});
+
+// The GitHub reads: deploy runs since the version's commit, their staging deploy jobs, and one records reading.
+function githubFake({ readingConclusion = 'success', log = reading('ok'), jobLog } = {}) {
+  const calls = [];
+  const get = async (path) => {
+    calls.push(path);
+    if (path.startsWith('actions/workflows/deploy-linux.yml/runs')) {
+      return { workflow_runs: [
+        { id: 2, conclusion: 'success', updated_at: '2027-01-01T03:10:00Z' },
+        { id: 1, conclusion: 'success', updated_at: '2026-01-01T00:00:00Z' },
+      ] };
+    }
+    if (path.startsWith('actions/runs/2/jobs')) {
+      return { jobs: [
+        { id: 21, name: 'Decide (staging, mode=manual)', status: 'completed', conclusion: 'success', started_at: '2027-01-01T03:00:00Z' },
+        { id: 22, name: 'Deploy (staging)', status: 'completed', conclusion: 'success', started_at: '2027-01-01T03:00:00Z', completed_at: '2027-01-01T03:10:00Z', html_url: 'd' },
+      ] };
+    }
+    if (path === 'actions/jobs/22/logs') return jobLog ?? "2027-01-01T03:01:00Z ==> Deploying aaaaaaa to slot 'staging' as release 20270101-030100-aaaaaaa under /var/www/ipodhan";
+    if (path.startsWith('actions/runs/9/jobs')) return { jobs: [{ id: 91, name: 'Run records (staging, db)', conclusion: readingConclusion }] };
+    if (path === 'actions/jobs/91/logs') return log;
+    throw new Error(`unexpected ${path}`);
+  };
+  return { get, calls };
+}
+const dataRunDeps = (fake, over = {}) => ({ candidate: V, since: '2026-12-31T00:00:00Z', get: fake.get, free: async () => {}, start: async () => ({ id: 9, conclusion: 'success', html_url: 'r' }), ...over });
+
+test('data run check: reads the deploys and starts one staging records reading', async () => {
+  const fake = githubFake();
+  const started = [];
+  const got = await dataRunCheck(dataRunDeps(fake, { start: async (...a) => { started.push(a.slice(0, 3)); return { id: 9, conclusion: 'success', html_url: 'r' }; } }));
+  assert.equal(got.status, 'PASS', got.lines.join());
+  assert.deepEqual(started, [['run-records-readings.yml', 'main', { slot: 'staging', part: 'db', days: '7' }]]);
+  assert.ok(!fake.calls.some((c) => c.startsWith('actions/runs/1/')), 'a run older than the version is not read');
+});
+
+test('data run check: a reading that did not pass is unreadable', async () => {
+  const got = await dataRunCheck(dataRunDeps(githubFake(), { start: async () => ({ id: 9, conclusion: 'failure', html_url: 'r' }) }));
+  assert.equal(got.status, 'FAIL');
+  assert.match(got.lines.join('\n'), /cannot be read/);
+});
+
+test('data run check: a shadow starts nothing and passes over production readings', async () => {
+  const fake = githubFake();
+  const get = async (path, opts) => {
+    if (path.startsWith('actions/workflows/run-records-readings.yml/runs')) {
+      return { workflow_runs: [8, 9].map((id) => ({ id, status: 'completed', conclusion: 'success', created_at: '2027-01-01T04:00:00Z' })) };
+    }
+    if (path.startsWith('actions/runs/8/jobs')) return { jobs: [{ id: 81, name: 'Run records (prod, db)', conclusion: 'success' }] };
+    return fake.get(path, opts);
+  };
+  const got = await dataRunCheck(dataRunDeps(fake, { get, shadow: true, start: async () => assert.fail('a shadow starts no workflow') }));
+  assert.equal(got.status, 'PASS', got.lines.join());
 });
