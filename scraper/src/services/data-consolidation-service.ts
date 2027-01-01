@@ -1791,16 +1791,21 @@ export class DataConsolidationService {
           try {
             filingDates = await input.documentFilingDates(ids);
           } catch (readError) {
-            // Without dates, equal-rank documents fall back to the newest write (unchanged behaviour).
+            // Without dates two equal-rank documents cannot be ordered, so the stored value stays.
             logger.warn(
               { ipoId: input.ipoId, error: readError instanceof Error ? readError.message : String(readError) },
-              '#1364 document filing-date read failed; equal-rank documents use the newest write'
+              '#1364 document filing-date read failed; equal-rank documents keep the stored value'
             );
           }
         }
       }
       const incomingDocRef = rankDocType
-        ? { docType: rankDocType, documentId: incomingDocumentId, filingDate: incomingDocumentId ? filingDates.get(incomingDocumentId) ?? null : null }
+        ? {
+            docType: rankDocType,
+            documentId: incomingDocumentId,
+            filingDate: incomingDocumentId ? filingDates.get(incomingDocumentId) ?? null : null,
+            datable: Boolean(incomingDocumentId && input.documentFilingDates),
+          }
         : undefined;
       const storedDocRef = (fieldName: string) => {
         const e = existingSourceMap.get(fieldName);
@@ -4038,7 +4043,16 @@ export class DataConsolidationService {
         chosenSource = incomingSource;
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_INCOMING_DOCUMENT_OUTRANKS;
-      } else if (bothDocuments && !isReReadOfStored(existingDocRef, incomingDocRef)) {
+      } else if (
+        bothDocuments &&
+        !isReReadOfStored(existingDocRef, incomingDocRef) &&
+        // A caller that names no document, or cannot read filing dates (the child-table writers), is
+        // judged as before W11-02 on the fields that already refreshed: nothing there could order it.
+        ((incomingDocRef as { datable?: boolean } | undefined)?.datable ||
+          !existingDocRef?.docType ||
+          !incomingDocRef?.docType ||
+          !allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType))
+      ) {
         // W11-02 / D19: an unknown type, or two documents of equal rank that cannot be ordered, give no
         // newer value. Keep the stored one and list the difference.
         chosenSource = existingSource;

@@ -1784,6 +1784,8 @@ export function documentOrderOfSettledField(fieldName) {
 }
 
 const FILED_ORDER_FIELDS = new Set(['priceRangeMin', 'priceRangeMax', 'openDate', 'closeDate']);
+// A bid, allotment or listing date may only move when a receipt shows which document printed the old one.
+const NEEDS_PREVIOUS_RECEIPT = new Set(['openDate', 'closeDate', 'allotmentDate', 'listingDate']);
 
 function listSize(text) {
   let list;
@@ -1796,20 +1798,20 @@ function listSize(text) {
  * May the document in the row's lineage have replaced the previous value? `row.receipts` are what each of
  * the IPO's documents printed for this field. Every OTHER document that printed the previous value must be
  * outranked by the writing one, by the save step's own comparator (type, then filing date). No other
- * document printing it means the same document read again. A writing document of unknown type, or a list
- * that lost firms, is never allowed.
+ * document printing it means the same document read again, except for a date in `NEEDS_PREVIOUS_RECEIPT`,
+ * which is then listed. A writing document of unknown type, or a list that lost firms, is never allowed.
  */
 export function documentRewriteAllowed(row) {
   if (!row.docType) return false;
   if (row.fieldName === 'leadManagers' && listSize(row.currentValue) < listSize(row.previousValue)) return false;
   const writing = { docType: row.docType, documentId: row.documentId ?? null, filingDate: row.filingDate ?? null };
   const previous = comparable(row.previousValue);
-  return (row.receipts ?? [])
-    .filter((r) => r.documentId !== writing.documentId && comparable(r.value) === previous)
-    .every((r) => {
+  const others = (row.receipts ?? []).filter((r) => r.documentId !== writing.documentId && comparable(r.value) === previous);
+  if (others.length === 0 && NEEDS_PREVIOUS_RECEIPT.has(row.fieldName)) return false;
+  return others.every((r) => {
       if (FILED_ORDER_FIELDS.has(row.fieldName) && r.filingDate && writing.filingDate && writing.filingDate < r.filingDate) return false;
       return compareDocumentsForField(r, writing, documentOrderOfSettledField(row.fieldName)).outranks === true;
-    });
+  });
 }
 
 /** What `documentRewriteAllowed` needs beside the provenance row (`fs` = field_sources, `i` = ipos). */

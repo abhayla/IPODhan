@@ -3236,8 +3236,8 @@ const documentRow = (o) => settledRow({
 test('s_settled_field_rewritten: PASSES a later offer document replacing its own value, dates included', () => {
   assert.deepEqual(findSettledFieldRewrites([
     documentRow({ slug: 'face' }),
-    documentRow({ slug: 'allotment-date', fieldName: 'allotmentDate', previousValue: '2026-09-26', currentValue: '2026-09-30' }),
-    documentRow({ slug: 'listed-6-days', status: 'LISTED', listingDate: '2026-09-17', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02', receipts: [] }),
+    documentRow({ slug: 'allotment-date', fieldName: 'allotmentDate', previousValue: '2026-09-26', currentValue: '2026-09-30', receipts: [receipt('old', 'RHP', '2026-09-26', '2026-09-10')] }),
+    documentRow({ slug: 'listed-6-days', status: 'LISTED', listingDate: '2026-09-17', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02', receipts: [receipt('old', 'RHP', '2026-09-01', '2026-09-10')] }),
     documentRow({ slug: 'same-document-read-again', receipts: [] }),
   ], WRITER_RANKING, false), []);
 });
@@ -3251,6 +3251,8 @@ for (const [name, override] of [
   ['a price band advert filed before the RHP', { fieldName: 'priceRangeMin', docType: 'PRICE_BAND_AD', filingDate: '2026-09-01' }],
   ['a shorter lead-manager list', { fieldName: 'leadManagers', previousValue: '["Axis Capital Limited","ICICI Securities Limited"]', currentValue: '{"Axis Capital Limited"}', receipts: [] }],
   ['a date of an IPO listed 7 days', { status: 'LISTED', listingDate: '2026-09-16', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02' }],
+  ['an open date whose old value no receipt shows', { fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02', receipts: [] }],
+  ['an allotment date whose old value no receipt shows', { fieldName: 'allotmentDate', previousValue: '2026-09-26', currentValue: '2026-09-30', receipts: [] }],
   ['a website changing its own date', { source: 'CHITTORGARH', previousSource: 'CHITTORGARH', fieldName: 'closeDate', previousValue: '2026-09-20', currentValue: '2026-09-22' }],
 ]) {
   test(`s_settled_field_rewritten: flags ${name}`, () => {

@@ -3,7 +3,9 @@
  * offer document gave. A blank, the same value, and an older, weaker or unknown document never do.
  * Every case runs the real `consolidateIPOData`; only the repositories are fakes.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { DataConsolidationOrchestrator } from '../../../src/services/data-consolidation-orchestrator.js';
+import { FEATURE_FLAGS } from '../../../src/config/feature-flags.js';
 import { DataConsolidationService } from '../../../src/services/data-consolidation-service.js';
 
 vi.mock('../../../src/config/feature-flags.js', () => ({
@@ -256,5 +258,49 @@ describe('W11-02: what must stay refused', () => {
       status: 'OPEN', stored: { priceRangeMin: 100, priceRangeMax: 120 }, incoming: { priceRangeMin: 110, priceRangeMax: 130 },
       incomingDoc: 'PRICE_BAND_AD', filed: [null, '2026-12-15'],
     }, 'priceRangeMin');
+  });
+});
+
+// Review B1: the child-table door (ipo_details, ipo_valuation, financial_statements) often names no
+// document id and passes no filing-date reader. There a document is judged as before W11-02.
+describe('W11-02: child rows written through consolidatedUpsertChildRows', () => {
+  const flags = ['ENABLE_CHILD_TABLE_CONSOLIDATION', 'ENABLE_DATA_CONSOLIDATION', 'ENABLE_SOURCE_TRACKING', 'CONSOLIDATION_PERCENTAGE'] as const;
+  const original = Object.fromEntries(flags.map((f) => [f, (FEATURE_FLAGS as any)[f]]));
+  beforeEach(() => {
+    Object.assign(FEATURE_FLAGS, { ENABLE_CHILD_TABLE_CONSOLIDATION: true, ENABLE_DATA_CONSOLIDATION: true, ENABLE_SOURCE_TRACKING: true, CONSOLIDATION_PERCENTAGE: 100 });
+  });
+  afterEach(() => { Object.assign(FEATURE_FLAGS, original); });
+
+  async function write(opts: { table: 'ipo_details' | 'financial_statements'; field: string; docType: DocType; storedId?: string; incomingId?: string }) {
+    const rowKey = opts.table === 'ipo_details' ? '' : '2026:RESTATED';
+    const stored = {
+      ipoId: 'i1', tableName: opts.table, rowKey, fieldName: opts.field, value: 1000000000, source: 'DRHP', confidence: 100,
+      dataLineage: { docType: 'RHP', ...(opts.storedId ? { documentId: opts.storedId } : {}) },
+      updatedAt: new Date('2026-12-20T00:00:00Z'),
+    };
+    const orchestrator = new DataConsolidationOrchestrator(
+      {} as never,
+      { findByIPOId: async () => [stored], trackFieldUpdate: async () => ({}), findByField: async () => null } as never,
+      conflicts as never,
+      null
+    );
+    const result = await orchestrator.consolidatedUpsertChildRows(
+      'i1', opts.table,
+      [{ rowKey, data: { [opts.field]: 2000000000 }, ...(opts.incomingId ? { lineage: { docType: opts.docType, documentId: opts.incomingId } } : {}) }],
+      'DRHP', opts.docType
+    );
+    return result.rows[0].consolidatedData[opts.field];
+  }
+
+  it.each(['freshIssue', 'ofsIssue'])('a corrected re-read of the same RHP replaces ipo_details.%s', async (field) => {
+    expect(await write({ table: 'ipo_details', field, docType: 'RHP', storedId: 'd1' })).toBe(2000000000);
+  });
+
+  it('a later RHP replaces a financial_statements figure when no filing date can be read', async () => {
+    expect(await write({ table: 'financial_statements', field: 'revenue', docType: 'RHP', storedId: 'd1', incomingId: 'd2' })).toBe(2000000000);
+  });
+
+  it('a DRHP still never replaces an RHP figure', async () => {
+    expect(await write({ table: 'ipo_details', field: 'freshIssue', docType: 'DRHP', storedId: 'd1' })).toBe(1000000000);
   });
 });
