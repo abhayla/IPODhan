@@ -81,3 +81,25 @@ describe('BSE empty board: quiet day or failed read', () => {
     expect(data.readFailures).toEqual(['BSE returned no IPO rows, and our record could not be checked: db down']);
   });
 });
+
+describe('BSE board row whose detail is empty', () => {
+  it('is an error, so a board with rows is never taken for a quiet day', async () => {
+    vi.doMock('../../../src/scrapers/nse-host-guard.js', async (importOriginal) => ({
+      ...(await importOriginal<object>()),
+      bseFetch: vi.fn(async (url: string) => ({
+        ok: true,
+        json: async () => (url.includes('IPO_HomePageDetail') ? [{ IPO_NO: 9001, Scrip_name: 'New Ltd', IR_flag: 'IPO' }] : []),
+      })),
+    }));
+    vi.resetModules();
+    const { scrapeBSEViaAPI } = await vi.importActual<typeof import('../../../src/scrapers/bse-api-scraper.js')>(
+      '../../../src/scrapers/bse-api-scraper.js',
+    );
+
+    const result = await scrapeBSEViaAPI();
+
+    expect(result.ipos).toEqual([]);
+    expect(result.errors).toEqual(['IPO_NO=9001 New Ltd: BSE detail is empty']);
+  }, 20000);
+});
+
