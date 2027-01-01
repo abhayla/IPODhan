@@ -272,6 +272,23 @@ describe('filing-persister: share counts after close come from one document as a
     for (const column of Object.keys(NO_COUNTS)) expect(details).not.toHaveProperty(column);
     expect(reservation).not.toHaveBeenCalled();
   });
+
+  const BEFORE_CLOSE = { status: 'UPCOMING', closeDate: '2099-01-08' };
+
+  it.each(['RHP', 'PROSPECTUS'] as const)('judges a %s that resizes the issue against the size it prints (4.4)', async (docType) => {
+    const { details, reservation } = await run({
+      docType, ...BEFORE_CLOSE, values: { ...COUNTS, total_offer_amount_at_cap: 0.175 }, issueSize: '220000000.00', stored: NO_COUNTS, records: {},
+    });
+    expect(details.niiSharesOffered).toBe(150);
+    expect(reservation).toHaveBeenCalledTimes(1);
+  });
+
+  it('withholds a table that fits the replaced size but not the one the document prints (4.4)', async () => {
+    const { reservation } = await run({
+      ...BEFORE_CLOSE, values: { ...COUNTS, total_offer_amount_at_cap: 220 }, issueSize: SIZE_OF_COUNTS, stored: NO_COUNTS, records: {},
+    });
+    expect(reservation).not.toHaveBeenCalled();
+  });
 });
 
 describe('final-amount guard: the lineage the issue size repair writes (B1)', () => {

@@ -3357,12 +3357,14 @@ export async function persistFilingExtraction(
   const readShareFacts = shareFactsFromExtraction({
     fields: extraction.fields ?? {},
     docType: options.docType,
+    // The price, lot and size this save leaves in place: a later document's resized counts are judged
+    // against its own size, not the one it replaces.
     context: {
       segment: existing.segment ?? null,
-      priceMin: storedNumber(existing.priceRangeMin),
-      priceMax: storedNumber(existing.priceRangeMax),
-      lotSize: storedNumber(existing.lotSize),
-      issueSizeInr: storedNumber(existing.issueSize),
+      priceMin: (documentFacts.priceMin as number | undefined) ?? null,
+      priceMax: (documentFacts.priceMax as number | undefined) ?? null,
+      lotSize: (documentFacts.lotSize as number | undefined) ?? null,
+      issueSizeInr: (documentFacts.issueSizeInr as number | undefined) ?? null,
     },
     switches: deps.shareFactSwitches ?? shareFactSwitches(),
     today: istDayIso(),

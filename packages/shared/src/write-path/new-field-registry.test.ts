@@ -123,6 +123,13 @@ describe('4.4: do the share counts give the rupee issue size', () => {
     expect(shareCountsGiveIssueSize(26_400_000, 0, ctx)).toBe(false);
   });
 
+  it('lets a final prospectus be priced anywhere in the band', () => {
+    const ctx = { priceMax: 100, lotSize: 100, issueSizeInr: 95_000_000 };
+    expect(shareCountsGiveIssueSize(1_000_000, 0, ctx)).toBe(false);
+    expect(shareCountsGiveIssueSize(1_000_000, 0, ctx, 95)).toBe(true);
+    expect(shareCountsGiveIssueSize(1_200_000, 0, ctx, 95)).toBe(false);
+  });
+
   it('says nothing without a price or a size', () => {
     expect(shareCountsGiveIssueSize(1000, 0, { priceMax: null, issueSizeInr: 1 })).toBeNull();
     expect(shareCountsGiveIssueSize(1000, 0, { priceMax: 1, issueSizeInr: null })).toBeNull();

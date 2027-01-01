@@ -139,7 +139,7 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
   // give the rupee size is not this issue's (a resized or older offer), so none of its parts is saved; what
   // an earlier read saved stays.
   const employees = rows.find((r) => r.category === 'EMPLOYEE')?.shares ?? 0;
-  const setFits = !total || shareCountsGiveIssueSize(total.value, employees, input.context) !== false;
+  const setFits = !total || shareCountsGiveIssueSize(total.value, employees, input.context, input.docType === 'PROSPECTUS' ? input.context.priceMin : null) !== false;
   if (!setFits) {
     out.refused.push(
       `share set: ${total!.value} shares at ${input.context.priceMax} do not give the issue size ${input.context.issueSizeInr}, so no category, offered or market maker count is saved`
@@ -171,7 +171,7 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
       if (row) out.details[column] = row.shares;
     }
   }
-  if (on.issueSizeShares && !draft && passed('issue_size_shares')) {
+  if (on.issueSizeShares && !draft && setFits && passed('issue_size_shares')) {
     out.valuation.totalSharesAtCap = total!.value;
     if (ofs) out.valuation.ofsShares = ofs.value;
     if (fresh) out.valuation.freshSharesAtCap = fresh.value;

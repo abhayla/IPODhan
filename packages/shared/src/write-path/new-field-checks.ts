@@ -210,17 +210,20 @@ const MAX_EMPLOYEE_DISCOUNT = 0.1;
  * 4.4: can the counts of one offer table be the ones behind the rupee issue size? It decides whether the
  * table's category and market maker counts are saved at all, so a gap the printed rounding or an employee
  * discount explains still fits; the total count itself stays on D56's one lot (checkIssueSizeShares).
+ * `finalPriceFloor` is given for a final prospectus, whose size is at the issue price: any price in the band.
  * Null when the price or the size is not known.
  */
 export function shareCountsGiveIssueSize(
   total: number,
   employeeShares: number,
-  ctx: Pick<NewFieldContext, 'priceMax' | 'issueSizeInr' | 'lotSize'>
+  ctx: Pick<NewFieldContext, 'priceMax' | 'issueSizeInr' | 'lotSize'>,
+  finalPriceFloor?: number | null
 ): boolean | null {
   if (!ctx.priceMax || !ctx.issueSizeInr) return null;
   const slack = Math.max((ctx.lotSize ?? 0) * ctx.priceMax, PRINTED_SIZE_ROUNDING_INR);
   const gap = total * ctx.priceMax - ctx.issueSizeInr;
-  return gap >= -slack && gap <= employeeShares * ctx.priceMax * MAX_EMPLOYEE_DISCOUNT + slack;
+  const belowUpperBand = finalPriceFloor ? total * Math.max(0, ctx.priceMax - finalPriceFloor) : 0;
+  return gap >= -slack && gap <= belowUpperBand + employeeShares * ctx.priceMax * MAX_EMPLOYEE_DISCOUNT + slack;
 }
 
 // D56: shares x upper band is the rupee issue size, within one lot. A percentage allowance lets a wrong
