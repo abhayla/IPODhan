@@ -12,6 +12,7 @@
  */
 import { eq, sql } from 'drizzle-orm';
 import { ipos } from '@ipodhan/shared/db/schema';
+import type { RegulatoryLimitRow } from '@ipodhan/shared/write-path';
 import { ADMIN_WRITABLE_TABLES } from '@ipodhan/shared/services/admin-field-write';
 import { BaseRepository } from './base-repository';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
@@ -106,6 +107,18 @@ export class AdminQueueStoredRowsRepository extends BaseRepository {
     const q = this.db.select(PUBLIC_IPO_COLUMNS).from(ipos);
     const rows = ipoSlug ? await q.where(eq(ipos.slug, ipoSlug)) : await q;
     return rows as unknown as Array<Record<string, unknown>>;
+  }
+
+  /** The dated SEBI limits and the market holidays the timetable flags are judged against. */
+  async timetableReference(): Promise<{ limits: RegulatoryLimitRow[]; holidays: Array<{ date: string; type: string }> }> {
+    const [limits, holidays] = await Promise.all([
+      this.db.execute(sql`SELECT rule_key AS "ruleKey", segment, value, effective_from::text AS "effectiveFrom", effective_to::text AS "effectiveTo", verified, source FROM regulatory_limits`),
+      this.db.execute(sql`SELECT date::text AS date, type::text AS type FROM market_holidays`),
+    ]);
+    return {
+      limits: (limits.rows ?? []) as unknown as RegulatoryLimitRow[],
+      holidays: (holidays.rows ?? []) as unknown as Array<{ date: string; type: string }>,
+    };
   }
 
   /** The stored rows of one one-row-per-IPO table for the given IPOs, keys in camelCase. */

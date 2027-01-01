@@ -66,7 +66,7 @@ const COLUMNS_BY_CODE: Readonly<Record<string, readonly string[]>> = {
   LISTING_PRICE_IMPLAUSIBLE: ['listingPriceHistorical', 'priceRangeMax', 'finalPrice'],
 };
 // Findings a right value can raise (a holiday, an unstated issue type) or that name no written value.
-const NOT_A_FAULT: ReadonlySet<string> = new Set(['SEGMENT_UNKNOWN', 'LISTING_NOT_TN', 'OPEN_PERIOD_TOO_LONG', 'FIXED_PRICE_NOT_STATED', 'STATUS_LISTED_NO_PRICE']);
+const NOT_A_FAULT: ReadonlySet<string> = new Set(['SEGMENT_UNKNOWN', 'LISTING_NOT_TN', 'ALLOTMENT_NOT_TN', 'REFUND_NOT_TN', 'CREDIT_NOT_TN', 'OPEN_PERIOD_TOO_LONG', 'FIXED_PRICE_NOT_STATED', 'STATUS_LISTED_NO_PRICE']);
 // The bid period, lot and price rules are public-issue rules: an OFS, rights or NCD record is not judged.
 const JUDGED_OFFERINGS: ReadonlySet<string> = new Set(['IPO', 'FPO']);
 

@@ -323,13 +323,15 @@ export class DataConflictsRepository extends BaseRepository {
     ipoId: string,
     tableName: string,
     rowKey: string,
-    fieldName: string
+    fieldName: string,
+    agreeingSource?: ScraperSource
   ): Promise<number>;
   async autoResolveConverged(
     ipoId: string,
     tableName: string,
     rowKeyOrFieldName: string,
-    maybeFieldName?: string
+    maybeFieldName?: string,
+    agreeingSource?: ScraperSource
   ): Promise<number> {
     const rowKey = maybeFieldName !== undefined ? rowKeyOrFieldName : '';
     const fieldName = maybeFieldName !== undefined ? maybeFieldName : rowKeyOrFieldName;
@@ -357,7 +359,13 @@ export class DataConflictsRepository extends BaseRepository {
               // admin save); two sources converging is not one of them and must not erase its marker.
               sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${SOURCE_NO_LONGER_FIRST}`,
               // Requirement 1.5: a third source repeating the shown date does not answer the differing one.
-              sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${DATE_DIFFERS_SOURCE_ORDER}`
+              sql`${dataConflicts.resolutionReason} IS DISTINCT FROM ${DATE_DIFFERS_SOURCE_ORDER}`,
+              // Requirement 6.10: with `agreeingSource`, only the row whose losing side this source is.
+              // The shown source repeating its own value has not agreed with anyone, unless the row is
+              // that source against its own earlier date: stating the shown date again answers it.
+              agreeingSource
+                ? sql`(${dataConflicts.source1} = ${agreeingSource} OR ${dataConflicts.source2} = ${agreeingSource}) AND (${dataConflicts.resolvedSource} IS DISTINCT FROM ${agreeingSource} OR ${dataConflicts.source1} = ${dataConflicts.source2})`
+                : undefined
             )
           )
           .returning({ id: dataConflicts.id });
