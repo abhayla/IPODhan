@@ -69,4 +69,15 @@ describe.skipIf(!process.env.DATABASE_URL)('a differing date stays on the admin 
     await read('CHITTORGARH', name, BASE);
     expect((await rows()).filter((r) => r.resolved_at === null)).toEqual([]);
   });
+
+  it.each([['allotmentDate', 'Charlie'], ['listingDate', 'Delta']] as const)('%s: a source that moves its own date and moves it back leaves no open row', async (field, word) => {
+    const name = `Qznotice ${word} Limited`;
+    const open = async () => (await db.execute(sql`SELECT c.source1, c.source2, c.resolved_source FROM data_conflicts c JOIN ipos i ON i.id = c.ipo_id WHERE i.company_name = ${name} AND c.field_name = ${field} AND c.resolved_at IS NULL`)).rows;
+    await read('CHITTORGARH', name, BASE);
+    await read('NSE', name, BASE);
+    await read('CHITTORGARH', name, { ...BASE, [field]: OTHER[field] });
+    await read('CHITTORGARH', name, BASE);
+    await read('NSE', name, BASE);
+    expect(await open()).toEqual([]);
+  });
 });

@@ -27,4 +27,13 @@ describe('admin queue: dates outside the SEBI timetable', () => {
     ['a rights issue', { ...row, offeringType: 'RIGHTS' }],
     ['a withdrawn IPO', { ...row, status: 'WITHDRAWN' }],
   ])('lists nothing for %s', (_n, r) => expect(run(r)).toEqual([]));
+  it('raises nothing for dates that skip a settlement-only holiday (NSE Clearing 1 Apr 2027)', () => {
+    const shifted = { ...row, openDate: '2027-03-29', closeDate: '2027-03-31', allotmentDate: '2027-04-02', listingDate: '2027-04-06' };
+    const d = new Map([['i1', { initiationOfRefundsDate: '2027-04-05', creditOfSharesDate: '2027-04-05' }]]);
+    expect(timetableItems([shifted], d, limits, holidays, '2027-04-02')).toEqual([]);
+  });
+  it('judges nothing in a year with no settlement holiday list', () => {
+    const later = { ...row, openDate: '2028-03-06', closeDate: '2028-03-08', allotmentDate: '2028-03-15', listingDate: '2028-03-20' };
+    expect(timetableItems([later], details, limits, [{ date: '2028-01-26', type: 'TRADING' }], '2028-03-10')).toEqual([]);
+  });
 });

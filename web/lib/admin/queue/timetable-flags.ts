@@ -20,12 +20,30 @@ const FIELDS: Readonly<Record<string, { tableName: string; fieldName: string }>>
   LISTING_NOT_TN: { tableName: 'ipos', fieldName: 'listingDate' },
 };
 
+/**
+ * Weekday settlement holidays from NSE Clearing's own circulars. `market_holidays` holds trading days
+ * only, and a bank holiday moves allotment, refund and listing too. A year with no entry is not judged.
+ */
+const SETTLEMENT_HOLIDAYS: Readonly<Record<number, readonly string[]>> = {
+  // NCL/CMPT/71904 (22 Dec 2025), NCL/CMPT/72278 (12 Jan 2026, adds 15 Jan)
+  2026: [
+    '01-15', '01-26', '02-19', '03-03', '03-19', '03-26', '03-31', '04-01', '04-03', '04-14',
+    '05-01', '05-28', '06-26', '08-26', '09-14', '10-02', '10-20', '11-10', '11-24', '12-25',
+  ],
+  // NCL/CMPT/78129 (22 Dec 2026)
+  2027: [
+    '01-26', '02-19', '03-10', '03-22', '03-26', '04-01', '04-07', '04-14', '04-15', '04-19',
+    '05-17', '05-20', '06-16', '10-29',
+  ],
+};
+
 function holidaysOf(rows: readonly HolidayRow[]): TimetableHolidays {
   const trading = rows.filter((r) => r.type === 'TRADING').map((r) => r.date.slice(0, 10));
+  const settlement = Object.entries(SETTLEMENT_HOLIDAYS).flatMap(([year, days]) => days.map((d) => `${year}-${d}`));
   return {
     exchange: new Set(trading),
-    all: new Set(rows.map((r) => r.date.slice(0, 10))),
-    years: new Set(trading.map((d) => Number(d.slice(0, 4)))),
+    all: new Set([...rows.map((r) => r.date.slice(0, 10)), ...settlement]),
+    years: new Set(trading.map((d) => Number(d.slice(0, 4))).filter((y) => y in SETTLEMENT_HOLIDAYS)),
   };
 }
 
