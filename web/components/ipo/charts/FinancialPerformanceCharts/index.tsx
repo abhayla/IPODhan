@@ -55,6 +55,7 @@ export default function FinancialPerformanceCharts({
   status,
   adminFinal = [],
   documentTables = false,
+  sourceNote = null,
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -85,7 +86,7 @@ export default function FinancialPerformanceCharts({
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
         {cardGrid}
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
       </section>
     );
   }
@@ -195,8 +196,7 @@ export default function FinancialPerformanceCharts({
               <div className="text-sm text-blue-900 dark:text-blue-100">
                 <p className="font-medium mb-1">About This Data</p>
                 <p className="text-blue-700 dark:text-blue-300">
-                  Financial data is sourced from the company's filed prospectus and regulatory
-                  disclosures. Figures are presented in Indian Rupees (₹) Crores. YoY growth
+                  Figures are presented in Indian Rupees (₹) Crores. YoY growth
                   percentages are calculated based on fiscal year comparisons.
                 </p>
               </div>
@@ -238,7 +238,7 @@ export default function FinancialPerformanceCharts({
         </div>
       )}
       {cardGrid}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
     </section>
   );
 }
@@ -257,9 +257,11 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
 function RestatedStatementsTable({
   statements: stored,
   priceCap,
+  sourceNote = null,
 }: {
   statements: FinancialStatementView[];
   priceCap?: number | null;
+  sourceNote?: string | null;
 }): React.ReactElement | null {
   const { years, rows } = restatedStatementTable(stored, priceCap);
   if (rows.length === 0) return null;
@@ -272,7 +274,7 @@ function RestatedStatementsTable({
   return (
     <div className="ds-card">
       <h3 className="ds-card-title !mb-1">
-        Financial statements from the offer document
+        Financial statements
       </h3>
       <p className="mb-2.5 text-xs text-muted-foreground">
         {bases === 'RESTATED'
@@ -280,7 +282,7 @@ function RestatedStatementsTable({
           : bases === 'STANDALONE'
             ? 'Standalone'
             : bases}{' '}
-        basis, as filed
+        basis, as filed{sourceNote ? `. ${sourceNote}` : ''}
       </p>
 
       <div className="mt-4 overflow-x-auto">

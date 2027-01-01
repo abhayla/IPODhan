@@ -17,7 +17,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import {
   IpoFieldPlanRepository,
-  summariseFieldGroup,
 } from '@/lib/repositories/ipo-field-plan-repository';
 
 const IPO = '00000000-0000-4000-8000-000000000001';
@@ -138,81 +137,44 @@ describe('item 21 (OD-72): the date is the READ date, never updated_at', () => {
   });
 });
 
-describe('summariseFieldGroup — one line under a block that shows several fields', () => {
-  const fresh = {
-    key: 'ipos.issue_size',
-    tableName: 'ipos',
-    fieldName: 'issue_size',
-    chosenSource: 'DOC',
-    chosenDocumentType: 'RHP',
-    confirmedAt: new Date('2026-09-06T00:00:00Z'),
-  };
-  const older = { ...fresh, key: 'ipo_details.fresh_issue', fieldName: 'fresh_issue', confirmedAt: new Date('2026-08-28T00:00:00Z') };
-  const map = { [fresh.key]: fresh, [older.key]: older };
 
-  it('reports the OLDEST confirmation in the group — a block is only as fresh as its stalest number', () => {
-    const got = summariseFieldGroup(map, [fresh.key, older.key]);
-    expect(got?.confirmedAt).toEqual(new Date('2026-08-28T00:00:00Z'));
+
+describe('10.1: a value the plan has no source for takes the source that wrote it (field_sources)', () => {
+  function makeSplitRepo(planRows: Row[], sourceRows: Row[]) {
+    let call = 0;
+    const where = vi.fn().mockImplementation(async () => (call++ === 0 ? planRows : sourceRows));
+    const db = { select: vi.fn(() => ({ from: vi.fn(() => ({ where })) })) } as unknown as never;
+    const redis = { get: vi.fn().mockResolvedValue(null), set: vi.fn(), setex: vi.fn(), del: vi.fn(), keys: vi.fn() } as unknown as never;
+    return new IpoFieldPlanRepository(db, redis);
+  }
+  const written = (over: Row = {}): Row => ({
+    tableName: 'ipos', fieldName: 'priceRangeMax', source: 'CHITTORGARH', lineage: null, updatedAt: '2026-12-21 02:32:26', ...over,
   });
 
-  it('item 21: one member with NO read date leaves the whole block undated (a date must be true of every field in it)', () => {
-    const undated = { ...map, [older.key]: { ...older, confirmedAt: null } };
-    const got = summariseFieldGroup(undated, [fresh.key, older.key]);
-    expect(got?.chosenSource).toBe('DOC');
-    expect(got?.confirmedAt).toBeNull();
+  it('names the writer, with no date, when the plan chose nothing', async () => {
+    const repo = makeSplitRepo([row({ fieldName: 'price_range_max', state: 'CHECK_FAILED', chosenSource: null })], [written()]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.price_range_max']).toMatchObject({ chosenSource: 'CHITTORGARH', confirmedAt: null });
   });
 
-  it('the summarised line carries no isStale key either', () => {
-    const got = summariseFieldGroup(map, [fresh.key, older.key]);
-    expect(got && 'isStale' in got).toBe(false);
+  it('keeps the plan source and its read date when the plan has one', async () => {
+    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize', source: 'DRHP', lineage: { docType: 'RHP' } })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.issue_size'].chosenSource).toBe('DOC');
+    expect(map['ipos.issue_size'].confirmedAt).not.toBeNull();
   });
 
-  it('names the source only when every field in the block agrees', () => {
-    expect(summariseFieldGroup(map, [fresh.key, older.key])?.chosenSource).toBe('DOC');
+  // B1 of review 20270101-R-PR2607-1: every offer document is stored as writer 'DRHP'.
+  it('keeps the document type of the writer, so a draft is never read as the final filing', async () => {
+    const repo = makeSplitRepo([], [written({ fieldName: 'listingExchanges', source: 'DRHP', lineage: { docType: 'DRHP' } })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.listing_exchanges'].chosenDocumentType).toBe('DRHP');
   });
 
-  it('says MULTIPLE rather than picking one source when the block mixes sources', () => {
-    const mixed = { ...map, [older.key]: { ...older, chosenSource: 'BSE', chosenDocumentType: null } };
-    const got = summariseFieldGroup(mixed, [fresh.key, older.key]);
-    expect(got?.chosenSource).toBe('MULTIPLE');
-    expect(got?.chosenDocumentType).toBeNull();
-  });
-
-  it('returns null when the block has no provenance at all, so the page renders nothing', () => {
-    expect(summariseFieldGroup({}, [fresh.key, older.key])).toBeNull();
-  });
-
-  it('ignores a key the block lists but the plan has no row for', () => {
-    const got = summariseFieldGroup({ [fresh.key]: fresh }, [fresh.key, 'ipos.nonexistent']);
-    expect(got?.confirmedAt).toEqual(new Date('2026-09-06T00:00:00Z'));
-  });
-
-  it('does not arbitrarily pick a row for a multi-row table when no explicit row key is given — a bare table.field lookup against a keyed map must miss, not silently resolve to whichever row happened to load', () => {
-    const multiRowMap = {
-      'financial_statements.FY2024.revenue': {
-        ...fresh,
-        key: 'financial_statements.FY2024.revenue',
-        tableName: 'financial_statements',
-        fieldName: 'revenue',
-      },
-      'financial_statements.FY2025.revenue': {
-        ...older,
-        key: 'financial_statements.FY2025.revenue',
-        tableName: 'financial_statements',
-        fieldName: 'revenue',
-      },
-    };
-    const got = summariseFieldGroup(multiRowMap, ['financial_statements.revenue']);
-    expect(got).toBeNull();
-  });
-});
-
-describe('summariseFieldGroup — a block with any draft value is labelled draft', () => {
-  const row = (key: string, chosenDocumentType: string) => ({
-    key, tableName: 'ipos', fieldName: key, chosenSource: 'DOC', chosenDocumentType, confirmedAt: null,
-  });
-  it('keeps DRHP when another field in the block came from a later document', () => {
-    const map = { a: row('a', 'RHP'), b: row('b', 'DRHP') };
-    expect(summariseFieldGroup(map, ['a', 'b'])?.chosenDocumentType).toBe('DRHP');
+  it('names the writer, with no read date, when the value was later written from elsewhere', async () => {
+    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize', source: 'CHITTORGARH' })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.issue_size'].chosenSource).toBe('CHITTORGARH');
+    expect(map['ipos.issue_size'].confirmedAt).toBeNull();
   });
 });

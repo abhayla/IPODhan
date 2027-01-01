@@ -34,6 +34,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { BaseRepository } from './base-repository';
 import { getIPOProvenanceKey } from '@/lib/cache/cache-keys';
+import { valueSource, writerSource, type SourcedValue } from '@/lib/services/provenance-field-groups';
 
 export interface FieldProvenance {
   /** `table.column` — the manifest's key and the plan row's own key. */
@@ -52,8 +53,6 @@ export interface FieldProvenance {
   confirmedAt: Date | null;
 }
 
-/** Set by summariseFieldGroup when a block's fields do not share one source. */
-export const MULTIPLE_SOURCES = 'MULTIPLE';
 
 export { ADMIN_TYPED_SOURCE };
 
@@ -129,7 +128,7 @@ export class IpoFieldPlanRepository extends BaseRepository {
     const cached = await this.getFromCache(
       getIPOProvenanceKey(slug),
       async () => {
-        const [planRows, adminRows] = await Promise.all([
+        const [planRows, sourceRows] = await Promise.all([
           this.db
             .select({
               tableName: ipoFieldPlan.tableName,
@@ -142,18 +141,23 @@ export class IpoFieldPlanRepository extends BaseRepository {
             })
             .from(ipoFieldPlan)
             .where(eq(ipoFieldPlan.ipoId, ipoId)),
-          // An admin value is recorded in field_sources, never in the plan (the ONE admin write).
+          // field_sources records who wrote each value. An admin value is only there (the ONE admin write).
           this.db
             .select({
+              source: fieldSources.source,
               tableName: fieldSources.tableName,
               fieldName: fieldSources.fieldName,
               lineage: fieldSources.dataLineage,
               updatedAt: sql<string>`${fieldSources.updatedAt}::text`,
             })
             .from(fieldSources)
-            .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.rowKey, ''), eq(fieldSources.source, 'ADMIN'))),
+            .where(and(eq(fieldSources.ipoId, ipoId), eq(fieldSources.rowKey, ''))),
         ]);
-        return { planRows, adminRows };
+        return {
+          planRows,
+          adminRows: sourceRows.filter((r) => r.source === 'ADMIN'),
+          writerRows: sourceRows.filter((r) => r.source && r.source !== 'ADMIN'),
+        };
       },
       900
     );
@@ -161,7 +165,17 @@ export class IpoFieldPlanRepository extends BaseRepository {
     const rows = Array.isArray(cached) ? cached : cached?.planRows;
     const adminRows: AdminProvenanceRow[] = Array.isArray(cached) ? [] : (cached?.adminRows ?? []);
 
+    const writerRows = Array.isArray(cached) ? [] : (cached?.writerRows ?? []);
+
     const out: Record<string, FieldProvenance> = {};
+    // Requirement 10.1: the source is the one that wrote the value; the plan adds the read date.
+    const writers: Record<string, SourcedValue> = {};
+    for (const row of writerRows) {
+      const fieldName = toSnake(row.fieldName);
+      const key = `${row.tableName}.${fieldName}`;
+      writers[key] = writerSource(row.source as string, row.lineage);
+      out[key] = { key, tableName: row.tableName, fieldName, ...writers[key] };
+    }
     for (const row of rows ?? []) {
       if (!row.chosenSource) continue;
       // A singleton table's row_key is '' (see the schema comment on
@@ -172,14 +186,12 @@ export class IpoFieldPlanRepository extends BaseRepository {
       // same table.field never collapse onto one entry.
       const rowKey: string = (row.rowKey as string | undefined) ?? '';
       const key = rowKey ? `${row.tableName}.${rowKey}.${row.fieldName}` : `${row.tableName}.${row.fieldName}`;
-      out[key] = {
-        key,
-        tableName: row.tableName,
-        fieldName: row.fieldName,
+      const source = valueSource(writers[key], {
         chosenSource: row.chosenSource,
         chosenDocumentType: row.chosenDocumentType ?? null,
         confirmedAt: row.chosenConfirmedAt ? new Date(row.chosenConfirmedAt) : null,
-      };
+      });
+      out[key] = { key, tableName: row.tableName, fieldName: row.fieldName, ...source };
     }
     for (const row of adminRows) {
       const p = adminProvenanceFor(row);
@@ -189,45 +201,4 @@ export class IpoFieldPlanRepository extends BaseRepository {
     }
     return out;
   }
-}
-
-/**
- * One line for a block that shows several fields.
- *
- * The block is only as good as its weakest member, so: the OLDEST read date
- * wins, and one member with NO recorded read date leaves the whole block
- * without a date (a date shown for a block must be true of every field in
- * it -- OD-72, no fabricated date). The source is
- * named only when every field in the block agrees — a block whose issue size
- * came from the offer document and whose OFS came from BSE must not tell the
- * reader "from the offer document", which would be false about half of what
- * they are looking at.
- */
-export function summariseFieldGroup(
-  map: Record<string, FieldProvenance>,
-  keys: readonly string[]
-): FieldProvenance | null {
-  const present = keys.map((key) => map[key]).filter(Boolean);
-  if (present.length === 0) return null;
-
-  const sources = new Set(present.map((p) => p.chosenSource));
-  const unanimous = sources.size === 1;
-  const undated = present.some((p) => !p.confirmedAt);
-  const oldest = undated ? null : present.reduce<Date | null>((acc, p) => {
-    if (!p.confirmedAt) return acc;
-    if (!acc) return p.confirmedAt;
-    return p.confirmedAt.getTime() < acc.getTime() ? p.confirmedAt : acc;
-  }, null);
-
-  return {
-    key: present.map((p) => p.key).join('+'),
-    tableName: unanimous ? present[0].tableName : '',
-    fieldName: unanimous ? present[0].fieldName : '',
-    chosenSource: unanimous ? present[0].chosenSource : MULTIPLE_SOURCES,
-    // One draft value makes the block a draft block (the weakest-member rule above).
-    chosenDocumentType: !unanimous
-      ? null
-      : present.some((p) => p.chosenDocumentType === 'DRHP') ? 'DRHP' : present[0].chosenDocumentType,
-    confirmedAt: oldest,
-  };
 }

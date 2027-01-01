@@ -8,6 +8,7 @@
  * @returns {IPODetailResponse} Comprehensive IPO data with relationships
  */
 
+import { publicSourceCode } from '@/lib/services/provenance-field-groups';
 import { shownPrintedNetOffer } from '@/lib/ipo-detail/derived-fields';
 import { loadBlankReasons } from '@/lib/services/blank-reasons-read';
 import { servedListingDay } from '@ipodhan/shared/utils/listing-day';
@@ -242,7 +243,8 @@ export async function GET(
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
       listingPerformance: withServedQuotes(servedListingDay(ipoWithRelations.listingPerformance ?? null), new Date()),
-      peerCompanies: ipoWithRelations.peerCompanies || [],
+      // Requirement 10.1: the public API names no third-party site.
+      peerCompanies: (ipoWithRelations.peerCompanies || []).map((p) => ({ ...p, dataSource: publicSourceCode(p.dataSource) })),
       peers: [],
       ipoScore: ipoWithRelations.ipoScore ?? null, // Story 4.7
       anchorInvestor: ipoWithRelations.anchorInvestor ?? null, // Story 11.10

@@ -62,30 +62,13 @@ describe('FieldProvenanceLine', () => {
     expect(screen.getByText('From BSE, read 6 Sep 2026')).toBeInTheDocument();
   });
 
-  it('never names a third-party site: Chittorgarh shows only "Updated <date>"', () => {
-    const { container } = render(
-      <FieldProvenanceLine provenance={{ ...base, chosenSource: 'CHITTORGARH', chosenDocumentType: null }} />
-    );
-    expect(container.textContent).toBe('Updated 6 Sep 2026');
-    expect(container.textContent).not.toMatch(/chittorgarh/i);
+  it.each(['CHITTORGARH', 'MONEYCONTROL'])('%s reads "From public sources" and never the site name (D145)', (code) => {
+    const { container } = render(<FieldProvenanceLine provenance={{ ...base, chosenSource: code, chosenDocumentType: null }} />);
+    expect(container.textContent).toBe('From public sources, read 6 Sep 2026');
   });
 
-  it.each(['MULTIPLE', 'API_FALLBACK', 'MONEYCONTROL', 'SOMETHING_NEW'])(
-    'non-official source %s shows "Updated <date>" and never the code',
-    (code) => {
-      const { container } = render(
-        <FieldProvenanceLine provenance={{ ...base, chosenSource: code, chosenDocumentType: null }} />
-      );
-      expect(container.textContent).toBe('Updated 6 Sep 2026');
-    }
-  );
-
-  it('a third-party source with no recorded date renders nothing', () => {
-    const { container } = render(
-      <FieldProvenanceLine
-        provenance={{ ...base, chosenSource: 'CHITTORGARH', chosenDocumentType: null, confirmedAt: null }}
-      />
-    );
+  it.each(['MULTIPLE', 'API_FALLBACK', 'SOMETHING_NEW'])('an unclear source %s gives no claim of origin', (code) => {
+    const { container } = render(<FieldProvenanceLine provenance={{ ...base, chosenSource: code, chosenDocumentType: null }} />);
     expect(container).toBeEmptyDOMElement();
   });
 

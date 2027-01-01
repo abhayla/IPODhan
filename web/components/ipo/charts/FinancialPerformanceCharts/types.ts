@@ -185,6 +185,8 @@ export interface FinancialRatioItem {
  * Component Props: FinancialPerformanceCharts
  */
 export interface FinancialPerformanceChartsProps {
+  /** Where the statement figures came from, read from their stored sources; null claims no origin. */
+  sourceNote?: string | null;
   /**
    * Per-year restated statements from the RHP. When present they render as a
    * table beneath the charts; the charts keep using `financialData`.

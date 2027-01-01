@@ -6,6 +6,7 @@
 
 'use client';
 
+import { blockSources } from '@/lib/services/provenance-field-groups';
 import { AlertCircle, TrendingUp, Building2 } from 'lucide-react';
 import type { PeerCompany } from '@/lib/db/types';
 
@@ -55,6 +56,13 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
     );
   }
 
+  const peerSources = blockSources(
+    Object.fromEntries(
+      peerCompanies.map((p) => [p.id, { chosenSource: p.dataSource ?? null, chosenDocumentType: p.sourceDocumentType ?? null, confirmedAt: null }])
+    ),
+    peerCompanies.map((p) => p.id)
+  );
+
   return (
     <div className="ds-card space-y-3">
       {/* Header */}
@@ -92,7 +100,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
               >
                 <td className="px-1.5 py-[7px]">
                   <div className="flex flex-col">
-                    <span className="font-medium text-foreground">{peer.companyName}</span>
+                    <span className="font-medium text-foreground">{peer.companyName}{peerSources.marks[peer.id] ? ` ${peerSources.marks[peer.id]}` : ''}</span>
                     {peer.sector && (
                       <span className="text-xs text-muted-foreground">{peer.sector}</span>
                     )}
@@ -136,7 +144,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
           <div key={peer.id} className="rounded-lg border bg-muted/10 p-4 space-y-3">
             <div className="flex items-start justify-between">
               <div>
-                <h4 className="font-semibold text-foreground">{peer.companyName}</h4>
+                <h4 className="font-semibold text-foreground">{peer.companyName}{peerSources.marks[peer.id] ? ` ${peerSources.marks[peer.id]}` : ''}</h4>
                 {peer.sector && (
                   <p className="text-xs text-muted-foreground mt-1">{peer.sector}</p>
                 )}
@@ -202,7 +210,7 @@ export function PeerComparisonSection({ peerCompanies, companyName }: PeerCompar
       {/* Data Note */}
       {peerCompanies.length > 0 && peerCompanies[0].lastUpdated && (
         <div className="pt-2 text-xs text-muted-foreground">
-          Last updated: {new Date(peerCompanies[0].lastUpdated).toLocaleDateString('en-IN', {
+          {peerSources.line ? `${peerSources.line}. ` : ''}Last updated: {new Date(peerCompanies[0].lastUpdated).toLocaleDateString('en-IN', {
             year: 'numeric',
             month: 'short',
             day: 'numeric',

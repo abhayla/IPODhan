@@ -36,6 +36,9 @@ export interface IPOListingData {
   /** The opening price on listing day. */
   listingPrice: number | null;
   listingDayClosePrice: number | null;
+  /** 10.6: "NSE" or "BSE" where the stored source of the price names one. */
+  listingPriceExchange?: string | null;
+  listingCloseExchange?: string | null;
   listingDayGainPercent: number | null;
   currentPriceBSE: number | null;
   currentPriceNSE: number | null;

@@ -39,7 +39,6 @@ import { ChartContainer } from '../ChartContainer';
 import { cn } from '@/lib/utils';
 import { formatInIst } from '@/lib/utils/date-formatter';
 import { isReadingAfterClose } from '@/lib/utils/subscription-final';
-import { isShownAsFinal } from '@ipodhan/shared/utils/subscription-finality';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
 import {
   ChevronDown,
@@ -61,9 +60,9 @@ export function SubscriptionDashboard({
   bothExchanges = false,
   isSme = false,
   individualLabel = 'Retail',
-  finality = { state: 'unconfirmed' },
+  finality = { state: 'unconfirmed', final: false },
   priceBand = null,
-  chittorgarhCategories = [],
+  publicCategories = [],
   fixedPrice = false,
 }: SubscriptionDashboardProps) {
   const [isExpanded, setIsExpanded] = useState(defaultExpanded);
@@ -90,7 +89,7 @@ export function SubscriptionDashboard({
   const otherLabel = fixedPrice && !subscriptions.some(hasQib) ? 'Other investors' : 'NII';
   for (const c of categories) if (c.category === 'NII') c.label = otherLabel;
   // A fixed-price table has no bNII or sNII row, so the note must not name one.
-  const notFromExchange = chittorgarhCategories
+  const notFromExchange = publicCategories
     .filter((name) => !(fixedPrice && (name === 'bNII' || name === 'sNII')))
     .map((name) => (name === 'NII' ? otherLabel : name === 'Retail' ? individualLabel : name));
   const heatmapData = transformToHeatmapData(subscriptions);
@@ -106,10 +105,10 @@ export function SubscriptionDashboard({
   const isStillBidding = status !== 'CLOSED' && status !== 'LISTED';
   const readingAt = latestSubscription?.timestamp;
   const afterClose = !isStillBidding && isReadingAfterClose(readingAt, closeDate);
-  // "Final" needs a record: two agreeing after-close readings, or Chittorgarh's table timed 19:00 IST or later.
-  const fromChittorgarh = finality.state === 'chittorgarh';
-  const agreedOnSameShares = finality.state === 'confirmed' && 'agreedWithChittorgarh' in finality && finality.agreedWithChittorgarh === 'SAME';
-  const isFinal = afterClose && isShownAsFinal(finality, closeDate);
+  // "Final" needs a record: two agreeing after-close readings, or the second site's table timed 19:00 IST or later.
+  const fromPublic = finality.state === 'public';
+  const agreedOnSameShares = finality.state === 'confirmed' && finality.secondSiteAgreed === 'SAME';
+  const isFinal = afterClose && finality.final;
   const readingDate = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM yyyy, h:mm a')} IST` : 'date not recorded';
   const readingTime = readingAt ? `${formatInIst(new Date(readingAt), 'dd MMM, h:mm a')} IST` : 'an earlier time';
 
@@ -143,7 +142,7 @@ export function SubscriptionDashboard({
               )}
               {stats.total > 0 && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
-                  {fromChittorgarh
+                  {fromPublic
                     ? isSme
                       ? "Not from the exchange: the total leaves out the market maker's reserved shares."
                       : 'These totals are not from the exchange.'
@@ -168,7 +167,7 @@ export function SubscriptionDashboard({
                       : `Reading of ${readingTime}, before bidding closed,`}{' '}
                 for {companyName}
               </p>
-              {isFinal && finality.state === 'chittorgarh' && (
+              {isFinal && finality.state === 'public' && (
                 <p className="mt-1 text-xs text-muted-foreground">
                   Final figures{finality.asOn ? ` as on ${formatInIst(new Date(finality.asOn), 'dd MMM yyyy, h:mm a')} IST` : ''}.
                 </p>

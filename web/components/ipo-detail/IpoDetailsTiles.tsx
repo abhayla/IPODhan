@@ -13,6 +13,10 @@ interface IpoDetailsTilesProps {
   marketCap: number | null;
   /** What an empty tile says (blank-label.ts). */
   blank: BlankLabels;
+  /** Marks for a tile whose source differs from the block's line. */
+  marks?: { price?: string; lot?: string; issueSize?: string };
+  minInvestmentWords?: string;
+  marketCapWords?: string;
 }
 
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
@@ -26,16 +30,16 @@ export function IpoDetailsTiles(p: IpoDetailsTilesProps) {
   const sizeText = p.issueSize ? formatIssueSizeCrores(p.issueSize).replace(' Crores', ' Cr') : null;
   const cap = p.marketCap ? formatMarketCap(p.marketCap) : null;
   const tiles = [
-    { label: priceLabel(fixed), value: price, note: price ? 'per share' : null, wide: true, empty: p.blank.price },
-    { label: 'Lot size', value: p.lotSize ? `${p.lotSize.toLocaleString('en-IN')} shares` : null, note: null, empty: p.blank.lot },
+    { label: priceLabel(fixed), mark: p.marks?.price, value: price, note: price ? 'per share' : null, wide: true, empty: p.blank.price },
+    { label: 'Lot size', mark: p.marks?.lot, value: p.lotSize ? `${p.lotSize.toLocaleString('en-IN')} shares` : null, note: null, empty: p.blank.lot },
     {
       label: 'Minimum investment',
       value: minInvestment ? rupees(minInvestment) : null,
       empty: p.blank.minInvestment,
-      note: minInvestment && p.minRetailLots && hi ? `${p.minRetailLots} ${p.minRetailLots === 1 ? 'lot' : 'lots'} at ${rupees(hi)}` : null,
+      note: minInvestment && p.minRetailLots && hi ? `${p.minRetailLots} ${p.minRetailLots === 1 ? 'lot' : 'lots'} at ${rupees(hi)}. ${p.minInvestmentWords ?? 'Calculated by IPODhan'}` : null,
     },
-    { label: 'Issue size', value: sizeText && sizeText !== 'N/A' ? sizeText : null, note: null, empty: p.blank.issueSize },
-    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? (fixed ? 'at issue price' : 'at upper price') : null, empty: p.blank.marketCap },
+    { label: 'Issue size', mark: p.marks?.issueSize, value: sizeText && sizeText !== 'N/A' ? sizeText : null, note: null, empty: p.blank.issueSize },
+    { label: 'Market cap', value: cap && cap !== 'N/A' ? cap : null, note: cap && cap !== 'N/A' ? `${fixed ? 'at issue price' : 'at upper price'}. ${p.marketCapWords ?? 'Calculated by IPODhan'}` : null, empty: p.blank.marketCap },
   ];
   return (
     <section id="details" className="ds-card scroll-mt-28" aria-labelledby="details-h" data-testid="ipo-details-tiles">
@@ -44,7 +48,7 @@ export function IpoDetailsTiles(p: IpoDetailsTilesProps) {
         {tiles.map((t) => (
           <div key={t.label} className={`ds-tile ${t.wide ? 'col-span-2 lg:col-span-1' : ''}`}>
             <dt className="ds-tile-label">{t.label}</dt>
-            <dd className={`${t.value ? 'ds-tile-value tabular-nums' : 'text-sm italic text-muted-foreground'}`}>{t.value ?? t.empty}</dd>
+            <dd className={`${t.value ? 'ds-tile-value tabular-nums' : 'text-sm italic text-muted-foreground'}`}>{t.value ?? t.empty}{t.value && t.mark ? ` ${t.mark}` : ''}</dd>
             {t.note && <p className="mt-0.5 text-[11px] text-muted-foreground">{t.note}</p>}
           </div>
         ))}

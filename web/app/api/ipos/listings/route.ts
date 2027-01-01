@@ -18,6 +18,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db/index';
 import { ipos, listingPerformance, subscriptions } from '@/lib/db';
+import { loadListingExchanges } from '@/lib/repositories/listing-price-exchanges';
 import { eq, and, gte, lte, desc, asc, sql, inArray, notInArray } from 'drizzle-orm';
 import { notApplicableColumns } from '@/lib/ipo-field-applicability';
 import { publicIpoVisible } from '@/lib/repositories/public-ipo-visibility';
@@ -228,6 +229,8 @@ export async function GET(request: NextRequest) {
         .orderBy(desc(subscriptions.timestamp));
     }
 
+    const exchangeOf = await loadListingExchanges(db, ipoIds);
+
     // Create maps for quick lookup
     const subscriptionMap = new Map();
     subscriptionData.forEach((sub) => {
@@ -297,6 +300,8 @@ export async function GET(request: NextRequest) {
         // Listing price = the opening price on listing day; the close is shown beside it.
         listingPrice: ipo.listingPrice ? Number(ipo.listingPrice) : null,
         listingDayClosePrice: ipo.listingClosePrice ? Number(ipo.listingClosePrice) : null,
+        listingPriceExchange: ipo.listingPrice ? exchangeOf(ipo.id, 'listingPrice') : null,
+        listingCloseExchange: ipo.listingClosePrice ? exchangeOf(ipo.id, 'listingClosePrice') : null,
         listingDayGainPercent: ipo.listingGainPercent ? Number(ipo.listingGainPercent) : null,
         // OD-246: a quote is served only with a fresh exchange as-of, which is served with it.
         currentPriceBSE: quotes.priceBse,

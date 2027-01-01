@@ -235,8 +235,14 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                   {ipo.subscriptionRetail ? `${ipo.subscriptionRetail.toFixed(2)}x` : '-'}
                 </TableCell>
                 <TableCell>{formatDate(ipo.allotmentDate)}</TableCell>
-                <TableCell className="text-right">{formatNumber(ipo.listingPrice)}</TableCell>
-                <TableCell className="text-right">{formatNumber(ipo.listingDayClosePrice)}</TableCell>
+                <TableCell className="text-right">
+                  {formatNumber(ipo.listingPrice)}
+                  {ipo.listingPriceExchange && <span className="block text-xs text-muted-foreground">From {ipo.listingPriceExchange}</span>}
+                </TableCell>
+                <TableCell className="text-right">
+                  {formatNumber(ipo.listingDayClosePrice)}
+                  {ipo.listingCloseExchange && <span className="block text-xs text-muted-foreground">From {ipo.listingCloseExchange}</span>}
+                </TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.listingDayGainPercent)}</TableCell>
                 <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf)}</TableCell>
                 <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf)}</TableCell>

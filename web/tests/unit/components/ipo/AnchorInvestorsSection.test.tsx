@@ -258,7 +258,7 @@ describe('AnchorInvestorsSection - Empty State', () => {
     );
 
     expect(screen.queryByText('Total Investors')).not.toBeInTheDocument();
-    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.getByText(/From public sources/)).toBeInTheDocument();
     expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
     expect(screen.queryByText(/published by stock exchanges/)).not.toBeInTheDocument();
   });
@@ -382,7 +382,7 @@ describe('AnchorInvestorsSection - Edge Cases', () => {
   });
 
   it('should display helper note text at bottom', () => {
-    render(<AnchorInvestorsSection {...mockAnchorData} />);
+    render(<AnchorInvestorsSection {...mockAnchorData} fromReport />);
 
     expect(
       screen.getByText(/Anchor investor data is sourced from/)
@@ -390,7 +390,7 @@ describe('AnchorInvestorsSection - Edge Cases', () => {
   });
 
   it('should display the explicit source attribution line (T-458)', () => {
-    render(<AnchorInvestorsSection {...mockAnchorData} />);
+    render(<AnchorInvestorsSection {...mockAnchorData} fromReport />);
 
     expect(
       screen.getByText('Source: exchange anchor allocation report')
@@ -470,12 +470,16 @@ describe('AnchorInvestorsSection - an incomplete list says so', () => {
 describe('AnchorInvestorsSection - source line', () => {
   const figures = { ...mockAnchorData, investorList: null };
   it('a blank investor count does not make exchange figures a second-site row', () => {
-    render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={null} fromSecondSite={false} />);
+    render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={null} fromSecondSite={false} fromReport />);
     expect(screen.getByText('Source: exchange anchor allocation report')).toBeInTheDocument();
+  });
+  it('claims no exchange report where no stored mark says so', () => {
+    const { container } = render(<AnchorInvestorsSection {...figures} fromSecondSite={false} />);
+    expect(container.textContent).not.toMatch(/exchange|public sources/i);
   });
   it('a count typed by an admin does not move Chittorgarh figures to the exchange report', () => {
     render(<AnchorInvestorsSection {...figures} anchorInvestorsCount={12} fromSecondSite />);
-    expect(screen.getByText(/not from the exchange allotment report/)).toBeInTheDocument();
+    expect(screen.getByText(/From public sources/)).toBeInTheDocument();
     expect(screen.queryByText(/Chittorgarh/)).not.toBeInTheDocument();
   });
 });

@@ -112,12 +112,14 @@ function fmtNum(v: number | null, suffix = ''): string | null {
  * document prints is stored.
  */
 export function ValuationSection({
+  calculatedWords = 'Calculated by IPODhan',
   valuation,
   faceValue,
   peFiscalYear,
   printedPe,
   fixedPrice = false,
 }: {
+  calculatedWords?: string;
   valuation: IssueValuation | null;
   faceValue: number | string | null;
   /** The full fiscal year whose earnings the computed P/E uses. */
@@ -235,7 +237,7 @@ export function ValuationSection({
 
       {(mcapCalculated || peCalculated) && (
         <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">
-          <p>* Calculated by us, at ₹{calculatedAt}, the {fixedPrice ? 'issue price' : 'top of the price band'}.</p>
+          <p>* {calculatedWords}, at ₹{calculatedAt}, the {fixedPrice ? 'issue price' : 'top of the price band'}.</p>
           {mcapCalculated && <p>Market cap: shares after the issue × ₹{calculatedAt}.</p>}
           {peCalculated && (
             <p>

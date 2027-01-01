@@ -53,7 +53,7 @@ describe('the reservation table and the net offer row', () => {
     expect(text).toContain('sNII 714*');
     expect(text).toContain('bNII 1,428*');
     expect(text).toContain('70,000*');
-    expect(text).toContain('* Worked out by us');
+    expect(text).toContain('* Calculated by IPODhan');
     expect(text).toContain('No fixed number');
   });
 

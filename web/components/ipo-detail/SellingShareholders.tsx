@@ -57,9 +57,8 @@ export function SellingShareholders({
           </tbody>
         </table>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {fromChittorgarh ? 'These names and figures are not from the offer document.' : 'From the offer document.'}
-      </p>
+      {/* A document read leaves no stored mark, so a draft cannot be ruled out: no origin is claimed. */}
+      {fromChittorgarh && <p className="mt-2 text-xs text-muted-foreground">From public sources</p>}
       {/* A seller offering a rupee amount has no fixed count: the site's figure is amount over the upper price. */}
       {fromChittorgarh && (
         <p className="text-xs text-muted-foreground">
