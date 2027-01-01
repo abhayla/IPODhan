@@ -22,6 +22,8 @@ interface IPOTimelineWidgetProps {
   anchorBidDate?: Date | string | null;
   /** Date the RHP was filed with the exchange (`documents.filing_date`). */
   rhpFilingDate?: Date | string | null;
+  /** False when the page shows no offer document, so the footnote does not send the reader to one. */
+  hasOfferDocument?: boolean;
   /** UPI mandate cut-off, e.g. "5:00 PM on the last day" (`ipo_details`). */
   upiCutoffTime?: string | null;
   /** The SEBI cut-off, passed only when no value is stored; shown in the fact row, not used for timing. */
@@ -64,6 +66,7 @@ export function IPOTimelineWidget({
   ipoDetails,
   anchorBidDate = null,
   rhpFilingDate = null,
+  hasOfferDocument = true,
   upiCutoffTime = null,
   computedUpiCutoffTime = null,
   awaitedLabel = DATE_AWAITED,
@@ -267,8 +270,8 @@ export function IPOTimelineWidget({
       )}
 
       <p className="mt-2 text-[11px] leading-[1.4] text-muted-foreground">
-        All dates are tentative and subject to market conditions and regulatory approvals; refer to the DRHP/RHP for
-        detailed terms.
+        All dates are tentative and subject to market conditions and regulatory approvals
+        {hasOfferDocument ? '; refer to the DRHP/RHP for detailed terms.' : '.'}
       </p>
     </section>
   );

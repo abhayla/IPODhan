@@ -578,6 +578,12 @@ export interface CompanyHostLink {
   docType: DocumentType;
 }
 
+/** Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary. */
+function isAbridgedFile(url: string): boolean {
+  const fileName = fileNameFromUrl(url);
+  return isAbridgedSummaryName(fileName) || (!/\.zip(\?|#|$)/i.test(url) && /abridged/i.test(fileName));
+}
+
 /**
  * Collect classifiable PDF links from an investor page.
  *
@@ -612,9 +618,7 @@ export function parseCompanyHostLinks(html: string, pageUrl: string): CompanyHos
     // reads as PROSPECTUS and would close the type on a summary (measured 2026-10-02: Himalayan
     // Solar's company page links Abridged-Prospectus_Himalayan_19092026.pdf).
     const fileName = fileNameFromUrl(url);
-    // Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary.
-    const isZip = /\.zip(\?|#|$)/i.test(url);
-    if (/abridged/i.test(text) || isAbridgedSummaryName(fileName) || (!isZip && /abridged/i.test(fileName))) return;
+    if (/abridged/i.test(text) || isAbridgedFile(url)) return;
     // Anchor text first — it is what a human reads; the file name is the fallback.
     const docType = classifyByTitle(text) ?? classifyByTitle(fileName);
     if (!docType) return;
@@ -861,8 +865,31 @@ export function isStorableFromCompanyPage(
   }
 }
 
+/** The fields of Chittorgarh's embedded page data that name an offer document, draft included. */
+const PAGE_DATA_FIELDS: Record<string, DocumentType> = { ...COPY_FIELDS, prospectus_drhp: 'DRHP' };
+
+/** Some offer documents are linked only in the page data, never as an anchor (Nexa Defence's NSE draft). */
+function pageDataDocumentLinks(html: string): CompanyHostLink[] {
+  const out: CompanyHostLink[] = [];
+  const field = /\\*"(prospectus_drhp|prospectus_rhp|final_prospectus)\\*"\s*:\s*\\*"(https?:(?:[^"\\]|\\+u[0-9a-f]{4}|\\+\/)+)\\*"/gi;
+  for (const m of html.matchAll(field)) {
+    const raw = m[2]
+      .replace(/\\+u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\+\//g, '/');
+    let url: string;
+    try {
+      url = new URL(raw).toString();
+    } catch {
+      continue;
+    }
+    if (!/\.(pdf|zip)(\?|#|$)/i.test(url) || isAbridgedFile(url)) continue;
+    out.push({ url, text: fileNameFromUrl(url), docType: PAGE_DATA_FIELDS[m[1].toLowerCase()] });
+  }
+  return out;
+}
+
 /**
- * Read the document links a Chittorgarh IPO page displays, and return only those
+ * Read the document links a Chittorgarh IPO page carries (anchors and page data), and return only those
  * that (a) point at an exchange or SEBI and (b) we have not already tried.
  *
  * This is the owner's rule made mechanical: Chittorgarh tells us WHICH exchange
@@ -876,8 +903,11 @@ export function extractVerifierLinks(
   /** OD-37 registrar host set; see isStorableFromCompanyPage. */
   registrarHosts: ReadonlySet<string> = new Set()
 ): CompanyHostLink[] {
-  const tried = new Set(alreadyTried);
-  return parseCompanyHostLinks(html, pageUrl).filter(
-    (link) => isTrustedDocumentHost(link.url, registrarHosts) && !tried.has(link.url)
-  );
+  const seen = new Set(alreadyTried);
+  // Anchors first: where both name one address, the anchor's own words type it, as before.
+  return [...parseCompanyHostLinks(html, pageUrl), ...pageDataDocumentLinks(html)].filter((link) => {
+    if (seen.has(link.url) || !isTrustedDocumentHost(link.url, registrarHosts)) return false;
+    seen.add(link.url);
+    return true;
+  });
 }

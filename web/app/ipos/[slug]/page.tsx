@@ -44,7 +44,6 @@ import { computeValuation, printedOrBackupPe } from '@ipodhan/shared/utils/valua
 import { peSourceNote } from '@/lib/ipo-detail/pe-note';
 import { printedValuation, shownValuation, withReadTimeValuation } from '@/lib/services/read-time-valuation';
 import { IPOSectionNav } from '@/components/ipo-detail/IPOSectionNav';
-import { DocumentList } from '@/components/ipo/DocumentList';
 import { AllotmentCheckerCard } from '@/components/ipo/AllotmentCheckerCard';
 import { AddToCalendar } from '@/components/ipo-detail/AddToCalendar';
 import { AllotmentChanceCard } from '@/components/ipo-detail/AllotmentChanceCard';
@@ -82,6 +81,7 @@ import { hasMinimumSubscriptionData } from '@/components/ipo/charts/Subscription
 import { IPOObjectivesSection } from '@/components/ipo-detail/IPOObjectivesSection';
 import { CompanyContactSection } from '@/components/ipo-detail/CompanyContactSection';
 import { CategoryReservationSection } from '@/components/ipo-detail/CategoryReservationSection';
+import { DocumentsCard } from '@/components/ipo-detail/DocumentsCard';
 import { InShortCard } from '@/components/ipo-detail/InShortCard';
 import { TerminalIpoNotice } from '@/components/ipo-detail/TerminalIpoNotice';
 import { ListingNotConfirmedNotice } from '@/components/ipo-detail/ListingNotConfirmedNotice';
@@ -682,6 +682,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const registrarContact = registrarContactToShow(registrarName, intermediaryRows, ipo.companyName);
 
   const hasDocuments = (documents?.length ?? 0) > 0;
+  const hasOfferDocument = (documents ?? []).some((d) => d.type === 'DRHP' || d.type === 'RHP' || d.type === 'PROSPECTUS');
 
 
 
@@ -849,6 +850,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
             {/* 1. Summary: about 100 words written from the fields below */}
             <InShortCard
               input={{
+                hasOfferDocument,
                 companyName: ipo.companyName,
                 segment: ipo.segment ?? null,
                 issueSize: ipo.issueSize ? Number(ipo.issueSize) : null,
@@ -1018,6 +1020,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               <>
                 <div id="timetable" className="scroll-mt-28">
                 <IPOTimelineWidget
+                  hasOfferDocument={hasOfferDocument}
                   awaitedLabel={blank.dates}
                   ipo={{
                     openDate: ipo.openDate,
@@ -1389,14 +1392,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               reference={(
                 <>
                   <InfoSection ipo={{ ...ipo, listingDate: listingDateShown }} ipoDetails={ipoDetails || null} blank={blank} category={applicationCategory} />
-                  {hasDocuments && (
-                    <section id="documents" className="scroll-mt-28">
-                      <div className="ds-card">
-                        <h3 className="ds-card-title">Documents</h3>
-                        <DocumentList documents={documents} />
-                      </div>
-                    </section>
-                  )}
+                  {(hasDocuments || !isFrozen) && <DocumentsCard documents={documents} />}
                 </>
               )}
             />

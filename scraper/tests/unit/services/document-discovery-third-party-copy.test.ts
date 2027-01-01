@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fsp from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { join } from 'node:path';
 import {
@@ -10,7 +11,7 @@ import {
 } from '../../../src/services/document-discovery-runner.js';
 import { InMemoryDocumentFetchStateStore } from '../../../src/services/in-memory-document-fetch-state-store.js';
 import { NetworkCounter } from '../../../src/utils/network-counter.js';
-import { extractThirdPartyCopyLinks } from '../../../src/services/company-host-source.js';
+import { extractThirdPartyCopyLinks, extractVerifierLinks } from '../../../src/services/company-host-source.js';
 import { compareDocumentsForField, noteThirdPartyCopy } from '../../../config/document-field-order.mjs';
 
 /**
@@ -152,4 +153,61 @@ describe('third-party hosted copy of the final prospectus (OD-375)', () => {
     await runner.runIpo(IPO, [] as never);
     expect(rows.every((r) => r.type === 'PROSPECTUS' && r.url !== DRAFT)).toBe(true);
   }, 60_000);
+});
+
+/**
+ * Row E-nexa-documents-missing: an official document can be linked ONLY in the page's embedded data. The
+ * verifier read anchors alone, so Nexa Defence's NSE draft was never found. Class: any IPO, every segment.
+ */
+describe('official links in the Chittorgarh page data (verifier)', () => {
+  const page = (fields: Record<string, string>, anchors = '') =>
+    `<html>${anchors}<script>self.__next_f.push([1,${JSON.stringify(JSON.stringify(fields).replace(/&/g, '\\u0026'))}])</script></html>`;
+  const links = (html: string, tried: string[] = []) =>
+    extractVerifierLinks(html, PAGE, tried).map((l) => [l.docType, l.url]);
+
+  it.each([
+    ['mainboard', 'prospectus_rhp', 'RHP', 'https://nsearchives.nseindia.com/content/ipo/RHP_VNL.zip'],
+    ['NSE SME', 'prospectus_drhp', 'DRHP', 'https://nsearchives.nseindia.com/emerge/corporates/content/DRHP_NEXA.pdf'],
+    ['BSE SME', 'final_prospectus', 'PROSPECTUS', 'https://www.bsesme.com/download/1/SME_IPO%20Prospectus_HRIL.pdf'],
+  ])('%s: a link only in %s is returned as %s', (_segment, field, docType, url) => {
+    expect(links(page({ [field]: url }))).toEqual([[docType, url]]);
+  });
+
+  it('decodes an escaped ampersand in the address', () => {
+    const url = 'https://www.bseindia.com/downloads/ipo/RHP&GID_Kwick_260820260911.zip';
+    expect(links(page({ prospectus_rhp: url }))).toEqual([['RHP', url]]);
+  });
+
+  it('never returns a chittorgarh or other untrusted address', () => {
+    expect(
+      links(page({ prospectus_rhp: COPY, prospectus_drhp: 'https://dovesoft.io/images/investor/DRHP.pdf' }))
+    ).toEqual([]);
+  });
+
+  it.each([
+    ['empty', ''],
+    ['not an address', 'coming soon'],
+    ['cut off', 'https://'],
+    ['a web page, not a file', 'https://www.sebi.gov.in/filings/public-issues/x_1.html'],
+    ['an abridged summary', 'https://www.bsesme.com/download/1/Abridged_Prospectus_X.pdf'],
+  ])('returns nothing for a field that is %s', (_name, value) => {
+    expect(links(page({ prospectus_drhp: value }))).toEqual([]);
+  });
+
+  it('returns a link once when it is both an anchor and page data, and skips a tried one', () => {
+    const url = 'https://nsearchives.nseindia.com/content/ipo/RHP_VNL.zip';
+    const html = page({ prospectus_rhp: url }, `<a href="${url}">RHP</a>`);
+    expect(links(html)).toEqual([['RHP', url]]);
+    expect(links(html, [url])).toEqual([]);
+  });
+
+  it('reads the links of a real page', () => {
+    const html = readFileSync(
+      new URL('../../fixtures/chittorgarh/chittorgarh-dove-soft-detail-2026-10-03.html', import.meta.url),
+      'utf8'
+    );
+    const found = links(html);
+    expect(found).toContainEqual(['RHP', 'https://www.bseindia.com/downloads/ipo/RHP&GID_Dove_280920261523.zip']);
+    expect(found.map(([t]) => t)).toContain('DRHP');
+  });
 });
