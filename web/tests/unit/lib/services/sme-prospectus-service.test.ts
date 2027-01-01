@@ -25,7 +25,9 @@ vi.mock('@/lib/db', () => {
     from: vi.fn(() => chain),
     leftJoin: vi.fn(() => chain),
     where: vi.fn(() => chain),
-    orderBy: vi.fn(() => Promise.resolve([])),
+    orderBy: vi.fn(() => chain),
+    limit: vi.fn(() => chain),
+    offset: vi.fn(() => Promise.resolve([])),
   };
   return {
     db: chain,
