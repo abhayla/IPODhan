@@ -51,6 +51,10 @@ versions on GitHub runners (no test site, no thread, about an hour). Then, in an
 `node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>` writes `<dir>/live.json` (`--tests-prod`) and
 `<dir>/candidate.json` (`--tests-candidate`). A side whose job failed did not finish and is not a pass.
 
+`-f tests_commit=<full sha on main>` gives BOTH versions the browser tests and sample data of that one commit (never app
+code), for a test that was repaired on main after the version was cut. It is refused unless it is on main and holds
+both versions. Both lists record it as `tests_from`; add `--tests-from <sha>` to `fetch` to require it.
+
 ## Running the check on GitHub (requirement 14.5)
 
 The same stages run in `release-brief.yml`, which needs no thread once started. The repository is public, so no tracker
