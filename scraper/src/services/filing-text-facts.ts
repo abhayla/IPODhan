@@ -33,6 +33,8 @@ export interface SellingShareholderRow {
 
 export interface TextFacts {
   about: string | null;
+  /** The sentence and page that print `about`, for the write check at the doors that save it. */
+  aboutEvidence?: { quote: string; page: number };
   strengths: string[] | null;
   sellers: SellingShareholderRow[];
   /** A final document states there is no offer for sale: an older list is now wrong. */
@@ -175,7 +177,11 @@ export function textFactsFromExtraction(input: TextFactsInput): TextFacts {
     return verdict.ok;
   };
 
-  if (passed('company_description')) out.about = cells.company_description.value as string;
+  if (passed('company_description')) {
+    const cell = cells.company_description;
+    out.about = cell.value as string;
+    if (cell.quote && cell.page) out.aboutEvidence = { quote: cell.quote, page: cell.page };
+  }
   if (passed('competitive_strengths')) out.strengths = strengths!.map((s) => String(s.text));
   if (passed('selling_shareholders')) {
     const rows = sellers!.map((s) => ({
