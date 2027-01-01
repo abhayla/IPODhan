@@ -20,6 +20,8 @@ export const WATCHED = [
   { file: 'mutation-guard-sweep.yml', maxAgeHours: 192 }, // weekly (Sunday 08:30 IST): 8 days
   { file: 'review-sweep.yml', maxAgeHours: 26 },
   { file: 'staging-auto.yml', maxAgeHours: 26 },
+  // Releases start test.yml by hand every day, so only a scheduled run shows the night check ran.
+  { file: 'test.yml', maxAgeHours: 26, event: 'schedule' },
 ];
 // Every workflow with a `schedule:` block on main is listed above; prod-verify.yml carries none (its cron lives on
 // the VPS). A new scheduled workflow is added here in the PR that adds its cron.
@@ -58,6 +60,7 @@ export async function checkAll({ fetchRuns, now = new Date(), watched = WATCHED 
     let runs = null;
     let cause = null;
     try { runs = await fetchRuns(w.file); } catch (e) { cause = `${e?.message ?? e}${e?.cause?.code ? ` ${e.cause.code}` : ''}`; }
+    if (w.event && Array.isArray(runs)) runs = runs.filter((r) => r.event === w.event);
     const j = judgeWorkflow(runs, now, w.maxAgeHours, cause);
     if (j.status !== 'FRESH') bad++;
     lines.push(formatLine(w.file, w.maxAgeHours, j));

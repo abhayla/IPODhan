@@ -10,6 +10,10 @@ on:
   #   gh workflow run test.yml --ref main -f candidate=<sha> -f live=<sha> [-f tests_commit=<main sha>]
   #   node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --candidate <sha> --live <sha> --out <dir>
   # Both commits must be on a branch of this repository.
+  # Once a night the job `night` runs the release checks on main against the live version (E-nightly-release-check,
+  # requirement 14.5). By hand: gh workflow run test.yml --ref <ref> -f night=true
+  schedule:
+    - cron: '40 21 * * *' # 21:40 UTC = 03:10 IST: after the 00:00 and 02:00 IST runs, before 08:00
   workflow_dispatch:
     inputs:
       candidate:
@@ -24,8 +28,12 @@ on:
         description: 'Release browser lists: full sha on main whose browser tests and sample data BOTH versions use (empty = each its own)'
         type: string
         default: ''
+      night:
+        description: 'Run the night release check now (nothing else)'
+        type: boolean
+        default: false
 
-run-name: ${{ inputs.candidate && format('Release browser tests {0}', inputs.candidate) || 'Test Suite' }}
+run-name: ${{ inputs.candidate && format('Release browser tests {0}', inputs.candidate) || ((github.event_name == 'schedule' || inputs.night) && 'Night release check' || 'Test Suite') }}
 
 env:
   NODE_VERSION: '20'
@@ -181,9 +189,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+  night:
+    name: Night release check
+    if: github.event_name == 'schedule' || inputs.night
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    concurrency:
+      group: night-release-check
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write # starts and cancels its own CI, pre-flight and browser runs
+      issues: write # the one finding
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the change list is read from history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Run the release checks and write the finding
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/ci/night-release-check.mjs
+
   lint:
     name: Lint Code
-    if: inputs.candidate == '' && inputs.live == ''
+    # The full suite is by hand only; the schedule and night=true run the job above and nothing else.
+    if: inputs.candidate == '' && inputs.live == '' && github.event_name != 'schedule' && !inputs.night
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -444,7 +478,7 @@ jobs:
     name: Test Summary
     runs-on: ubuntu-latest
     needs: [unit-tests, integration-tests, test-coverage, e2e-tests, e2e-mobile-tests]
-    if: always() && inputs.candidate == '' && inputs.live == ''
+    if: always() && inputs.candidate == '' && inputs.live == '' && github.event_name != 'schedule' && !inputs.night
     steps:
       - name: Check test results
         run: |
