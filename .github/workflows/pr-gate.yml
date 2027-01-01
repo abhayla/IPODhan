@@ -1655,6 +1655,7 @@ jobs:
           tests/integration/reread-answer-clear-1420.integration.test.ts
           tests/integration/foreign-document-repair.integration.test.ts
           tests/integration/foreign-document-repair-value-evidence.integration.test.ts
+          tests/integration/foreign-document-tables.integration.test.ts
           tests/integration/document-only-clear-d52.integration.test.ts
           tests/integration/fresh-ofs-refresh.integration.test.ts
           tests/integration/fresh-ofs-exchange-reading.integration.test.ts
