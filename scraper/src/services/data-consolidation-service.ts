@@ -34,9 +34,9 @@ import { refusesLiveIdentityChange } from './live-same-ipo-rules.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
+  inDocumentRefreshWindow,
   allowsWebsiteSelfCorrection,
   incomingDocumentOutranksStored,
-  isDocumentRefreshGranted,
   getFieldRules,
   getSourcePriority,
   isTimeBased,
@@ -421,6 +421,39 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
     EXCHANGE_SOURCES.has(incomingSource) &&
     existingSource === incomingSource
   );
+}
+
+/** W11-02: lists a document may only replace with at least as many entries. */
+const DOCUMENT_LIST_FIELDS: ReadonlySet<string> = new Set(['leadManagers', 'objectives']);
+
+function distinctEntries(list: unknown[]): number {
+  return new Set(
+    list
+      .map((entry) => (typeof entry === 'string' ? entry : JSON.stringify(entry)))
+      .map((name) => name.toLowerCase().replace(/&/g, 'and').replace(/\b(private|pvt|limited|ltd)\b/g, '').replace(/[^a-z0-9]/g, ''))
+      .filter(Boolean)
+  ).size;
+}
+
+function isShorterList(fieldName: string, incoming: unknown, stored: unknown): boolean {
+  if (!DOCUMENT_LIST_FIELDS.has(fieldName) || !Array.isArray(incoming) || !Array.isArray(stored)) return false;
+  return distinctEntries(incoming) < distinctEntries(stored);
+}
+
+function filedEarlier(stored: FieldDocumentRef | undefined, incoming: FieldDocumentRef | undefined): boolean {
+  if (!stored?.filingDate || !incoming?.filingDate) return false;
+  // Both are ISO `YYYY-MM-DD` filing dates: compared as text, no Date parsing.
+  return String(incoming.filingDate).slice(0, 10) < String(stored.filingDate).slice(0, 10);
+}
+
+/**
+ * The stored value's own document read again (its newest read wins). An anchor allocation report is not
+ * an offer document and carries no id, so a later read of it still replaces the earlier one.
+ */
+function isReReadOfStored(stored: FieldDocumentRef | undefined, incoming: FieldDocumentRef | undefined): boolean {
+  if (!stored?.docType || !incoming?.docType) return false;
+  if (stored.docType === 'ANCHOR_ALLOCATION_REPORT') return incoming.docType === stored.docType;
+  return Boolean(stored.documentId) && stored.documentId === incoming.documentId;
 }
 
 /** IPO lifecycle states in which a HIGH_VALUE field dispute must HOLD rather than assert one-sided. */
@@ -1736,6 +1769,8 @@ export class DataConsolidationService {
               }))
           : [];
 
+      const documentRefreshOpen = input.source === 'DRHP' && (await this.readDocumentRefreshWindow(input));
+
       // OD-66: a field the caller declared as CONTEXT is not this write's
       // claim, so it is never resolved, never re-stamped with this source's
       // provenance, and never allowed to auto-resolve an open conflict. It
@@ -1867,6 +1902,8 @@ export class DataConsolidationService {
             incomingDocType: input.docType,
             existingDocRef: storedDocRef(fieldName),
             incomingDocRef,
+            documentRefreshOpen,
+            incomingRecord: input.incomingData,
             // T-328: threaded so resolveConflict can HOLD a disputed
             // HIGH_VALUE field rather than assert one side while the IPO is
             // live. `ipos.status` is already on the row passed as
@@ -2103,6 +2140,46 @@ export class DataConsolidationService {
   }
 
   /**
+   * W11-02: may a later offer document replace its own value on every field of this IPO? The status and
+   * listing date come from the IPO row: a child-table write carries only its own row. Unreadable = no.
+   */
+  private async readDocumentRefreshWindow(input: ConsolidateIPODataInput): Promise<boolean> {
+    let row: any = input.existingData;
+    const exec = this.fieldSourcesRepository?.db;
+    if (input.tableName !== 'ipos' && typeof exec?.execute === 'function') {
+      try {
+        const res: any = await exec.execute(sql`SELECT status, listing_date AS "listingDate" FROM ipos WHERE id = ${input.ipoId}::uuid`);
+        row = (res?.rows ?? res ?? [])[0];
+      } catch (error) {
+        logger.warn({ ipoId: input.ipoId, error: error instanceof Error ? error.message : String(error) }, 'IPO status unreadable - documents refresh only their granted fields');
+        return false;
+      }
+    }
+    return inDocumentRefreshWindow(row?.status, row?.listingDate, input.scrapedAt);
+  }
+
+  /**
+   * W11-02: a price band or bid date moved by a later filing of the SAME source is not a live dispute.
+   * Only when the record states both ends in order and both filing dates place it no earlier.
+   */
+  private isLaterFilingOfOwnRecord(
+    params: { fieldName: string; tableName: string; incomingSource: ScraperSource; existingSource?: ScraperSource; incomingRecord?: Record<string, any> },
+    existingDocRef: FieldDocumentRef | undefined,
+    incomingDocRef: FieldDocumentRef | undefined
+  ): boolean {
+    const { fieldName, tableName, incomingSource, existingSource, incomingRecord } = params;
+    if (incomingSource !== 'DRHP' || existingSource !== 'DRHP') return false;
+    const band = fieldName === 'priceRangeMin' || fieldName === 'priceRangeMax';
+    const [low, high] = band ? ['priceRangeMin', 'priceRangeMax'] : ['openDate', 'closeDate'];
+    const from = incomingRecord?.[low];
+    const to = incomingRecord?.[high];
+    if (from === null || from === undefined || from === '' || to === null || to === undefined || to === '') return false;
+    if (band ? !(Number(from) > 0 && Number(from) <= Number(to)) : !(String(from) <= String(to))) return false;
+    if (!existingDocRef?.filingDate || !incomingDocRef?.filingDate || filedEarlier(existingDocRef, incomingDocRef)) return false;
+    return incomingDocumentOutranksStored(existingDocRef, incomingDocRef, fieldName, tableName) === true;
+  }
+
+  /**
    * E-lead-manager-child-drift: equivalence ignores case and order, but `leadManagers` is printed as filed.
    * A differing spelling is stored when it comes from the stored value's own source (never from a lower-ranked
    * document) or from a source ranked above it; anyone else's differing case is not a correction.
@@ -2156,6 +2233,10 @@ export class DataConsolidationService {
     existingDocRef?: FieldDocumentRef;
     incomingDocRef?: FieldDocumentRef;
     ipoStatus?: string;
+    /** W11-02: the IPO is inside the window where a later document replaces its own value on any field. */
+    documentRefreshOpen?: boolean;
+    /** This write's own fields, without the held values `incomingDates` falls back to. */
+    incomingRecord?: Record<string, any>;
     heldDates?: HeldDateSet;
     incomingDates?: IncomingDateSet;
     /** #1256: this IPO's status/date `field_sources` rows, for the forward-only status rule. */
@@ -2983,6 +3064,8 @@ export class DataConsolidationService {
       existingDocRef: params.existingDocRef,
       incomingDocRef: params.incomingDocRef,
       ipoStatus: params.ipoStatus,
+      documentRefreshOpen: params.documentRefreshOpen,
+      incomingRecord: params.incomingRecord,
       heldDates: params.heldDates,
       incomingDates: params.incomingDates,
       ipoType,
@@ -3517,6 +3600,9 @@ export class DataConsolidationService {
     existingDocRef?: FieldDocumentRef;
     incomingDocRef?: FieldDocumentRef;
     ipoStatus?: string;
+    /** W11-02: see `consolidateField`'s params of the same names. */
+    documentRefreshOpen?: boolean;
+    incomingRecord?: Record<string, any>;
     // W-160 round 2: the held (stored) and incoming (this cycle's full
     // payload) date triples, computed once per `consolidateIPOData` call.
     heldDates?: HeldDateSet;
@@ -3587,6 +3673,7 @@ export class DataConsolidationService {
     // hold; it is the answer OD-142 waits for.
     const planRankWins = params.planRankWins === true && existingSource !== 'ADMIN' && incomingSource !== 'ADMIN';
     const ownersWinner = params.ownersWinner;
+    const laterFilingOfOwnRecord = this.isLaterFilingOfOwnRecord(params, existingDocRef, incomingDocRef);
     const ordered = this.orderedDateVerdict(params);
     if (ordered) {
       chosenSource = ordered === 'REPLACE' ? incomingSource : existingSource;
@@ -3601,6 +3688,7 @@ export class DataConsolidationService {
       !planRankWins &&
       HIGH_VALUE_LIVE_FIELDS.has(fieldName) &&
       !trustedPostponement &&
+      !laterFilingOfOwnRecord &&
       ipoStatus !== undefined &&
       LIVE_STATUSES.has(ipoStatus) &&
       existingSource !== 'ADMIN' &&
@@ -3919,7 +4007,8 @@ export class DataConsolidationService {
       }
     } else if (
       existingSource === incomingSource &&
-      (allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType) ||
+      ((incomingSource === 'DRHP' && params.documentRefreshOpen === true) ||
+        allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType) ||
         // OD-180: a website's own final money total replaces its early one until the IPO lists.
         allowsWebsiteSelfCorrection(fieldName, incomingSource, ipoStatus))
     ) {
@@ -3929,17 +4018,19 @@ export class DataConsolidationService {
       // two days). Narrower than `timeBased`: it needs the same source AND the
       // field to opt in via `sameSourceRefresh`.
       // T-520 round 2 (MAJOR 2): between two OFFER DOCUMENTS, authority is the
-      // document TYPE, not the write time — every document arrives as source
-      // `DRHP`, so a re-extraction of an old RHP must not overwrite the band a
-      // price-band advertisement set, and no website can undo it now that the
-      // document outranks them all. Only when the two documents rank EQUAL (or
-      // either type is unknown) does the newest write win.
-      const byDocument =
-        incomingSource === 'DRHP' && existingSource === 'DRHP'
-          ? incomingDocumentOutranksStored(existingDocRef, incomingDocRef, fieldName, tableName)
-          : null;
+      // document TYPE, then the filing date, never the write time — every document
+      // arrives as source `DRHP`.
+      const bothDocuments = incomingSource === 'DRHP' && existingSource === 'DRHP';
+      const byDocument = bothDocuments
+        ? incomingDocumentOutranksStored(existingDocRef, incomingDocRef, fieldName, tableName)
+        : null;
 
-      if (byDocument === false) {
+      if (bothDocuments && isShorterList(fieldName, incomingValue, existingValue)) {
+        // W11-02: a list that lost firms is a worse read, not a newer fact. Listed for the admin.
+        chosenSource = existingSource;
+        chosenValue = existingValue;
+        resolutionReason = OUTCOME_CODE.SOURCE_CHANGED_OWN_VALUE;
+      } else if (byDocument === false || (bothDocuments && HIGH_VALUE_LIVE_FIELDS.has(fieldName) && filedEarlier(existingDocRef, incomingDocRef))) {
         chosenSource = existingSource;
         chosenValue = existingValue;
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_STORED_DOCUMENT_OUTRANKS;
@@ -3947,16 +4038,12 @@ export class DataConsolidationService {
         chosenSource = incomingSource;
         chosenValue = incomingValue;
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_INCOMING_DOCUMENT_OUTRANKS;
-      } else if (
-        incomingSource === 'DRHP' &&
-        isDocumentRefreshGranted(fieldName, tableName) &&
-        (!existingDocRef?.docType || !incomingDocRef?.docType)
-      ) {
-        // Newly granted document refresh: when either document's type is unknown the two cannot be
-        // ranked, and a re-read must not let a draft overwrite a final document. Keep the stored value.
+      } else if (bothDocuments && !isReReadOfStored(existingDocRef, incomingDocRef)) {
+        // W11-02 / D19: an unknown type, or two documents of equal rank that cannot be ordered, give no
+        // newer value. Keep the stored one and list the difference.
         chosenSource = existingSource;
         chosenValue = existingValue;
-        resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_STORED_DOCUMENT_OUTRANKS;
+        resolutionReason = OUTCOME_CODE.SOURCE_CHANGED_OWN_VALUE;
       } else if (scrapedAt && existingUpdatedAt && scrapedAt <= existingUpdatedAt) {
         chosenSource = existingSource;
         chosenValue = existingValue;

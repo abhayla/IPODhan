@@ -12,6 +12,7 @@ import { loadFieldManifest } from './field-manifest-loader.js';
 import { mapManifestSourceToScraperSource } from './field-source-codes.js';
 import type { IpoTypeKey } from '../services/field-plan-generator.js';
 import { FEATURE_FLAGS } from './feature-flags.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { compareDocumentsForField, type DocumentFieldOrder, type FieldDocumentRef } from '../../config/document-field-order.mjs';
 import { logger } from '../utils/logger.js';
 
@@ -1066,6 +1067,24 @@ const WEBSITE_SELF_CORRECTION: Readonly<Record<string, ReadonlyArray<ScraperSour
   issueSize: ['CHITTORGARH'],
 };
 const SELF_CORRECTION_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
+
+/**
+ * W11-02 (requirement 11.1): while an issue is live or listed under 7 days, a later offer document may
+ * replace the value an earlier one gave on EVERY field. Outside this window (listed 7 days or more, no
+ * listing date, any other or unknown status) only the `allowsSameSourceRefresh` grants above apply.
+ * Which of two documents wins is decided by the consolidator, never here.
+ */
+const DOCUMENT_REFRESH_STATUSES: ReadonlySet<string> = new Set(['UPCOMING', 'OPEN', 'CLOSED']);
+const LISTED_REFRESH_DAYS = 7;
+
+export function inDocumentRefreshWindow(status: unknown, listingDate: unknown, at: Date): boolean {
+  if (typeof status !== 'string') return false;
+  if (DOCUMENT_REFRESH_STATUSES.has(status)) return true;
+  if (status !== 'LISTED' || !listingDate) return false;
+  const listed = new Date(listingDate instanceof Date ? istDayIso(listingDate) : String(listingDate).slice(0, 10));
+  const today = new Date(istDayIso(at));
+  return (today.getTime() - listed.getTime()) / 86_400_000 < LISTED_REFRESH_DAYS;
+}
 
 export function allowsWebsiteSelfCorrection(fieldName: string, source: ScraperSource, ipoStatus: string | null | undefined): boolean {
   if (typeof ipoStatus !== 'string' || !SELF_CORRECTION_STATUSES.has(ipoStatus)) return false;
