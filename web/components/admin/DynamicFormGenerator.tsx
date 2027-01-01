@@ -76,7 +76,7 @@ function FieldComponent({ column, value, onChange, onBlur, error, warning, disab
               onBlur={handleBlur}
               disabled={disabled}
               maxLength={column.maxLength}
-              className={`flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${
+              className={`min-w-0 flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${
                 error ? 'border-red-500' : warning ? 'border-yellow-400' : 'border-gray-300'
               } ${disabled ? 'bg-gray-100 cursor-not-allowed' : 'bg-white'}`}
               placeholder={fieldConfig.placeholder || (column.isNullable ? '(Optional)' : '')}
@@ -137,7 +137,7 @@ function FieldComponent({ column, value, onChange, onBlur, error, warning, disab
               disabled={disabled}
               min={column.validation?.min}
               max={column.validation?.max}
-              className={`flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${
+              className={`min-w-0 flex-1 px-3 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 ${
                 error ? 'border-red-500' : warning ? 'border-yellow-400' : 'border-gray-300'
               } ${disabled ? 'bg-gray-100 cursor-not-allowed' : 'bg-white'}`}
               placeholder={fieldConfig.placeholder || (column.isNullable ? '(Optional)' : '')}
@@ -454,7 +454,7 @@ export function DynamicFormGenerator({
       await onProtectField(fieldName, !isCurrentlyProtected);
     } catch (error) {
       console.error('Failed to toggle field protection:', error);
-      alert('Failed to update field protection');
+      alert(error instanceof Error ? error.message : 'Failed to update field protection');
     } finally {
       setProtectingField(null);
     }
@@ -494,7 +494,7 @@ export function DynamicFormGenerator({
                 <div key={column.name} className={column.fieldType === 'textarea' || column.fieldType === 'json' ? 'md:col-span-2' : ''}>
                   {column.fieldType !== 'hidden' && (
                     <>
-                      <div className="flex items-center justify-between mb-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-1">
                         <div className="flex items-center gap-1.5">
                           <label className="block text-sm font-medium text-gray-700">
                             {fieldConfig.label}
@@ -532,7 +532,7 @@ export function DynamicFormGenerator({
                             type="button"
                             onClick={() => handleProtectionToggle(column.name)}
                             disabled={isProtecting || isSubmitting}
-                            className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
+                            className={`min-h-[44px] shrink-0 px-3 py-1 text-xs font-medium rounded transition-colors ${
                               isProtected
                                 ? 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200'
                                 : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
