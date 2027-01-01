@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
@@ -6,6 +6,21 @@ import { signInAsAdmin } from './fixtures/admin-session';
  * Tests dashboard functionality, search, filters, and pagination
  */
 
+
+const rows = (page: Page) => page.locator('table tbody tr');
+const searchBox = (page: Page) => page.getByPlaceholder(/search by company name/i);
+const statusSelect = (page: Page) =>
+  page.locator('select').filter({ has: page.locator('option', { hasText: 'All Statuses' }) });
+
+async function firstRowIdentity(page: Page) {
+  const first = rows(page).first();
+  const name = ((await first.locator('td:first-child > div > div').first().textContent()) ?? '').trim();
+  const status = ((await first.locator('td:nth-child(2)').textContent()) ?? '').trim();
+  return { name, status };
+}
+
+/** "Showing X of Y IPOs" under the filters. */
+const showing = (page: Page) => page.getByText(/^Showing \d+ of \d+ IPOs$/);
 
 test.describe('Admin IPO Listing', () => {
   test.beforeEach(async ({ page }) => {
@@ -17,22 +32,12 @@ test.describe('Admin IPO Listing', () => {
   });
 
   test('should display IPO table with data', async ({ page }) => {
-    // Check heading
-    await expect(page.getByRole('heading', { name: /ipo management/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IPO Management' })).toBeVisible();
 
-    // Check for table headers
-    await expect(page.getByText(/company name/i)).toBeVisible();
-    await expect(page.getByText(/status/i)).toBeVisible();
-    await expect(page.getByText(/segment/i)).toBeVisible();
-    await expect(page.getByText(/open date/i)).toBeVisible();
-    await expect(page.getByText(/close date/i)).toBeVisible();
-
-    // Wait for IPO data to load
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-
-    // Verify at least one IPO row is displayed
-    const rows = await page.locator('table tbody tr').count();
-    expect(rows).toBeGreaterThan(0);
+    for (const header of ['Company', 'Status', 'Segment', 'Dates', 'Protection', 'Actions']) {
+      await expect(page.locator('table th').filter({ hasText: header })).toBeVisible();
+    }
+    await expect(rows(page).first()).toContainText(/Open: .*Close: /);
   });
 
   test('should display IPO count correctly', async ({ page }) => {
@@ -45,17 +50,10 @@ test.describe('Admin IPO Listing', () => {
   });
 
   test('should display protection status badges', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(rows(page).first()).toBeVisible();
 
-    // Look for protection badges (they may or may not exist depending on data)
-    const protectedBadges = page.locator('text=/protected/i');
-    const unprotectedBadges = page.locator('text=/not protected/i');
-
-    // At least one type should be visible
-    const protectedCount = await protectedBadges.count();
-    const unprotectedCount = await unprotectedBadges.count();
-
-    expect(protectedCount + unprotectedCount).toBeGreaterThan(0);
+    const badges = rows(page).locator('td:nth-child(5)').filter({ hasText: /Locked|Unlocked/ });
+    await expect(badges).toHaveCount(await rows(page).count());
   });
 });
 
@@ -68,71 +66,35 @@ test.describe('Admin IPO Search', () => {
   });
 
   test('should search IPOs by company name', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { name } = await firstRowIdentity(page);
+    const total = await rows(page).count();
 
-    // Get first IPO company name from table
-    const firstCompanyName = await page.locator('table tbody tr:first-child td:first-child').textContent();
+    await searchBox(page).fill(name);
 
-    if (!firstCompanyName) {
-      test.skip(); // Skip if no data
-      return;
-    }
-
-    // Search for first few characters
-    const searchTerm = firstCompanyName.trim().substring(0, 5);
-    const searchInput = page.getByPlaceholder(/search company/i);
-
-    await expect(searchInput).toBeVisible();
-    await searchInput.fill(searchTerm);
-
-    // Wait for search to filter results
-    await page.waitForTimeout(1000);
-
-    // Verify filtered results contain search term
-    const rows = await page.locator('table tbody tr');
-    const rowCount = await rows.count();
-
-    if (rowCount > 0) {
-      const firstResult = await rows.first().locator('td:first-child').textContent();
-      expect(firstResult?.toLowerCase()).toContain(searchTerm.toLowerCase());
+    await expect(rows(page).first()).toContainText(name);
+    expect(await rows(page).count()).toBeLessThan(total);
+    for (const text of await rows(page).locator('td:first-child').allTextContents()) {
+      expect(text.toLowerCase()).toContain(name.toLowerCase());
     }
   });
 
   test('should show no results for invalid search', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    await expect(rows(page).first()).toBeVisible();
 
-    const searchInput = page.getByPlaceholder(/search company/i);
-    await searchInput.fill('XYZZZZNONEXISTENT12345');
+    await searchBox(page).fill('XYZZZZNONEXISTENT12345');
 
-    await page.waitForTimeout(1000);
-
-    // Should show "No IPOs found" or empty table
-    const noResults = page.getByText(/no ipos found|no results/i);
-    const rowCount = await page.locator('table tbody tr').count();
-
-    // Either no results message or no rows
-    const hasNoResultsMessage = await noResults.count() > 0;
-    expect(hasNoResultsMessage || rowCount === 0).toBeTruthy();
+    await expect(rows(page)).toHaveText(['No IPOs found matching your filters']);
   });
 
   test('should clear search when input is cleared', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { name } = await firstRowIdentity(page);
+    const total = await rows(page).count();
+    await searchBox(page).fill(name);
+    await expect.poll(() => rows(page).count()).toBeLessThan(total);
 
-    const searchInput = page.getByPlaceholder(/search company/i);
+    await searchBox(page).clear();
 
-    // Search for something
-    await searchInput.fill('limited');
-    await page.waitForTimeout(1000);
-
-    const filteredCount = await page.locator('table tbody tr').count();
-
-    // Clear search
-    await searchInput.clear();
-    await page.waitForTimeout(1000);
-
-    // Should show more results (or at least same)
-    const unfilteredCount = await page.locator('table tbody tr').count();
-    expect(unfilteredCount).toBeGreaterThanOrEqual(filteredCount);
+    await expect(rows(page)).toHaveCount(total);
   });
 });
 
@@ -145,42 +107,14 @@ test.describe('Admin IPO Filters', () => {
   });
 
   test('should filter by status', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { status } = await firstRowIdentity(page);
 
-    // Look for status filter dropdown/buttons
-    const statusFilter = page.locator('select[name*="status"], button:has-text("Status"), [data-testid*="status"]').first();
+    await statusSelect(page).selectOption(status);
 
-    if (await statusFilter.count() === 0) {
-      // If no explicit filter UI, try clicking status badges
-      const openStatusBadge = page.locator('text=/^OPEN$/i').first();
-      if (await openStatusBadge.count() > 0) {
-        await openStatusBadge.click();
-        await page.waitForTimeout(1000);
-
-        // Verify filtered results
-        const statusCells = page.locator('table tbody tr td:has-text("OPEN")');
-        expect(await statusCells.count()).toBeGreaterThan(0);
-      }
-    } else {
-      // Use filter dropdown
-      await statusFilter.click();
-
-      // Select a status option
-      const openOption = page.getByText(/^OPEN$/i).first();
-      await openOption.click();
-
-      await page.waitForTimeout(1000);
-
-      // Verify filtered results show only selected status
-      const rows = await page.locator('table tbody tr');
-      const rowCount = await rows.count();
-
-      if (rowCount > 0) {
-        // Check at least first row has correct status
-        const firstRowStatus = await rows.first().locator('td:nth-child(2)').textContent();
-        expect(firstRowStatus).toContain('OPEN');
-      }
-    }
+    await expect(showing(page)).toHaveText(new RegExp(`^Showing ${await rows(page).count()} of`));
+    const statuses = await rows(page).locator('td:nth-child(2)').allTextContents();
+    expect(statuses.length).toBeGreaterThan(0);
+    expect(new Set(statuses)).toEqual(new Set([status]));
   });
 
   test('should filter by segment', async ({ page }) => {
@@ -213,66 +147,31 @@ test.describe('Admin IPO Filters', () => {
   });
 
   test('should filter by multiple criteria', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { name, status } = await firstRowIdentity(page);
 
-    // Try combining search + status filter
-    const searchInput = page.getByPlaceholder(/search company/i);
-    await searchInput.fill('limited');
+    await searchBox(page).fill(name);
+    await statusSelect(page).selectOption(status);
 
-    await page.waitForTimeout(500);
+    await expect(rows(page).first()).toContainText(name);
+    await expect(rows(page).first().locator('td:nth-child(2)')).toHaveText(status);
 
-    // Then apply status filter if available
-    const statusFilter = page.locator('select[name*="status"]').first();
-    if (await statusFilter.count() > 0) {
-      await statusFilter.selectOption('OPEN');
-      await page.waitForTimeout(1000);
-
-      // Verify results match both criteria
-      const rows = await page.locator('table tbody tr');
-      const rowCount = await rows.count();
-
-      if (rowCount > 0) {
-        const firstRow = rows.first();
-        const companyName = await firstRow.locator('td:first-child').textContent();
-        const status = await firstRow.locator('td:nth-child(2)').textContent();
-
-        expect(companyName?.toLowerCase()).toContain('limited');
-        expect(status).toContain('OPEN');
-      }
-    }
+    // A second criterion that the row does not meet removes it.
+    await statusSelect(page).selectOption(status === 'UPCOMING' ? 'LISTED' : 'UPCOMING');
+    await expect(rows(page)).toHaveText(['No IPOs found matching your filters']);
   });
 
   test('should clear all filters', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { name, status } = await firstRowIdentity(page);
+    const total = await rows(page).count();
+    await searchBox(page).fill(name);
+    await statusSelect(page).selectOption(status);
+    await expect.poll(() => rows(page).count()).toBeLessThan(total);
 
-    // Apply search filter
-    const searchInput = page.getByPlaceholder(/search company/i);
-    await searchInput.fill('limited');
-    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: 'Clear Filters' }).click();
 
-    const filteredCount = await page.locator('table tbody tr').count();
-
-    // Look for "Clear Filters" button
-    const clearButton = page.getByRole('button', { name: /clear.*filter/i });
-
-    if (await clearButton.count() > 0) {
-      await clearButton.click();
-      await page.waitForTimeout(1000);
-
-      // Should show more results
-      const unfilteredCount = await page.locator('table tbody tr').count();
-      expect(unfilteredCount).toBeGreaterThanOrEqual(filteredCount);
-
-      // Search input should be cleared
-      await expect(searchInput).toHaveValue('');
-    } else {
-      // Manually clear search
-      await searchInput.clear();
-      await page.waitForTimeout(1000);
-
-      const unfilteredCount = await page.locator('table tbody tr').count();
-      expect(unfilteredCount).toBeGreaterThanOrEqual(filteredCount);
-    }
+    await expect(rows(page)).toHaveCount(total);
+    await expect(searchBox(page)).toHaveValue('');
+    await expect(statusSelect(page)).toHaveValue('ALL');
   });
 });
 
@@ -378,25 +277,13 @@ test.describe('Admin IPO Table Actions', () => {
   });
 
   test('should navigate to edit page when clicking edit button', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+    const { name } = await firstRowIdentity(page);
 
-    // Look for edit button/link in first row
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit"), table tbody tr:first-child button:has-text("Edit")').first();
+    await rows(page).first().getByRole('link', { name: 'Edit', exact: true }).click();
 
-    if (await editButton.count() > 0) {
-      // Get IPO slug/ID for verification
-      const firstRowCompany = await page.locator('table tbody tr:first-child td:first-child').textContent();
-
-      await editButton.click();
-
-      // Should navigate to edit page
-      await page.waitForURL('**/admin/edit/**', { timeout: 5000 });
-
-      // Verify we're on edit page
-      await expect(page.getByRole('heading', { name: /edit ipo/i })).toBeVisible();
-    } else {
-      test.skip(); // No edit buttons found
-    }
+    await page.waitForURL(/\/admin\/dynamic\/ipos\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { name: 'Edit ipos', level: 2 })).toBeVisible();
+    await expect(page.locator(`input[value="${name}"]`)).toBeVisible();
   });
 
   test('should display view details button or link', async ({ page }) => {
