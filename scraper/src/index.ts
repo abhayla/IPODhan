@@ -2906,7 +2906,7 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const r = await runAdminDigest({
     loadCarried: carried.get,
     saveCarried: carried.set,
-    loadJobFailureLines: jobFailureDigestLines,
+    loadJobFailureLines: (since, until) => jobFailureDigestLines(since, undefined, until),
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     lastSentAt: lastSent.get,
     markSent: async (at) => {

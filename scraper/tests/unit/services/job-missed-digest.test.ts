@@ -105,6 +105,13 @@ describe('a missed run is named in the next digest though later runs were fine',
     expect(await digestAt(next, ['price 2026-12-29 10:59'], new Date(NOW.getTime() + 30_000))).toEqual([]);
   });
 
+  it('a slot that became judgeable after the digest fixed its time waits for the next one', async () => {
+    store.rows = records(ist('2026-12-30', '09:05'), ['data 2026-12-30 08:30']);
+    vi.setSystemTime(ist('2026-12-30', '09:05'));
+    expect(await jobFailureDigestLines(LAST_DIGEST, undefined, ist('2026-12-30', '09:01'))).toEqual([]);
+    expect(await jobFailureDigestLines(ist('2026-12-30', '09:01'))).toHaveLength(1);
+  });
+
   it('several misses of one job are one line with the count and times', async () => {
     expect(await digestAt(NOW, ['price 2026-12-29 10:59', 'price 2026-12-29 13:29'])).toEqual([
       '- Price after listing job did not start 2 times, due on: 29 Dec 2026, 10:59 IST; 29 Dec 2026, 13:29 IST',

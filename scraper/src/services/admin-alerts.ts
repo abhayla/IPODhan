@@ -381,7 +381,7 @@ export interface AdminDigestDeps {
   loadCarried?(): Promise<RecordedAdminEvent[]>;
   saveCarried?(events: RecordedAdminEvent[]): Promise<void>;
   /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
-  loadJobFailureLines?(since: Date): Promise<string[]>;
+  loadJobFailureLines?(since: Date, until: Date): Promise<string[]>;
   /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
   loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
@@ -713,7 +713,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   const carriedIds = new Set(carried.flatMap((e) => (e.auditId ? [e.auditId] : [])));
   // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
-  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since, now) : [];
   const jobPart = fitJobPart(jobLines);
   // Requirement 8.2: writes over admin values have their own part, so the IPO list's limits never hide them.
   const isOverwrite = (e: RecordedAdminEvent): boolean => e.type === 'admin-value-overwritten';

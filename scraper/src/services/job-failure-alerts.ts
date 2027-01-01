@@ -59,7 +59,7 @@ export interface JobFailureDeps {
   send: typeof sendOwnerAlert;
   hasCurrentIpos(): Promise<boolean>;
   /** `everyMiss`: every slot missed since `since` (the digest), not only each job's latest (the instant alert). */
-  loadFailures(since: Date, opts?: { everyMiss: boolean }): Promise<JobFailure[]>;
+  loadFailures(since: Date, opts?: { everyMiss: boolean; until?: Date }): Promise<JobFailure[]>;
 }
 
 export type JobFailureOutcome = 'sent' | 'already-sent' | 'digest' | 'unsent';
@@ -110,7 +110,7 @@ async function defaultDeps(): Promise<JobFailureDeps> {
       return Number(result.rows[0]?.n ?? 0) > 0;
     },
     loadFailures: async (since, opts) => {
-      const now = new Date();
+      const now = opts?.until ?? new Date();
       const rows = await db
         .select()
         .from(scraperSteps)
@@ -213,11 +213,12 @@ function missedLine(name: string, missed: JobFailure[]): string {
 }
 
 /** One digest line per job for the failures since the last digest that raised no alert. Never throws. */
-export async function jobFailureDigestLines(since: Date, deps?: JobFailureDeps): Promise<string[]> {
+/** `until` is the instant the digest saves as sent: a slot judgeable after it belongs to the next digest only. */
+export async function jobFailureDigestLines(since: Date, deps?: JobFailureDeps, until?: Date): Promise<string[]> {
   try {
     const d = deps ?? (await defaultDeps());
     const byJob = new Map<string, JobFailure[]>();
-    for (const failure of await d.loadFailures(since, { everyMiss: true })) {
+    for (const failure of await d.loadFailures(since, { everyMiss: true, until })) {
       const alerted = failure.missedSlot
         ? missedSlotKey(d.env, failure.job, failure.missedSlot)
         : jobFailureKey(d.env, failure.job, failure.at);
