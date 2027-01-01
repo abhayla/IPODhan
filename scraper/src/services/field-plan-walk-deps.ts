@@ -164,6 +164,18 @@ export function buildFieldPlanWalkWitnessVerdictWriter(
     if (input.tableName === 'ipos' && input.fieldName === 'listingDate') {
       const existing = await fieldSources.readWitnesses(input.ipoId, input.tableName, input.fieldName, input.rowKey);
       witnesses = carryNotListedWitnesses(existing, witnesses) as Witness[];
+      // OD-399: an exchange that only agreed with another source's listing date is credited on the plan row,
+      // but the value's recorded source and time stay as they are (OD-73).
+      const held = await fieldSources.findByField(input.ipoId, input.tableName, input.fieldName, input.rowKey);
+      if (held && held.source !== input.source) {
+        return fieldSources.updateWitnessesOnly({
+          ipoId: input.ipoId,
+          tableName: input.tableName,
+          rowKey: input.rowKey,
+          fieldName: input.fieldName,
+          merge: () => ({ witnesses, verdict: input.verdict }),
+        });
+      }
     }
     return fieldSources.trackFieldUpdate({
       ipoId: input.ipoId,

@@ -1907,7 +1907,9 @@ export class DataConsolidationService {
             : null;
           const valueActuallyChanged =
             !!existingValueFromMap && !areEquivalent(normalizedFinal, normalizedExistingFromMap);
-          const valueChanged = !existingValueFromMap || (choseIncoming && (hadDifferentSource || valueActuallyChanged));
+          const valueChanged =
+            !fieldResult.notAWrite &&
+            (!existingValueFromMap || (choseIncoming && (hadDifferentSource || valueActuallyChanged)));
           if (valueChanged) {
             result.fieldsUpdated++;
           }
@@ -2769,7 +2771,8 @@ export class DataConsolidationService {
       // The answer is kept as a witness (the value and its source stay, so OD-73 holds), and the exchange is
       // named as chosen so the plan row is SUPPLIED and the silent-listing-read alarm stays quiet.
       if (await this.recordAgreeingListingExchange(params)) {
-        return { fieldName, finalValue: existingValue, chosenSource: incomingSource, hadConflict: false };
+        // notAWrite: nothing on the IPO row changes, so no update is counted and no page is refreshed.
+        return { fieldName, finalValue: existingValue, chosenSource: incomingSource, hadConflict: false, notAWrite: true };
       }
 
       return {
@@ -2911,11 +2914,6 @@ export class DataConsolidationService {
     }
   }
 
-  /**
-   * The first exchange and the listed ones for this IPO's open and close date, or null when the order
-   * does not apply. A mainboard IPO can list on both, so an exchange that is reading counts as one it lists on: a row
-   * first made from BSE's list does not put BSE ahead of NSE.
-   */
   /** False when this is not an exchange agreeing on a listing date another source holds, or nothing was recorded. */
   private async recordAgreeingListingExchange(params: {
     ipoId: string; tableName: string; rowKey?: string; fieldName: string;
@@ -2958,6 +2956,11 @@ export class DataConsolidationService {
     return recorded;
   }
 
+  /**
+   * The first exchange and the listed ones for this IPO's open and close date, or null when the order
+   * does not apply. A mainboard IPO can list on both, so an exchange that is reading counts as one it lists on: a row
+   * first made from BSE's list does not put BSE ahead of NSE.
+   */
   private dateOrderFor(params: {
     tableName: string; fieldName: string; ipoStatus?: string; segment?: string | null;
     listingExchanges?: readonly string[] | null; designatedExchange?: string | null; incomingSource: string;

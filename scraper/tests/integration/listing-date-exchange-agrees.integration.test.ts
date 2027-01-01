@@ -89,6 +89,8 @@ describe.skipIf(!process.env.DATABASE_URL)('9.4: an exchange agreeing on the lis
       sourceFetchers: { NSE: fetcher(say.NSE), BSE: fetcher(say.BSE), CHITTORGARH: fetcher(LISTED_DAY) },
       ipoRepository: { findById: async (i: string) => (await db.select().from(schema.ipos).where(eq(schema.ipos.id, i)))[0] ?? null },
       ...depsMod.buildFieldPlanWalkHoldDeps(redis),
+      // The production writer (index.ts, document-cycle.ts): without it the test cannot see a source take-over.
+      trackWitnessVerdict: depsMod.buildFieldPlanWalkWitnessVerdictWriter(redis),
     }, { deadlineMs: Number.MAX_SAFE_INTEGER, now: () => 0 });
   }
 
@@ -119,8 +121,10 @@ describe.skipIf(!process.env.DATABASE_URL)('9.4: an exchange agreeing on the lis
   describe.each(SEGMENTS)('%s', (seg) => {
     it('same date: recorded as the exchange answer, row SUPPLIED, date and source unchanged, no alarm', async () => {
       const x = await ipo(seg);
+      const before = await stored(x.id);
       await walk(x.id, exchangeSays(seg, LISTED_DAY));
       const row = await stored(x.id);
+      expect(row.updated_at).toEqual(before.updated_at);
       expect(row.state).toBe('SUPPLIED');
       expect(row.date).toBe(LISTED_DAY);
       expect(row.source).toBe('CHITTORGARH');
