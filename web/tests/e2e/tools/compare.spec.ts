@@ -15,6 +15,41 @@
  */
 
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const selector = (page: Page) => page.getByRole('combobox');
+
+const removeButtons = (page: Page) => page.getByRole('button', { name: /^Remove / });
+
+const counter = (page: Page, n: number) => page.getByText(`${n} / 3 selected`);
+
+const selectedNames = async (page: Page) =>
+  (await removeButtons(page).evaluateAll((els) => els.map((e) => e.getAttribute('aria-label') ?? '')))
+    .map((label) => label.replace(/^Remove /, ''));
+
+/** A first visit arrives with two IPOs already chosen; clear them to start from none. */
+async function openCompareEmpty(page: Page): Promise<string[]> {
+  await page.goto('/tools/compare');
+  await expect(counter(page, 2)).toBeVisible();
+  await expect(removeButtons(page)).toHaveCount(2);
+  const seeded = await selectedNames(page);
+  await page.getByRole('button', { name: 'Clear All' }).click();
+  await expect(counter(page, 0)).toBeVisible();
+  return seeded;
+}
+
+/** Picks the named IPO, or the first one offered, and returns its name. */
+async function pickIpo(page: Page, name?: string): Promise<string> {
+  const before = await removeButtons(page).count();
+  await selector(page).click();
+  const option = name
+    ? page.getByRole('option').filter({ hasText: name })
+    : page.getByRole('option').first();
+  const picked = (await option.locator('span.font-medium').innerText()).trim();
+  await option.click();
+  await expect(removeButtons(page)).toHaveCount(before + 1);
+  return picked;
+}
 
 // ==================== TEST CONFIGURATION ====================
 
@@ -54,80 +89,49 @@ test.describe('IPO Comparison Tool', () => {
   });
 
   test('should display empty state when no IPOs selected', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
 
-    // Verify empty state message
-    await expect(
-      page.locator('text=/No IPOs selected yet/i')
-    ).toBeVisible();
-
-    // Verify selection counter shows 0/3
-    await expect(page.locator('text=/0 \\/ 3 selected/i')).toBeVisible();
+    await expect(page.getByText('No IPOs selected yet')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IPO Comparison', exact: true })).toHaveCount(0);
   });
 
   test('should complete full comparison workflow: select 2 IPOs and view comparison', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    // The pair offered on a first visit carries subscription figures, so every row group shows.
+    const names = await openCompareEmpty(page);
+    await pickIpo(page, names[0]);
+    const answer = page.waitForResponse('**/api/tools/compare');
+    await pickIpo(page, names[1]);
+    const { comparisons } = await (await answer).json();
 
-    // Open dropdown selector
-    const selector = page.locator('[role="combobox"]').first();
-    await selector.click();
-
-    // Wait for dropdown options to appear
-    await page.waitForTimeout(500);
-
-    // Select first IPO (click on first option)
-    const firstOption = page.locator('[role="option"]').first();
-    await firstOption.click();
-
-    // Wait for selection to complete
-    await page.waitForTimeout(500);
-
-    // Verify first IPO is selected (badge should appear)
-    const firstBadge = page.locator('[role="group"] span').first();
-    await expect(firstBadge).toBeVisible();
-
-    // Open dropdown again for second IPO
-    await selector.click();
-    await page.waitForTimeout(500);
-
-    // Select second IPO
-    const secondOption = page.locator('[role="option"]').first();
-    await secondOption.click();
-
-    // Wait for comparison to load
-    await page.waitForTimeout(1000);
-
-    // Verify comparison table appears
-    await expect(page.locator('text=IPO Comparison')).toBeVisible();
-    await expect(page.locator('[role="table"]')).toBeVisible();
-
-    // Verify table has expected rows
-    await expect(page.locator('text=Price Range')).toBeVisible();
-    await expect(page.locator('text=Lot Size')).toBeVisible();
-    await expect(page.locator('text=Total Subscription')).toBeVisible();
-    await expect(page.locator('text=P/E Ratio')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'IPO Comparison', exact: true })).toBeVisible();
+    const table = page.getByRole('table');
+    await expect(table).toBeVisible();
+    for (const name of names) {
+      await expect(table.locator('thead')).toContainText(name);
+    }
+    const rowLabel = (row: string) => table.locator('tbody td:first-child', { hasText: new RegExp(`^${row}`) });
+    for (const row of ['Price Range', 'Lot Size', 'Total Subscription']) {
+      await expect(rowLabel(row)).toBeVisible();
+    }
+    // The ratio rows show only when one of the two has any ratio; pre-listing IPOs often have none.
+    const ratioKeys = ['peRatio', 'roe', 'eps', 'revenueGrowth', 'pbRatio', 'rocePercentage', 'industryPe'];
+    type Compared = { financials: Record<string, unknown>; ipoFinancials?: Record<string, unknown> };
+    const hasRatios = (comparisons as Compared[]).some((c) =>
+      ratioKeys.some((key) => (c.financials[key] ?? c.ipoFinancials?.[key] ?? null) !== null)
+    );
+    await expect(rowLabel('P/E Ratio')).toHaveCount(hasRatios ? 1 : 0);
     // OD-172: GMP is not a comparison row
-    await expect(page.locator('text=Current GMP')).toHaveCount(0);
+    await expect(page.getByText('Current GMP')).toHaveCount(0);
   });
 
   test('should update URL with selected IPO slugs', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
+    const name = await pickIpo(page);
 
-    // Select IPOs (same as previous test)
-    const selector = page.locator('[role="combobox"]').first();
-    await selector.click();
-    await page.waitForTimeout(500);
-
-    const firstOption = page.locator('[role="option"]').first();
-    const firstSlug = await firstOption.getAttribute('data-value') || 'test-slug-1';
-    await firstOption.click();
-    await page.waitForTimeout(500);
-
-    // Verify URL updated with first slug
-    await expect(page).toHaveURL(new RegExp(`ipos=${firstSlug}`));
+    await expect(page).toHaveURL(/\?ipos=[a-z0-9-]+$/);
+    const slug = new URL(page.url()).searchParams.get('ipos');
+    await page.goto(`${BASE_URL}/tools/compare?ipos=${slug}`);
+    await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
   });
 
   test('should pre-populate IPOs from shareable URL', async ({ page }) => {
@@ -147,47 +151,21 @@ test.describe('IPO Comparison Tool', () => {
   });
 
   test('should remove IPO from comparison', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
+    const name = await pickIpo(page);
 
-    // Select an IPO
-    const selector = page.locator('[role="combobox"]').first();
-    await selector.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
+    await page.getByRole('button', { name: `Remove ${name}` }).click();
 
-    // Verify IPO badge appears
-    const badge = page.locator('[role="group"] span').first();
-    await expect(badge).toBeVisible();
-
-    // Click remove button (X icon)
-    const removeButton = page.locator('[aria-label^="Remove"]').first();
-    await removeButton.click();
-
-    // Verify selection count updated
-    await expect(page.locator('text=/0 \\/ 3 selected/i')).toBeVisible();
+    await expect(counter(page, 0)).toBeVisible();
+    await expect(removeButtons(page)).toHaveCount(0);
   });
 
   test('should enforce maximum 3 IPO limit', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
+    for (let i = 0; i < 3; i++) await pickIpo(page);
 
-    const selector = page.locator('[role="combobox"]').first();
-
-    // Select 3 IPOs
-    for (let i = 0; i < 3; i++) {
-      await selector.click();
-      await page.waitForTimeout(500);
-      await page.locator('[role="option"]').first().click();
-      await page.waitForTimeout(500);
-    }
-
-    // Verify selection count shows 3/3
-    await expect(page.locator('text=/3 \\/ 3 selected/i')).toBeVisible();
-
-    // Verify selector is disabled
-    await expect(selector).toBeDisabled();
+    await expect(counter(page, 3)).toBeVisible();
+    await expect(selector(page)).toBeDisabled();
   });
 
   test('should clear all selections with "Clear All" button', async ({ page }) => {
@@ -276,20 +254,11 @@ test.describe('IPO Comparison Tool', () => {
   });
 
   test('should display validation message when only 1 IPO selected', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
+    await pickIpo(page);
 
-    // Select one IPO
-    const selector = page.locator('[role="combobox"]').first();
-    await selector.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Verify validation message appears
-    await expect(
-      page.locator('text=/Please select at least one more IPO/i')
-    ).toBeVisible();
+    await expect(page.getByText('Please select at least one more IPO to enable comparison.')).toBeVisible();
+    await expect(page.getByRole('table')).toHaveCount(0);
   });
 
   test('should be mobile responsive', async ({ page }) => {
@@ -332,42 +301,25 @@ test.describe('IPO Comparison Tool', () => {
   });
 
   test('should persist selection in session storage across navigation', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await openCompareEmpty(page);
+    const name = await pickIpo(page);
 
-    // Select an IPO
-    const selector = page.locator('[role="combobox"]').first();
-    await selector.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Navigate away
     await page.goto(`${BASE_URL}/dashboard`);
-    await waitForPageLoad(page);
-
-    // Navigate back to comparison page
     await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
 
-    // Verify selection persists (should show 1/3 selected)
-    await expect(page.locator('text=/1 \\/ 3 selected/i')).toBeVisible();
+    // One chosen IPO, not the first-visit pair.
+    await expect(counter(page, 1)).toBeVisible();
+    await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeVisible();
   });
 
   test('should display info section with usage instructions', async ({ page }) => {
     await page.goto(`${BASE_URL}/tools/compare`);
-    await waitForPageLoad(page);
+    await expect(counter(page, 2)).toBeVisible();
 
-    // Scroll to info section
-    await page.locator('text=How to Use This Tool').scrollIntoViewIfNeeded();
+    await page.getByText('How to use this tool').click();
 
-    // Verify info section content
-    await expect(page.locator('text=How to Use This Tool')).toBeVisible();
-    await expect(page.locator('text=/Select IPOs/i')).toBeVisible();
-    await expect(page.locator('text=/Review Comparison/i')).toBeVisible();
-    await expect(page.locator('text=/Share Your Comparison/i')).toBeVisible();
-
-    // Verify comparison tips
-    await expect(page.locator('text=Comparison Tips')).toBeVisible();
+    for (const heading of ['1. Select IPOs', '2. Review Comparison', '3. Share Your Comparison', 'Comparison Tips']) {
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    }
   });
 });

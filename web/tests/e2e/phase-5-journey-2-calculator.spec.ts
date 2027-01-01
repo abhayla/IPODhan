@@ -237,37 +237,17 @@ test.describe('Journey 2: Calculator', () => {
   });
 
   test('should validate calculator inputs', async ({ page }) => {
-    console.log('Testing calculator input validation');
-
     await page.goto('/tools/lot-calculator');
-    await page.waitForLoadState('networkidle');
+    const investmentInput = page.locator('#investment-amount');
+    await expect(investmentInput).toBeVisible();
 
-    // Find investment input
-    const investmentInput = page.locator(
-      '#investment-amount, [data-testid="investment-input"], input[type="number"], input[placeholder*="amount"]'
-    ).first();
+    // A minus sign is not accepted
+    await investmentInput.fill('-1000');
+    await expect(investmentInput).toHaveValue('1,000');
 
-    if (await investmentInput.isVisible({ timeout: 5000 }).catch(() => false)) {
-      // Test invalid input (negative)
-      await investmentInput.fill('-1000');
-      await page.waitForTimeout(300);
-
-      // Should show error or reset to 0
-      const value = await investmentInput.inputValue();
-      const numValue = parseInt(value) || 0;
-      expect(numValue).toBeGreaterThanOrEqual(0);
-
-      // Test valid input
-      await investmentInput.fill('25000');
-      await page.waitForTimeout(300);
-
-      const validValue = await investmentInput.inputValue();
-      expect(validValue).toBe('25000');
-
-      console.log('Input validation working correctly');
-    } else {
-      console.log('Investment input not found');
-    }
+    // A valid amount is shown with Indian comma grouping
+    await investmentInput.fill('25000');
+    await expect(investmentInput).toHaveValue('25,000');
   });
 
   test('should be mobile responsive', async ({ page }) => {

@@ -30,6 +30,8 @@ export interface InShortInput {
   todayIst?: string;
   /** What an empty value says (blank-label.ts). */
   blank?: BlankLabels;
+  /** The page shows a DRHP, RHP or Prospectus link; without one the reader is not sent to it. */
+  hasOfferDocument: boolean;
 }
 
 function issueKind(type: string | null): string {
@@ -104,6 +106,6 @@ export function buildInShort(i: InShortInput): string {
     tail ? `${tail}.` : null,
     minApplication(i),
     parties(i),
-    closed ? null : 'Read the offer document before you apply.',
+    closed ? null : i.hasOfferDocument ? 'Read the offer document before you apply.' : 'The official offer document link is awaited.',
   ].filter(Boolean).join(' ');
 }

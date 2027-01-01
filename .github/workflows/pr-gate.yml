@@ -1577,6 +1577,7 @@ jobs:
         run: >-
           npx vitest run -c vitest.integration.config.ts
           tests/integration/outdated-returns.integration.test.ts
+          tests/integration/live-bundle-move.integration.test.ts
           tests/integration/live-same-ipo-proof.integration.test.ts
           tests/integration/live-name-rename.integration.test.ts
           tests/integration/bse-document-scraper.integration.test.ts

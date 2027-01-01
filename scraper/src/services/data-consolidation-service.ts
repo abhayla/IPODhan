@@ -73,6 +73,7 @@ import { sql } from 'drizzle-orm';
 import { decideHardDate, exchangeOrder, hardDatePlace, type Exchange } from '../utils/hard-date-order.js';
 import { hardDatesToKeepOnCreate } from '../utils/hard-date-source-trust.js';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { completeLiveTermsMove, LIVE_TERM_FIELDS, type LiveTermField } from '../utils/live-terms-order.js';
 import {
   DATE_DIFFERS_SOURCE_ORDER,
   SOURCE_CHANGED_OWN_VALUE,
@@ -216,6 +217,8 @@ export interface ConsolidationResult {
   deferredProvenance?: DeferredProvenanceWrite[];
   /** A1 (E-A36b): gate refusals for an IPO with no row yet, to record with the created id. */
   deferredFailures?: DeferredFailureRecord[];
+  /** Set only by a live band-and-lot move: the write keeps all of these columns, or none of them. */
+  writeTogether?: readonly string[];
 }
 
 /**
@@ -1771,6 +1774,22 @@ export class DataConsolidationService {
           : input.storedDocumentRefs?.[fieldName];
       };
 
+      // Requirement 6.2: one complete record from a better source moves band and lot together, past the live hold.
+      const liveMove = await this.completeLiveTerms(input, existingSourceMap, {
+        offeringType, ipoType: ipoTypeForPolicy, listingExchanges: storedExchanges ?? input.incomingData?.listingExchanges ?? null,
+        incomingDocRef, storedDocRef, heldDates, incomingDates,
+      });
+      for (const fieldName of liveMove) {
+        if (widenBandFields.has(fieldName)) continue;
+        result.fieldsProcessed++;
+        const fieldResult = await this.moveLiveTerm(input, fieldName, existingSourceMap.get(fieldName)!, provenanceSink, incoming);
+        result.fieldResults.push(fieldResult);
+        result.fieldsUpdated++;
+        result.conflictsDetected++;
+        result.conflictsBySeverity[fieldResult.conflictSeverity!]++;
+      }
+      if (liveMove.length > 0) result.writeTogether = [...LIVE_TERM_FIELDS];
+
       // Process each field in incoming data
       for (const [fieldName, incomingValue] of Object.entries(
         input.incomingData
@@ -1779,6 +1798,7 @@ export class DataConsolidationService {
         if (degenerateBandFields.has(fieldName)) continue;
         if (widenBandFields.has(fieldName)) continue;
         if (implausibleIssueSize.fields.has(fieldName)) continue;
+        if (liveMove.includes(fieldName as LiveTermField)) continue;
         result.fieldsProcessed++;
 
         // #818 / F-181 (spec §1 class I: "writer named, no ranking"): a column the writer stamps
@@ -1988,6 +2008,98 @@ export class DataConsolidationService {
       tradingHolidays: this.tradingHolidays,
       dataConflictsRepository: this.dataConflictsRepository,
     });
+  }
+
+  /**
+   * The fields one record may move together past the live hold (`completeLiveTermsMove`); empty = nothing here
+   * applies and the field loop decides as before. With the owner's source-order switch on, his order decides.
+   */
+  private async completeLiveTerms(
+    input: ConsolidateIPODataInput,
+    sources: Map<string, { value: any; source: ScraperSource }>,
+    ctx: {
+      offeringType: string; ipoType: string; listingExchanges: readonly string[] | null;
+      incomingDocRef?: FieldDocumentRef; storedDocRef: (field: string) => FieldDocumentRef | undefined;
+      heldDates: HeldDateSet; incomingDates: IncomingDateSet;
+    }
+  ): Promise<LiveTermField[]> {
+    const { incomingData, existingData, source } = input;
+    if (
+      input.tableName !== 'ipos' || input.ipoId === 'new' || !existingData || !LIVE_STATUSES.has(existingData.status) ||
+      rankOrderMode() === 'on' || LIVE_TERM_FIELDS.some((f) => incomingData[f] == null || input.contextFields?.includes(f))
+    ) {
+      return [];
+    }
+    // Read for an offered date; this record is asked about the same way (D27).
+    const designatedExchange = await this.readDesignatedExchange({ ...input, incomingData: { ...incomingData, openDate: null } });
+    const order = this.dateOrderFor({
+      tableName: 'ipos', fieldName: 'openDate', ipoStatus: existingData.status, segment: existingData.segment,
+      listingExchanges: ctx.listingExchanges, designatedExchange, incomingSource: source,
+    });
+    if (!order) return [];
+    const move = completeLiveTermsMove({
+      stored: existingData,
+      holders: Object.fromEntries(LIVE_TERM_FIELDS.map((f) => [f, sources.get(f)?.source])),
+      incoming: incomingData,
+      source,
+      offeringType: ctx.offeringType,
+      ownExchange: order.own,
+      listed: order.listed,
+      proven: exchangeRevisionProvenFor(input.ipoId),
+      laterDocument: (f) => incomingDocumentOutranksStored(ctx.storedDocRef(f), ctx.incomingDocRef, f, 'ipos') === true,
+    });
+    if (!move) return [];
+    // All or none: a value the per-field checks would refuse stops the whole move. Nothing is recorded here;
+    // the field loop runs the same checks and records as it always did.
+    for (const fieldName of LIVE_TERM_FIELDS) {
+      const check = await runPreRankChecks({
+        ipoId: input.ipoId, tableName: 'ipos', rowKey: input.rowKey ?? '', fieldName, incomingValue: incomingData[fieldName],
+        incomingSource: source, incomingDocType: input.docType, existingSource: sources.get(fieldName)?.source,
+        storedValue: existingData[fieldName], segment: existingData.segment, heldDates: ctx.heldDates,
+        incomingDates: ctx.incomingDates, scrapedAt: input.scrapedAt, ipoType: ctx.ipoType,
+        offeringType: ctx.offeringType, shadowMode: true,
+        documentId: input.incomingDocumentId ?? null, documentSha256: input.incomingDocumentSha256 ?? null,
+      }, {
+        fieldExtractionFailuresRepository: this.fieldExtractionFailuresRepository && { recordFailure: async () => undefined, markResolved: async () => 0 },
+        validationRules: () => this.getValidationRules(),
+        tradingHolidays: this.tradingHolidays,
+        dataConflictsRepository: { upsertConflict: async () => undefined },
+      });
+      if (check.status !== 'PASS') return [];
+    }
+    return move;
+  }
+
+  /** One field of the move: provenance, the admin's listing of both values, and the older open dispute closed. */
+  private async moveLiveTerm(
+    input: ConsolidateIPODataInput,
+    fieldName: LiveTermField,
+    held: { value: any; source: ScraperSource },
+    provenanceSink: DeferredProvenanceWrite[] | undefined,
+    incoming: IncomingLineage | undefined
+  ): Promise<FieldConsolidationResult> {
+    const { ipoId, source } = input;
+    const rowKey = input.rowKey ?? '';
+    const value = input.incomingData[fieldName];
+    const rules = getFieldRules(fieldName);
+    const severity = getConflictSeverity(fieldName, normalize(fieldName, held.value, rules), normalize(fieldName, value, rules), rules);
+    const resolutionReason = held.source === source ? OUTCOME_CODE.SOURCE_CHANGED_OWN_VALUE : OUTCOME_CODE.SOURCE_PRIORITY;
+    await this.resolveOpenRows(ipoId, 'ipos', rowKey, fieldName, source,
+      (row) => isBehaviourConflict(row) || row.resolutionReason === 'HELD_DISPUTED_HIGH_VALUE_LIVE');
+    await this.logConflict({
+      ipoId, tableName: 'ipos', rowKey, fieldName, existingValue: held.value, existingSource: held.source,
+      incomingValue: value, incomingSource: source, normalizedExisting: held.value, normalizedIncoming: value,
+      severity: held.source === source ? 'INFO' : severity, reason: resolutionReason, chosenSource: source,
+    });
+    await this.trackFieldSource({
+      sink: provenanceSink, incoming, ipoId, tableName: 'ipos', rowKey, fieldName, value, source,
+      conflicts: [severity], previousValue: held.value, previousSource: held.source,
+    });
+    return {
+      fieldName, finalValue: value, chosenSource: source, hadConflict: true, conflictSeverity: severity,
+      conflictReason: resolutionReason,
+      rejectedSources: [{ source: held.source, value: held.value, reason: resolutionReason }],
+    };
   }
 
   /**

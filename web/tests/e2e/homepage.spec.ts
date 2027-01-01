@@ -1,4 +1,23 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
+
+/** The four home tables, each with its heading and at least one IPO. */
+async function expectHomeTables(page: Page) {
+  await expect(page.getByRole('heading', { level: 2, name: 'Latest IPO updates' })).toBeVisible();
+  const titles = [
+    /^IPO \d{4} List \(Mainboard\)$/,
+    /^SME IPO \d{4} List$/,
+    /^Upcoming Mainboard IPOs/,
+    /^Upcoming SME IPOs/,
+  ];
+  for (const title of titles) {
+    await expect(page.getByRole('heading', { level: 2, name: title })).toBeVisible();
+  }
+  const tables = page.getByRole('region', { name: /^IPO \d{4} Listings$/ }).locator('table');
+  await expect(tables).toHaveCount(titles.length);
+  for (const table of await tables.all()) {
+    await expect(table.locator('tbody a[href^="/ipos/"]').first()).toBeVisible();
+  }
+}
 
 test.describe('Homepage', () => {
   test('should load successfully', async ({ page }) => {
@@ -75,17 +94,7 @@ test.describe('Homepage - IPO Tables Section (Story 9.3)', () => {
   });
 
   test('should display all four IPO table categories', async ({ page }) => {
-    // Wait for tables to load (with timeout)
-    await page.waitForSelector('text="Latest IPO Updates"', { timeout: 10000 });
-
-    // Tables might be in sections with specific test ids or headings
-    // Check for table section headings or content
-    const pageContent = await page.content();
-
-    // Verify the IPO Tables Section component is rendered
-    // (Actual table content depends on data availability)
-    const ipoSection = page.locator('section').filter({ hasText: 'Latest IPO Updates' });
-    await expect(ipoSection).toBeVisible();
+    await expectHomeTables(page);
   });
 
   test('should have proper SEO structured data', async ({ page }) => {
@@ -160,16 +169,13 @@ test.describe('Homepage - IPO Tables Section (Story 9.3)', () => {
   });
 
   test('should preserve existing navigation links', async ({ page }) => {
-    // Check Hero section links
-    const browseIPOsLink = page.getByRole('link', { name: /Browse IPOs/i });
-    const calculateLotsLink = page.getByRole('link', { name: /Calculate Lots/i });
+    const browse = page.getByRole('link', { name: 'Browse IPOs', exact: true });
+    const calculator = page.getByRole('link', { name: 'Lot Calculator', exact: true });
 
-    await expect(browseIPOsLink).toBeVisible();
-    await expect(calculateLotsLink).toBeVisible();
-
-    // Verify they navigate correctly
-    await expect(browseIPOsLink).toHaveAttribute('href', '/dashboard');
-    await expect(calculateLotsLink).toHaveAttribute('href', '/tools/lot-calculator');
+    await expect(browse).toHaveAttribute('href', '/dashboard');
+    await expect(calculator).toHaveAttribute('href', '/tools/lot-calculator');
+    await calculator.click();
+    await expect(page).toHaveURL(/\/tools\/lot-calculator/);
   });
 
   test('should be mobile responsive', async ({ page }) => {
@@ -190,15 +196,12 @@ test.describe('Homepage - IPO Tables Section (Story 9.3)', () => {
   });
 
   test('should be tablet responsive', async ({ page }) => {
-    // Test on tablet viewport
     await page.setViewportSize({ width: 768, height: 1024 });
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
 
-    // All sections should still be visible
-    await expect(page.getByText('Your Trusted IPO Investment Platform')).toBeVisible();
-    await expect(page.getByText('Latest IPO Updates')).toBeVisible();
-    await expect(page.getByText('Everything You Need for IPO Investments')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /India's IPO tracker/ })).toBeVisible();
+    await expectHomeTables(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(768);
   });
 
   test('should have fast page load (LCP < 2s)', async ({ page }) => {
