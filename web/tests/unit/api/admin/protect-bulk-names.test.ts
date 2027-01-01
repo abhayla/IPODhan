@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 
-const save = vi.fn();
+const save = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/middleware/admin-auth', () => ({
   withAdminSessionAuth: (handler: any) => (req: unknown) => handler(req, { adminName: 'a', adminId: 'b' }),
 }));
