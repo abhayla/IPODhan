@@ -154,6 +154,8 @@ jobs:
           (cd web && npm run build)
           # After the build, so the app is built from the version's own files only.
           if [ -n "$TESTS" ]; then
+            # The version's own tests are listed first: one the named commit lacks must be named, not dropped.
+            (cd web && PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/own-listing.json" npx playwright test -c playwright.release.config.ts --project=chromium --project=phone-360 --list --reporter=json > /dev/null)
             rm -rf web/tests/e2e
             cp -r "$data/web/tests/e2e" web/tests/e2e
           fi
@@ -172,7 +174,13 @@ jobs:
 
       - name: Write the result list
         run: |
-          node tools/scripts/ci/release-e2e-lists.mjs convert --listing "$RUNNER_TEMP/listing.json" --run "$RUNNER_TEMP/run.json" --sha "$(git -C app rev-parse HEAD)" --tests-from "$TESTS" --out "$RUNNER_TEMP/$SIDE.json"
+          set -euo pipefail
+          named=()
+          if [ -n "$TESTS" ]; then
+            git -C tools diff -M --name-status --diff-filter=R "$SHA" "$TESTS" -- web/tests/e2e > "$RUNNER_TEMP/renames.tsv"
+            named=(--tests-from "$TESTS" --own-listing "$RUNNER_TEMP/own-listing.json" --renames "$RUNNER_TEMP/renames.tsv")
+          fi
+          node tools/scripts/ci/release-e2e-lists.mjs convert --listing "$RUNNER_TEMP/listing.json" --run "$RUNNER_TEMP/run.json" --sha "$(git -C app rev-parse HEAD)" "${named[@]}" --out "$RUNNER_TEMP/$SIDE.json"
 
       - name: Print the list into the log
         if: always()
