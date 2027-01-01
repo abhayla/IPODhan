@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { signInAsAdmin } from './fixtures/admin-session';
 
 /**
@@ -6,6 +6,10 @@ import { signInAsAdmin } from './fixtures/admin-session';
  * Tests cache statistics display, cache clearing operations, and confirmation dialogs
  */
 
+
+/** The number shown under the "Total Keys" label. */
+const totalKeys = (page: Page) => page.getByText('Total Keys', { exact: true }).locator('xpath=following-sibling::div');
+const refreshButton = (page: Page) => page.getByRole('button', { name: /refresh stats|refreshing/i });
 
 test.describe('Admin Cache Management - Navigation', () => {
   test.beforeEach(async ({ page }) => {
@@ -27,7 +31,7 @@ test.describe('Admin Cache Management - Navigation', () => {
     await page.waitForURL('**/admin/settings', { timeout: 5000 });
 
     // Verify we're on settings page
-    await expect(page.getByRole('heading', { name: /admin settings|settings/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Admin Settings', level: 1 })).toBeVisible();
   });
 
   test('should display cache management section', async ({ page }) => {
@@ -97,19 +101,7 @@ test.describe('Admin Cache Statistics Display', () => {
   });
 
   test('should display numeric values for cache statistics', async ({ page }) => {
-    await page.waitForTimeout(2000);
-
-    // Look for numeric values in cache section
-    const cacheSection = page.locator('text=/cache/i').first().locator('..');
-
-    if (await cacheSection.count() > 0) {
-      const content = await cacheSection.textContent();
-
-      // Should contain numbers (keys count, memory size, etc.)
-      expect(content).toMatch(/\d+/);
-    } else {
-      test.skip();
-    }
+    await expect(totalKeys(page)).toHaveText(/^[\d,]+$/);
   });
 
   test('should display memory usage in readable format', async ({ page }) => {
@@ -465,44 +457,34 @@ test.describe('Admin Cache Management - Refresh Functionality', () => {
   });
 
   test('should refresh statistics when refresh button clicked', async ({ page }) => {
-    await page.waitForTimeout(2000);
+    await expect(totalKeys(page)).toHaveText(/^[\d,]+$/);
+    await page.route('**/api/admin/cache/clear', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, data: { ...body.data, totalKeys: 424242 } } });
+    });
 
-    const refreshButton = page.getByRole('button', { name: /refresh.*stat|reload.*stat/i });
+    await refreshButton(page).click();
 
-    if (await refreshButton.count() > 0) {
-      // Click refresh
-      await refreshButton.click();
-
-      // Should show loading state briefly
-      await page.waitForTimeout(500);
-
-      // Statistics should be updated (or remain same if no change)
-      const keysText = await page.getByText(/total.*keys|keys.*count/i).first().textContent();
-      expect(keysText).toMatch(/\d+/);
-    } else {
-      test.skip();
-    }
+    // The new figure can only come from the click's own request.
+    await expect(totalKeys(page)).toHaveText('424,242');
   });
 
   test('should show loading state while refreshing', async ({ page }) => {
-    await page.waitForTimeout(2000);
+    await expect(totalKeys(page)).toHaveText(/^[\d,]+$/);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/admin/cache/clear', async (route) => {
+      await held;
+      await route.continue();
+    });
 
-    const refreshButton = page.getByRole('button', { name: /refresh.*stat|reload.*stat/i });
+    await refreshButton(page).click();
 
-    if (await refreshButton.count() > 0) {
-      await refreshButton.click();
-
-      // Immediately check for loading state
-      await page.waitForTimeout(100);
-
-      // Button should be disabled or show loading
-      const isDisabled = await refreshButton.isDisabled();
-      const hasLoadingText = await page.getByText(/loading|refreshing/i).count() > 0;
-
-      expect(isDisabled || hasLoadingText).toBeTruthy();
-    } else {
-      test.skip();
-    }
+    await expect(refreshButton(page)).toHaveText('Refreshing...');
+    await expect(refreshButton(page)).toBeDisabled();
+    release();
+    await expect(refreshButton(page)).toHaveText('Refresh Stats');
   });
 });
 

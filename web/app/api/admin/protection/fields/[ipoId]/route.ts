@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth, getAdminIdentity, withAdminSessionAuth } from '@/lib/middleware/admin-auth';
 import { getDb } from '@/lib/db';
+import { resolveHoldNames } from '@/lib/admin/admin-field-hold';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { FieldProtectionRepository } from '@/lib/repositories/field-protection-repository';
 import { sendNotification } from '@/lib/services/notification-service';
@@ -105,11 +106,12 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
     // showed (from the source that supplied it) through the ONE write — value, ADMIN provenance,
     // hold, audit row with the admin id, version check — never a bare protection row. The version
     // token proves it is still the value the admin saw; a field showing nothing is refused (400).
+    const names = resolveHoldNames(tableName, fieldName);
     const hold = await saveAdminFieldValue({
       ipoId,
-      tableName,
+      tableName: names.tableName,
       row: typeof recordId === 'string' && recordId ? { recordId } : undefined,
-      fieldName,
+      fieldName: names.fieldName,
       mode: { kind: 'holdShown' },
       expectedVersion: typeof expectedVersion === 'string' ? expectedVersion : '',
       actor: { name: adminContext.adminName, adminId: adminContext.adminId },
@@ -120,7 +122,7 @@ export const POST = withAdminSessionAuth(async (request: NextRequest, adminConte
     });
     if (hold.kind !== 'OK') return adminWriteResponse(hold);
     const db = await getDb();
-    await invalidateProtectionCache(ipoId, tableName, fieldName);
+    await invalidateProtectionCache(ipoId, names.tableName, names.fieldName);
 
     console.log(`[Admin API] Field held (picked as shown) ${tableName}.${fieldName} by ${adminContext.adminName}`);
 

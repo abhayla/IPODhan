@@ -38,6 +38,11 @@
 //   --stage 2 --stage1 <out>/stage1.json   once the version is on the test site. Refuses unless stage 1 passed for
 //             this version within 24 h. Its brief carries stage 1's results and is the one the release review reads.
 // Without --stage every check runs in one go, for a release that began before the stages existed.
+//   --after-live <--out folder of the stage 2 run>   once the version is live (14.12): runs the browser page check
+//             (a failure says go back, and names the version) and writes five values the release changed on live
+//             pages, each with its stored document page or exchange, to <folder>/after-live.md. Deploys nothing.
+//             Values that went blank are listed to look at. Before a live data run has finished since the deploy it
+//             gives no values. Exit 0 = passed, 1 = go back, 2 = no result (run again), 3 = values went blank.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -51,6 +56,7 @@ import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, 
 import { freeHold, recordStage1 } from '../deploy/staging-due.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
 import { judgeLiveState } from './release-state.mjs';
+import { afterLive, firstDataRunAfter, parseStoredSources } from '../lib/release-sample.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
@@ -335,11 +341,11 @@ export function completeRefusal({ saved, candidate, prodSha, stagingSha, shadow,
   return null;
 }
 
-/** Every saved result stays, except one that lacked a file, or failed only on items the missing list may hold. */
-export async function finishChecks(saved, again) {
+/** Every saved result stays, except one that lacked a file, failed only on items the missing list may hold, or is named in `rejudge`. */
+export async function finishChecks(saved, again, rejudge = []) {
   const out = [];
   for (const c of saved) {
-    const redo = c.status === 'INPUT MISSING' || c.listCouldClear === true;
+    const redo = c.status === 'INPUT MISSING' || c.listCouldClear === true || rejudge.includes(c.name);
     out.push(redo && again[c.name] ? await again[c.name](c) : c);
   }
   return out;
@@ -825,7 +831,8 @@ const auditTail = (out) => out.trim().slice(-200);
 
 /**
  * A run that did not finish is run once more (release 5: it died on one request, then passed by hand). A run that
- * finished is never repeated, and a check the dead run already failed stays failed.
+ * finished is never repeated, and a check the dead run already failed stays failed on staging. On production such a
+ * failure is only noted: production's failures excuse staging's, and a run that died may not excuse anything.
  */
 export async function auditProd(known, knownRedGiven, run = runNode) {
   const name = SITE_AUDIT;
@@ -846,6 +853,10 @@ export async function auditProd(known, knownRedGiven, run = runNode) {
     if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${auditTail(got.out)}`]);
     for (const [failed, detail] of early) {
       if (read.has(failed) && failureSize(read.get(failed)) >= failureSize(detail)) continue;
+      if (slot === 'prod') {
+        failures.notes.push(`prod: failed in the run that did not finish, not counted as failing on production: ${failed} (${detail})`);
+        continue;
+      }
       read.set(failed, detail);
       failures.notes.push(`${slot}: failed in the run that did not finish, kept: ${failed} (${detail})`);
     }
@@ -913,6 +924,51 @@ export async function valuesCheck({ before, candidate, liveSha, outDir, run = ru
   return check(VALUES_CHECK, 'FAIL', [code === 1 ? 'the deploy or its data run turned a value blank or wrong' : `the run is not trusted (exit ${code})`, ...lines, ...report]);
 }
 
+const PAGE_STEP = 'Run production verification';
+
+/** What afterLive reads from the live site and GitHub. Only the browser step judges the pages: a run that died before it says nothing. */
+export function afterLiveDeps(dir, { run = runNode, start = dispatch, free = liveQueueFree } = {}) {
+  return {
+    served: () => servedSha(PROD),
+    pageCheck: async () => {
+      const done = await start('prod-verify.yml', 'main', { base_url: PROD });
+      const { jobs } = await api(`actions/runs/${done.id}/jobs?per_page=50`);
+      const step = jobs.flatMap((j) => j.steps ?? []).find((s) => s.name === PAGE_STEP);
+      return { conclusion: ['success', 'failure'].includes(step?.conclusion) ? step.conclusion : null, url: done.html_url };
+    },
+    dataRun: async () => {
+      let deployedAt = null;
+      for (const r of await runsOf('deploy-linux.yml', '&status=success')) {
+        const { jobs } = await api(`actions/runs/${r.id}/jobs`);
+        deployedAt = jobs.find((j) => j.name === 'Deploy (prod)' && j.conclusion === 'success')?.completed_at ?? null;
+        if (deployedAt) break;
+      }
+      if (!deployedAt) throw new Error('no successful live deploy run found');
+      await free();
+      const done = await start('run-records-readings.yml', 'main', { slot: 'prod', part: 'db', days: '2' });
+      if (done.conclusion !== 'success') throw new Error(`the run records were not read: ${done.html_url}`);
+      const logs = (await jobLogs(done.id)).map((j) => j.log).join('\n');
+      return { deployedAt, finished: firstDataRunAfter(logs, deployedAt) };
+    },
+    snapshot: async () => {
+      const file = `${dir}/live-after.json`;
+      const { code, out } = await run('scripts/audit-release-values.mjs', ['--snapshot', file, '--prod', PROD]);
+      if (code !== 0) throw new Error(`the live values were not read whole: ${out.trim().split('\n').slice(-2).join(' ')}`);
+      return readJson(file);
+    },
+    readSources: async (slugs) => {
+      const stored = {};
+      // provenance-readings.yml takes 8 IPOs a run.
+      for (let i = 0; i < slugs.length; i += 8) {
+        await free();
+        const done = await start('provenance-readings.yml', 'main', { slot: 'prod', slugs: slugs.slice(i, i + 8).join(','), tables: 'all' });
+        for (const { log } of await jobLogs(done.id)) Object.assign(stored, parseStoredSources(log));
+      }
+      return stored;
+    },
+  };
+}
+
 async function noGmp() {
   const { code, out } = await runNode('scripts/ci/check-no-public-gmp.mjs');
   return check('No GMP on public surfaces', code === 0 ? 'PASS' : 'FAIL', code === 0 ? [] : out.trim().split('\n').slice(-10));
@@ -937,13 +993,19 @@ async function main() {
       'repeat-runs': { type: 'string' },
       'planned-cut': { type: 'string' }, // unused since D260; still accepted so a running release's command does not fail
       stage: { type: 'string' }, stage1: { type: 'string' }, 'live-values': { type: 'string' },
-      complete: { type: 'string' }, 'values-before': { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
+      'after-live': { type: 'string' }, complete: { type: 'string' }, 'values-before': { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
     },
   });
   const { stage } = args;
   if (stage !== undefined && !['1', '2'].includes(stage)) {
     console.error('--stage is 1 or 2');
     process.exit(2);
+  }
+  if (args['after-live']) {
+    if (!process.env.GH_TOKEN) throw new Error('--after-live needs GH_TOKEN');
+    const got = await afterLive(args['after-live'], afterLiveDeps(args['after-live']));
+    console.log(got.text);
+    process.exit(got.exit);
   }
   if (!args.candidate || !process.env.GH_TOKEN) {
     console.error('usage: GH_TOKEN=... node scripts/ci/release-brief.mjs --candidate <sha> [--ref branch] [--prod-sha sha] [--shadow] [--since iso] --reviews file...');
@@ -1048,7 +1110,8 @@ async function main() {
       },
     };
     for (const c of change.checks) if (c.name === PICKS || c.name === UNREVIEWED) again[c.name] = async () => c;
-    const checks = await finishChecks(saved.checks, again);
+    // The state check's own message says to correct the tracker and export again, so a fresh export is read again.
+    const checks = await finishChecks(saved.checks, again, args['state-current'] ? [STATE_CHECK] : []);
     // A run made before the check existed does not hold it.
     if (!checks.some((c) => c.name === STATE_CHECK)) checks.push(await liveState());
     // Stage 1's own results travel with its pass, as in a stage 2 run that was given the record.

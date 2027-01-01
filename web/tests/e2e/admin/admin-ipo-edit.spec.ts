@@ -1,608 +1,346 @@
-import { test, expect } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { signInAsAdmin } from './fixtures/admin-session';
+import { test, readLotSize, readRevenue2022 } from './fixtures/admin-data';
 
 /**
  * Admin IPO Edit Workflow E2E Tests
- * Tests the 6 tabs: Basic Info, Financials, Objectives, Subscriptions, Documents, Protection
- * (the GMP tab is retired, OD-172)
+ * The dashboard's Edit link opens /admin/dynamic/ipos/{id}: one form for the IPO row, with a sidebar
+ * to the other tables that hold its data (financials, objectives, subscriptions, documents,
+ * protection). The GMP area is retired (OD-172).
  */
 
+const field = (page: Page, label: string) =>
+  page
+    .locator('form label')
+    .filter({ hasText: new RegExp(`^${label}\\*?$`) })
+    .locator('xpath=../../..')
+    .locator('input, select, textarea');
+
+const protectButton = (page: Page, label: string) =>
+  page
+    .locator('form label')
+    .filter({ hasText: new RegExp(`^${label}\\*?$`) })
+    .locator('xpath=../..')
+    .getByRole('button');
+
+const saveButton = (page: Page) => page.getByRole('button', { name: /save changes|saving/i });
+
+async function openIpo(page: Page, ipoId: string) {
+  await page.goto(`/admin/dynamic/ipos/${ipoId}`);
+  // The form renders only once the record has loaded.
+  await expect(saveButton(page)).toBeVisible();
+}
+
+/** Answer the "source of the typed value" prompt and keep every alert the page raises. */
+function answerDialogs(page: Page): string[] {
+  const messages: string[] = [];
+  page.on('dialog', async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.accept(dialog.type() === 'prompt' ? 'RHP page 12' : undefined);
+  });
+  return messages;
+}
+
+const listRow = (page: Page, ipoId: string) => page.locator('table tbody tr').filter({ hasText: ipoId });
 
 test.describe('Admin IPO Edit - Navigation', () => {
-  test.beforeEach(async ({ page }) => {
-    // Login and navigate to admin dashboard
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
+  test('should navigate to edit page from dashboard', async ({ page, context }) => {
+    await signInAsAdmin(context);
     await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+    const firstRow = page.locator('table tbody tr').first();
+    const companyName = (await firstRow.locator('td:first-child > div > div').first().textContent()) ?? '';
+    await firstRow.getByRole('link', { name: 'Edit', exact: true }).click();
+
+    await page.waitForURL(/\/admin\/dynamic\/ipos\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole('heading', { name: 'Edit ipos', level: 2 })).toBeVisible();
+    await expect(field(page, 'Company Name')).toHaveValue(companyName);
   });
 
-  test('should navigate to edit page from dashboard', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
+  test('should link to every data area of an IPO', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-    // Click edit button on first IPO
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit"), table tbody tr:first-child button:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-
-      // Should navigate to edit page
-      await page.waitForURL('**/admin/edit/**', { timeout: 5000 });
-
-      // Verify we're on edit page
-      await expect(page.getByRole('heading', { name: /edit ipo/i })).toBeVisible();
-    } else {
-      test.skip();
+    const sidebar = page.getByRole('complementary');
+    for (const table of ['ipos', 'financialData', 'subscriptions', 'documents', 'fieldProtectionMetadata']) {
+      await expect(sidebar.locator(`a[href="/admin/dynamic/${table}/list"]`).first()).toBeVisible();
     }
+    await expect(sidebar.getByRole('link', { name: /edit objectives/i })).toBeVisible();
+    // OD-172: the GMP area is retired. The links above prove the sidebar rendered.
+    await expect(sidebar.getByRole('link', { name: /gmp/i })).toHaveCount(0);
   });
 
-  test('should display all 6 tabs', async ({ page }) => {
-    // Navigate to first IPO edit page
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
+  test('should switch between data areas', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
+    const sidebar = page.getByRole('complementary');
 
-    if (await editButton.count() === 0) {
-      test.skip();
-      return;
-    }
-
-    await editButton.click();
-    await page.waitForURL('**/admin/edit/**');
-
-    // The editor's six tabs are plain buttons (no role="tab"), so they are found by role button.
-    await expect(page.getByRole('button', { name: 'Basic Info', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Financials', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Objectives', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Subscriptions', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Documents', exact: true })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Protection', exact: true })).toBeVisible();
-    // OD-172: the GMP tab is retired. The six buttons above prove the tab bar rendered,
-    // so a zero count here is a real absence, not a selector that never matches.
-    await expect(page.getByRole('button', { name: /gmp/i })).toHaveCount(0);
-  });
-
-  test('should switch between tabs', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() === 0) {
-      test.skip();
-      return;
-    }
-
-    await editButton.click();
-    await page.waitForURL('**/admin/edit/**');
-
-    // Click Financials tab
-    await page.getByRole('button', { name: 'Financials', exact: true }).click();
-    await page.waitForTimeout(500);
-
-    // Check financials content is visible
-    await expect(page.getByText(/revenue|profit|eps/i).first()).toBeVisible();
-
-    // Click Subscriptions tab
-    await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
-    await page.waitForTimeout(500);
-
-    // Check subscriptions content
-    await expect(page.getByText(/overall|retail|qib|nii/i).first()).toBeVisible();
-
-    // Click back to Basic Info
-    await page.getByRole('button', { name: 'Basic Info', exact: true }).click();
-    await page.waitForTimeout(500);
-
-    // Check basic info content
-    await expect(page.getByText(/company name|issue size|price band/i).first()).toBeVisible();
+    await sidebar.locator('a[href="/admin/dynamic/financialData/list"]').first().click();
+    await expect(page.getByRole('heading', { name: 'financial Data Records' })).toBeVisible();
+    await page.goBack();
+    await sidebar.locator('a[href="/admin/dynamic/subscriptions/list"]').first().click();
+    await expect(page.getByRole('heading', { name: 'subscriptions Records' })).toBeVisible();
+    await page.goBack();
+    await expect(field(page, 'Company Name')).toHaveValue(adminData.companyName);
   });
 });
 
-test.describe('Admin IPO Edit - Basic Info Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+test.describe('Admin IPO Edit - Basic Information', () => {
+  test('should display basic IPO information', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-    // Navigate to edit page
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-    }
+    await expect(field(page, 'Company Name')).toHaveValue(adminData.companyName);
+    await expect(field(page, 'URL Slug')).toHaveValue(adminData.slug);
+    await expect(field(page, 'IPO Status')).toHaveValue('CLOSED');
+    await expect(field(page, 'Exchange Segment')).toHaveValue('SME');
+    await expect(field(page, 'Open Date')).toHaveValue('2019-01-07');
+    await expect(field(page, 'Close Date')).toHaveValue('2019-01-09');
   });
 
-  test('should display basic IPO information', async ({ page }) => {
-    // Check for key fields
-    await expect(page.getByLabel(/company name/i)).toBeVisible();
-    await expect(page.getByLabel(/status/i)).toBeVisible();
-    await expect(page.getByLabel(/segment/i)).toBeVisible();
-    await expect(page.getByLabel(/open date/i)).toBeVisible();
-    await expect(page.getByLabel(/close date/i)).toBeVisible();
+  test('should allow editing text fields', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
+    const description = field(page, 'Company Description');
+
+    await description.fill('Updated description for E2E test');
+    await expect(description).toHaveValue('Updated description for E2E test');
+    await expect(page.getByText('• Unsaved changes')).toBeVisible();
+    await page.getByRole('button', { name: 'Reset', exact: true }).click();
+    await expect(description).toHaveValue('');
   });
 
-  test('should allow editing text fields', async ({ page }) => {
-    const descriptionField = page.getByLabel(/description/i);
+  test('should display save button', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-    if (await descriptionField.count() > 0) {
-      // Get original value
-      const originalValue = await descriptionField.inputValue();
-
-      // Edit field
-      await descriptionField.clear();
-      await descriptionField.fill('Updated description for E2E test');
-
-      // Verify change
-      await expect(descriptionField).toHaveValue('Updated description for E2E test');
-
-      // Restore original value
-      await descriptionField.clear();
-      await descriptionField.fill(originalValue);
-    } else {
-      test.skip();
-    }
+    await expect(saveButton(page)).toBeDisabled();
+    await field(page, 'Lot Size').fill('120');
+    await expect(saveButton(page)).toBeEnabled();
   });
 
-  test('should display save button', async ({ page }) => {
-    const saveButton = page.getByRole('button', { name: /save.*changes/i });
-    await expect(saveButton).toBeVisible();
+  test('should display protect toggle or button', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
+
+    await expect(protectButton(page, 'Lot Size')).toHaveText('🔒 Protect');
   });
 
-  test('should display protect toggle or button', async ({ page }) => {
-    // Look for protect button or toggle
-    const protectControl = page.locator('button:has-text("Protect"), input[type="checkbox"][aria-label*="protect"]').first();
+  test('should show validation errors for required fields', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
+    let patches = 0;
+    page.on('request', (r) => {
+      if (r.method() === 'PATCH') patches += 1;
+    });
 
-    if (await protectControl.count() > 0) {
-      await expect(protectControl).toBeVisible();
-    } else {
-      // Protection control might be in Protection tab
-      test.skip();
-    }
-  });
+    await field(page, 'Company Name').fill('');
+    await saveButton(page).click();
 
-  test('should show validation errors for required fields', async ({ page }) => {
-    const companyNameField = page.getByLabel(/company name/i);
-
-    if (await companyNameField.count() > 0) {
-      // Get original value
-      const originalValue = await companyNameField.inputValue();
-
-      // Clear required field
-      await companyNameField.clear();
-
-      // Try to save
-      const saveButton = page.getByRole('button', { name: /save.*changes/i });
-      await saveButton.click();
-
-      // Wait for error message or validation
-      await page.waitForTimeout(1000);
-
-      // Should show error (either inline or toast)
-      const hasError = await page.getByText(/required|cannot be empty|invalid/i).count() > 0;
-      expect(hasError).toBeTruthy();
-
-      // Restore original value
-      await companyNameField.fill(originalValue);
-    } else {
-      test.skip();
-    }
+    await expect(page.getByText('company_name is required')).toBeVisible();
+    expect(patches).toBe(0);
   });
 });
 
-test.describe('Admin IPO Edit - Financials Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+test.describe('Admin IPO Edit - Financial Data', () => {
+  test('should display financial fields', async ({ page, adminData }) => {
+    await page.goto(`/admin/dynamic/financialData/${adminData.financialId}`);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-
-      // Click Financials tab
-      await page.getByRole('button', { name: 'Financials', exact: true }).click();
-      await page.waitForTimeout(500);
+    for (const label of ['Revenue Fy2024', 'Profit Fy2024', 'Eps', 'Ronw', 'Total Borrowings']) {
+      await expect(field(page, label)).toBeVisible();
     }
+    await expect(field(page, 'Revenue Fy2024')).toHaveValue(/^1234\.50?$/);
   });
 
-  test('should display financial fields', async ({ page }) => {
-    // Check for common financial fields
-    const financialLabels = [/revenue/i, /profit/i, /eps/i, /nav/i, /ronw/i, /debt/i];
+  test('should display financial data for multiple years', async ({ page, adminData }) => {
+    await page.goto(`/admin/dynamic/financialData/${adminData.financialId}`);
 
-    let foundFields = 0;
-    for (const label of financialLabels) {
-      if (await page.getByText(label).first().count() > 0) {
-        foundFields++;
-      }
-    }
-
-    // Should have at least some financial fields
-    expect(foundFields).toBeGreaterThan(0);
+    await expect(field(page, 'Revenue Fy2022')).toHaveValue(/^1010(\.00?)?$/);
+    await expect(field(page, 'Revenue Fy2023')).toHaveValue(/^1120(\.00?)?$/);
+    await expect(field(page, 'Revenue Fy2024')).toHaveValue(/^1234\.50?$/);
   });
 
-  test('should display financial data for multiple years', async ({ page }) => {
-    // Check for year labels (FY2022, FY2023, etc.)
-    const hasYearLabels = await page.getByText(/fy\s*202[0-9]|fiscal year/i).count() > 0;
+  test('should allow editing financial values', async ({ page, adminData }) => {
+    await page.goto(`/admin/dynamic/financialData/${adminData.financialId}`);
+    const revenue = field(page, 'Revenue Fy2024');
+    await expect(revenue).toHaveValue(/^1234\.50?$/);
 
-    if (hasYearLabels) {
-      expect(hasYearLabels).toBeTruthy();
-    } else {
-      // Financial data might be displayed differently
-      test.skip();
-    }
+    await revenue.fill('1000.50');
+    await expect(revenue).toHaveValue('1000.50');
+    await expect(saveButton(page)).toBeEnabled();
   });
 
-  test('should allow editing financial values', async ({ page }) => {
-    const revenueField = page.locator('input[name*="revenue"]').first();
+  test('should validate numeric inputs', async ({ page, adminData }) => {
+    const messages = answerDialogs(page);
+    await page.goto(`/admin/dynamic/financialData/${adminData.financialId}`);
+    const revenue = field(page, 'Revenue Fy2022');
+    await expect(revenue).toHaveValue(/^1010/);
 
-    if (await revenueField.count() > 0) {
-      const originalValue = await revenueField.inputValue();
+    await revenue.fill('invalid-text-123abc');
+    await saveButton(page).click();
 
-      // Edit value
-      await revenueField.clear();
-      await revenueField.fill('1000.50');
-
-      // Verify change
-      await expect(revenueField).toHaveValue('1000.50');
-
-      // Restore
-      await revenueField.clear();
-      if (originalValue) {
-        await revenueField.fill(originalValue);
-      }
-    } else {
-      test.skip();
-    }
-  });
-
-  test('should validate numeric inputs', async ({ page }) => {
-    const revenueField = page.locator('input[name*="revenue"]').first();
-
-    if (await revenueField.count() > 0) {
-      // Try to enter invalid text
-      await revenueField.clear();
-      await revenueField.fill('invalid-text-123abc');
-
-      // Input should reject non-numeric or show error
-      const value = await revenueField.inputValue();
-
-      // Either field is empty, contains only numbers, or shows error
-      const isValid = value === '' || /^[\d.]+$/.test(value);
-      const hasError = await page.getByText(/invalid.*number|numeric only/i).count() > 0;
-
-      expect(isValid || hasError).toBeTruthy();
-    } else {
-      test.skip();
-    }
+    await expect.poll(() => messages.length).toBeGreaterThan(1);
+    expect(messages.join(' ')).not.toContain('successfully');
+    expect(await readRevenue2022(adminData.financialId)).toBe(1010);
   });
 });
 
-test.describe('Admin IPO Edit - Subscriptions Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+test.describe('Admin IPO Edit - Subscriptions', () => {
+  // Rows are found by their own id: the list shows "-" in every column whose name has two words.
+  test('should display subscription data categories', async ({ page, adminData }) => {
+    await page.goto('/admin/dynamic/subscriptions/list');
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-
-      // Click Subscriptions tab
-      await page.getByRole('button', { name: 'Subscriptions', exact: true }).click();
-      await page.waitForTimeout(500);
+    await expect(listRow(page, adminData.subscriptionId)).toBeVisible();
+    for (const category of ['qib', 'nii', 'retail', 'total']) {
+      await expect(page.locator('table th').filter({ hasText: `${category} subscription` })).toBeVisible();
     }
   });
 
-  test('should display subscription data categories', async ({ page }) => {
-    // Check for subscription categories
-    const categories = [/overall/i, /retail/i, /qib/i, /nii/i, /employee/i];
+  test('should display subscription history or snapshots', async ({ page, adminData }) => {
+    await page.goto('/admin/dynamic/subscriptions/list');
+    await listRow(page, adminData.subscriptionId).getByRole('link', { name: 'View' }).click();
 
-    let foundCategories = 0;
-    for (const category of categories) {
-      if (await page.getByText(category).first().count() > 0) {
-        foundCategories++;
-      }
-    }
-
-    // Should have at least 2-3 categories
-    expect(foundCategories).toBeGreaterThanOrEqual(2);
+    await expect(field(page, 'Total Subscription')).toHaveValue(/^2\.15/);
+    await expect(field(page, 'Retail Subscription')).toHaveValue(/^3\.30?/);
   });
 
-  test('should display subscription history or snapshots', async ({ page }) => {
-    // Subscription data is time-series, check for table or list
-    const hasTable = await page.locator('table tbody tr, .subscription-snapshot, .subscription-entry').count() > 0;
+  test('should display subscription timestamps', async ({ page, adminData }) => {
+    await page.goto('/admin/dynamic/subscriptions/list');
 
-    if (hasTable) {
-      expect(hasTable).toBeTruthy();
-    } else {
-      // Might show "No subscription data" message
-      const noDataMessage = await page.getByText(/no subscription|not available/i).count() > 0;
-      expect(noDataMessage).toBeTruthy();
-    }
-  });
-
-  test('should display subscription timestamps', async ({ page }) => {
-    // Check for date/time information
-    const hasTimestamps = await page.getByText(/date|time|day \d+/i).count() > 0;
-
-    if (hasTimestamps) {
-      expect(hasTimestamps).toBeTruthy();
-    } else {
-      test.skip();
-    }
+    await expect(page.locator('table th').filter({ hasText: 'timestamp' })).toBeVisible();
+    await expect(listRow(page, adminData.subscriptionId)).toContainText('2019');
   });
 });
 
-test.describe('Admin IPO Edit - Documents Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+test.describe('Admin IPO Edit - Documents', () => {
+  test('should display document list', async ({ page, adminData }) => {
+    await page.goto('/admin/dynamic/documents/list');
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
-
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-
-      // Click Documents tab
-      await page.getByRole('button', { name: 'Documents', exact: true }).click();
-      await page.waitForTimeout(500);
-    }
+    await expect(listRow(page, adminData.documentId)).toContainText(adminData.documentTitle);
   });
 
-  test('should display document list', async ({ page }) => {
-    // Check for document types
-    const documentTypes = [/prospectus|drhp|rh|application form/i];
+  test('should display document URLs or links', async ({ page, adminData }) => {
+    await page.goto(`/admin/dynamic/documents/${adminData.documentId}`);
 
-    let foundTypes = 0;
-    for (const type of documentTypes) {
-      if (await page.getByText(type).count() > 0) {
-        foundTypes++;
-      }
-    }
-
-    // Should have at least some document types mentioned
-    if (foundTypes > 0) {
-      expect(foundTypes).toBeGreaterThan(0);
-    } else {
-      // Might show "No documents" message
-      const noDocsMessage = await page.getByText(/no document|not available/i).count() > 0;
-      expect(noDocsMessage).toBeTruthy();
-    }
+    await expect(field(page, 'Download URL')).toHaveValue(adminData.documentUrl);
   });
 
-  test('should display document URLs or links', async ({ page }) => {
-    const documentLinks = page.locator('a[href*="pdf"], a[href*="document"], .document-link');
+  test('should allow adding new document', async ({ page, adminData }) => {
+    await page.goto('/admin/dynamic/documents/list');
+    await expect(listRow(page, adminData.documentId)).toBeVisible();
 
-    if (await documentLinks.count() > 0) {
-      const linkCount = await documentLinks.count();
-      expect(linkCount).toBeGreaterThan(0);
-    } else {
-      test.skip();
-    }
-  });
+    await page.getByRole('link', { name: '+ New Record' }).click();
 
-  test('should allow adding new document', async ({ page }) => {
-    const addButton = page.getByRole('button', { name: /add.*document|new.*document/i });
-
-    if (await addButton.count() > 0) {
-      await expect(addButton).toBeVisible();
-    } else {
-      test.skip();
-    }
+    await page.waitForURL('**/admin/dynamic/documents/new');
+    await expect(page.getByRole('heading', { name: 'Create New documents', level: 2 })).toBeVisible();
+    await expect(field(page, 'Download URL')).toHaveValue('');
   });
 });
 
-test.describe('Admin IPO Edit - Protection Tab', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+test.describe('Admin IPO Edit - Field Protection', () => {
+  test('should display field protection controls', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
+    await expect(protectButton(page, 'Company Name')).toHaveText('🔒 Protect');
+  });
 
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
+  test('should display list of protectable fields', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-      // Click Protection tab
-      await page.getByRole('button', { name: 'Protection', exact: true }).click();
-      await page.waitForTimeout(500);
+    for (const label of ['Company Name', 'Issue Size', 'Price Range Min', 'Open Date', 'Close Date']) {
+      await expect(protectButton(page, label)).toHaveText('🔒 Protect');
     }
   });
 
-  test('should display field protection controls', async ({ page }) => {
-    // Check for protection toggles or checkboxes
-    const protectionControls = page.locator('input[type="checkbox"], button:has-text("Protect"), .protection-toggle');
+  // Fails while the app is at fault: the Protect button sends no version token, the API refuses the
+  // field, and the page still reads "Unprotect" until it is reloaded.
+  test('should toggle field protection', async ({ page, adminData }) => {
+    const messages = answerDialogs(page);
+    await openIpo(page, adminData.ipoId);
 
-    const controlCount = await protectionControls.count();
-    expect(controlCount).toBeGreaterThan(0);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/admin/protection/fields/bulk')),
+      protectButton(page, 'IPO Status').click(),
+    ]);
+    await page.reload();
+    await expect(protectButton(page, 'IPO Status')).toHaveText('🔓 Unprotect');
+
+    // OD-121: an admin hold is never released from this screen.
+    await protectButton(page, 'IPO Status').click();
+    await expect.poll(() => messages.join(' ')).toContain('Unprotect is not available');
   });
 
-  test('should display list of protectable fields', async ({ page }) => {
-    // Should show field names that can be protected
-    const fieldNames = [/company.*name|issue.*size|price.*band|open.*date|close.*date/i];
+  test('should offer no separate save for protection', async ({ page, adminData }) => {
+    await openIpo(page, adminData.ipoId);
 
-    let foundFields = 0;
-    for (const field of fieldNames) {
-      if (await page.getByText(field).count() > 0) {
-        foundFields++;
-      }
-    }
-
-    expect(foundFields).toBeGreaterThan(0);
-  });
-
-  test('should toggle field protection', async ({ page }) => {
-    const protectionCheckbox = page.locator('input[type="checkbox"]').first();
-
-    if (await protectionCheckbox.count() > 0) {
-      // Get initial state
-      const initialState = await protectionCheckbox.isChecked();
-
-      // Toggle
-      await protectionCheckbox.click();
-      await page.waitForTimeout(500);
-
-      // Verify state changed
-      const newState = await protectionCheckbox.isChecked();
-      expect(newState).toBe(!initialState);
-
-      // Toggle back
-      await protectionCheckbox.click();
-      await page.waitForTimeout(500);
-    } else {
-      test.skip();
-    }
-  });
-
-  test('should display save protection settings button', async ({ page }) => {
-    const saveButton = page.getByRole('button', { name: /save.*protection|apply.*protection/i });
-
-    if (await saveButton.count() > 0) {
-      await expect(saveButton).toBeVisible();
-    } else {
-      // Might auto-save or use main save button
-      test.skip();
-    }
+    await expect(protectButton(page, 'IPO Status')).toBeVisible();
+    await expect(page.getByRole('button', { name: /save.*protection|apply.*protection/i })).toHaveCount(0);
   });
 });
 
 test.describe('Admin IPO Edit - Save & Cache Invalidation', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
+  test('should save changes successfully', async ({ page, adminData }) => {
+    const messages = answerDialogs(page);
+    await openIpo(page, adminData.ipoId);
 
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
+    await field(page, 'Lot Size').fill('120');
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.request().method() === 'PATCH'),
+      saveButton(page).click(),
+    ]);
 
-    if (await editButton.count() > 0) {
-      await editButton.click();
-      await page.waitForURL('**/admin/edit/**');
-    }
+    expect(response.status()).toBe(200);
+    await expect.poll(() => messages).toContain('Record updated successfully!');
+    expect(await readLotSize(adminData.ipoId)).toBe(120);
+    await page.reload();
+    await expect(field(page, 'Lot Size')).toHaveValue('120');
   });
 
-  test('should save changes successfully', async ({ page }) => {
-    // Make a minor change (if description field exists)
-    const descriptionField = page.getByLabel(/description/i);
+  test('should show loading state while saving', async ({ page, adminData }) => {
+    answerDialogs(page);
+    await openIpo(page, adminData.ipoId);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/admin/dynamic/ipos/**', async (route) => {
+      if (route.request().method() === 'PATCH') await held;
+      await route.continue();
+    });
 
-    if (await descriptionField.count() > 0) {
-      const originalValue = await descriptionField.inputValue();
-      const testValue = `Updated at ${Date.now()}`;
+    await field(page, 'Lot Size').fill('120');
+    await saveButton(page).click();
 
-      await descriptionField.clear();
-      await descriptionField.fill(testValue);
-
-      // Click save
-      const saveButton = page.getByRole('button', { name: /save.*changes/i });
-      await saveButton.click();
-
-      // Wait for success message
-      await page.waitForTimeout(2000);
-
-      // Should show success notification
-      const hasSuccess = await page.getByText(/saved|updated|success/i).count() > 0;
-      expect(hasSuccess).toBeTruthy();
-
-      // Restore original value
-      await descriptionField.clear();
-      await descriptionField.fill(originalValue || '');
-      await saveButton.click();
-      await page.waitForTimeout(1000);
-    } else {
-      test.skip();
-    }
+    await expect(page.getByRole('button', { name: 'Saving...' })).toBeDisabled();
+    release();
+    await expect.poll(() => readLotSize(adminData.ipoId)).toBe(120);
   });
 
-  test('should show loading state while saving', async ({ page }) => {
-    const saveButton = page.getByRole('button', { name: /save.*changes/i });
+  test('should return to dashboard after save', async ({ page, adminData }) => {
+    const messages = answerDialogs(page);
+    await openIpo(page, adminData.ipoId);
+    await field(page, 'Lot Size').fill('120');
+    await saveButton(page).click();
+    await expect.poll(() => messages).toContain('Record updated successfully!');
+    // The save reloads the same record; the dashboard is one link away.
+    await expect(field(page, 'Lot Size')).toHaveValue('120');
+    await expect(page).toHaveURL(new RegExp(`/admin/dynamic/ipos/${adminData.ipoId}$`));
 
-    // Click save
-    await saveButton.click();
+    await page.getByRole('link', { name: 'Back to Admin', exact: true }).click();
 
-    // Should show loading state (disabled button or spinner)
-    await page.waitForTimeout(100);
-
-    // Button should be disabled during save
-    const isDisabled = await saveButton.isDisabled();
-    const hasLoadingText = await page.getByText(/saving|loading/i).count() > 0;
-
-    expect(isDisabled || hasLoadingText).toBeTruthy();
-  });
-
-  test('should return to dashboard after save', async ({ page }) => {
-    // Some implementations redirect after save
-    const saveButton = page.getByRole('button', { name: /save.*changes/i });
-    await saveButton.click();
-
-    await page.waitForTimeout(3000);
-
-    // Either stay on edit page or redirect to dashboard
-    const currentUrl = page.url();
-    expect(currentUrl).toMatch(/\/admin/);
+    await expect(page.getByRole('heading', { name: 'IPO Management' })).toBeVisible();
   });
 });
 
 test.describe('Admin IPO Edit - Error Handling', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.goto('/admin/login');
-    await signInAsAdmin(page.context());
-    await page.goto('/admin');
-    await page.waitForLoadState('networkidle');
-  });
-
-  test('should show 404 for invalid IPO slug', async ({ page }) => {
-    // Navigate to non-existent IPO
+  test('should show 404 for invalid IPO slug', async ({ page, context }) => {
+    await signInAsAdmin(context);
     await page.goto('/admin/edit/this-ipo-does-not-exist-12345');
-    await page.waitForLoadState('networkidle');
 
-    // Should show error message or 404 page
-    const hasError = await page.getByText(/not found|invalid|does not exist/i).count() > 0;
-    expect(hasError).toBeTruthy();
+    await expect(page.getByText(/not found|invalid|does not exist/i).first()).toBeVisible();
   });
 
-  test('should handle network errors gracefully', async ({ page }) => {
-    await page.waitForSelector('table tbody tr', { timeout: 10000 });
-    const editButton = page.locator('table tbody tr:first-child a:has-text("Edit")').first();
+  test('should handle network errors gracefully', async ({ page, context, adminData }) => {
+    const messages = answerDialogs(page);
+    await openIpo(page, adminData.ipoId);
+    await field(page, 'Lot Size').fill('120');
 
-    if (await editButton.count() === 0) {
-      test.skip();
-      return;
-    }
+    await context.setOffline(true);
+    await saveButton(page).click();
 
-    await editButton.click();
-    await page.waitForURL('**/admin/edit/**');
-
-    // Simulate offline
-    await page.context().setOffline(true);
-
-    // Try to save
-    const saveButton = page.getByRole('button', { name: /save.*changes/i });
-    await saveButton.click();
-
-    await page.waitForTimeout(2000);
-
-    // Should show error message
-    const hasError = await page.getByText(/error|failed|network|offline/i).count() > 0;
-    expect(hasError).toBeTruthy();
-
-    // Restore connection
-    await page.context().setOffline(false);
+    await expect.poll(() => messages.join(' ')).toMatch(/failed|network/i);
+    await expect(field(page, 'Lot Size')).toHaveValue('120');
+    await context.setOffline(false);
+    expect(await readLotSize(adminData.ipoId)).toBeNull();
   });
 });
