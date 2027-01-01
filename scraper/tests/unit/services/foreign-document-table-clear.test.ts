@@ -20,6 +20,13 @@ describe('decideForeignRow', () => {
   it('blanks only the cells the foreign document wrote', () => {
     expect(decideForeignRow({ ...statement, printed: printed({ revenue: '50' }) })).toEqual({ action: 'blank', fields: ['revenue'] });
   });
+  it('reports a changed cell of a kept row, and of a blanked one', () => {
+    const changed = { ...statement, row: { fiscal_year: 2026, revenue: '51', pat: '5' } };
+    expect(decideForeignRow(changed)).toEqual({ action: 'blank', fields: ['pat'], changed: ['revenue'] });
+    expect(decideForeignRow({ ...changed, printed: printed({ revenue: '50' }) })).toEqual({ action: 'untouched', changed: ['revenue'] });
+    expect(decideForeignRow({ ...changed, laterFields: new Set(['revenue']) })).toEqual({ action: 'blank', fields: ['pat'] });
+    expect(decideForeignRow({ ...changed, printed: printed({ revenue: '50' }), ownRow: printed({ revenue: '51' }) })).toEqual({ action: 'untouched' });
+  });
   it('keeps what the own document printed too', () => {
     expect(decideForeignRow({ ...statement, ownRow: statement.printed }).action).toBe('ownAgrees');
   });

@@ -3,14 +3,23 @@
  * read by the REAL persister, so the rows and the per-row receipts are what production writes; then the other company
  * appears and the daily job runs.
  */
-import { describe, it, expect, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, afterAll, beforeEach, vi } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import { db, getRedisClient } from '@ipodhan/shared';
 import * as schema from '@ipodhan/shared/db/schema';
+import { FieldSourcesRepository } from '@ipodhan/shared';
 import { buildFilingPersistDeps } from '../../src/services/filing-persist-deps.js';
 import { persistFilingExtraction } from '../../src/services/filing-persister.js';
 import { findForeignDocuments, repairForeignDocument } from '../../src/services/foreign-document-repair.js';
 import { runForeignDocumentJob } from '../../src/scheduler/jobs/foreign-document-job.js';
+import { makeIssueStructureFillDeps } from '../../src/services/chittorgarh-issue-structure-fill.js';
+import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
+
+// The document reader's table switches, as production has them (the deps below read them once).
+vi.hoisted(() => {
+  process.env.ENABLE_DOC_RESERVATION = 'true';
+  process.env.ENABLE_DOC_SELLING_SHAREHOLDERS = 'true';
+});
 
 const VICTIM = '11300000-0000-4000-8000-000000000001';
 const OTHER = '11300000-0000-4000-8000-000000000002';
@@ -20,7 +29,11 @@ const redis = getRedisClient();
 const deps = buildFilingPersistDeps(redis);
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: any[] }).rows;
 
-const TABLES = ['promoters', 'ipo_risk_factors', 'promoter_acquisition_ranges', 'financial_statements', 'ipo_valuation'] as const;
+const TABLES = [
+  'promoters', 'ipo_risk_factors', 'promoter_acquisition_ranges', 'financial_statements', 'ipo_valuation',
+  'ipo_reservation', 'ipo_selling_shareholders', 'peer_companies', 'ipo_intermediaries', 'ipo_shareholding',
+] as const;
+const NONE = Object.fromEntries(TABLES.map((t) => [t, 0]));
 const counts = async () => {
   const out: Record<string, number> = {};
   for (const t of TABLES) out[t] = (await q(sql`SELECT count(*)::int AS n FROM ${sql.identifier(t)} WHERE ipo_id = ${VICTIM}::uuid`))[0].n;
@@ -28,6 +41,7 @@ const counts = async () => {
 };
 
 const ok = (value: unknown) => ({ value, check: { passed: true } });
+const cell = (value: number) => ({ value, quote: `Zzq ${value}`, page: 1, check: { passed: true } });
 const foreignExtraction = {
   unit: 'MILLION',
   fields: {
@@ -42,6 +56,18 @@ const foreignExtraction = {
     financial_basis: ok('restated standalone'),
     revenue_by_fy: ok({ '2026': 5000, '2025': 4000 }),
     pat_by_fy: ok({ '2026': 500, '2025': 400 }),
+    offer_shares_total: cell(1000000),
+    offer_shares_ofs: cell(1000),
+    rsv_qib: cell(500000),
+    rsv_nii: cell(150000),
+    rsv_retail: cell(350000),
+    selling_shareholders: ok([{ name: 'Zzq Foreign Seller', holderType: 'PROMOTER', sharesOffered: 1000, amountInr: null, quote: 'Zzq 1,000', page: 1 }]),
+    peer_companies: ok([{ name: 'Zzq Foreign Peer Limited', pe: '12.5', eps_basic: '4.2', ronw_pct: '11.1', nav: '40.5' }]),
+    issue_banks: ok([{ name: 'HDFC Bank Limited', role: 'SPONSOR_BANK' }]),
+    shareholding: ok([
+      { holderClass: 'Promoter and promoter group', sharesPre: 67408400, pctPre: 99.94, sharesPost: 55408400, pctPost: 74.93 },
+      { holderClass: 'Public and others', sharesPre: 39100, pctPre: 0.06, sharesPost: null, pctPost: 25.07 },
+    ]),
   },
 } as never;
 
@@ -49,7 +75,28 @@ async function wipe(): Promise<void> {
   for (const id of [VICTIM, OTHER]) await db.delete(schema.ipos).where(eq(schema.ipos.id, id));
 }
 
-async function plant(segment: 'MAINBOARD' | 'SME', exchange: string): Promise<string> {
+/** The two lists the Chittorgarh issue-structure fill writes, through its own write path. */
+async function chittorgarhFill(): Promise<void> {
+  const fill = makeIssueStructureFillDeps({
+    db: db as never, redis: redis as never, filterPatchUnderHold: filterPatchUnderHold as never,
+    fieldSources: new FieldSourcesRepository(db as never, redis) as never,
+    fetchHtml: async () => '', logger: { info: () => {}, warn: () => {} },
+  });
+  await fill.apply(
+    { id: VICTIM, slug: 'zzq113-victim-testco', companyName: 'Zzq113 Victim Testco Ltd', verifierUrl: 'https://www.chittorgarh.com/ipo/zzq113/1/' },
+    {
+      ipos: {}, ipo_details: {}, ipo_valuation: {}, pricingEvent: 'PRICE_BAND_AD', withheld: {}, anchor: null, reservationAllottees: [],
+      reservationSet: [{ category: 'QIB', shares: 700, maxAllottees: null }, { category: 'RETAIL', shares: 300, maxAllottees: null }],
+      sellerSet: [{ name: 'Zzq Real Seller', holderType: 'PROMOTER', sharesOffered: null, amountInr: 900 }],
+    } as never
+  );
+}
+const lists = async () => ({
+  reservation: (await q(sql`SELECT category, shares::int AS shares FROM ipo_reservation WHERE ipo_id = ${VICTIM}::uuid ORDER BY category`)),
+  sellers: (await q(sql`SELECT name FROM ipo_selling_shareholders WHERE ipo_id = ${VICTIM}::uuid`)).map((r) => r.name),
+});
+
+async function plant(segment: 'MAINBOARD' | 'SME', exchange: string, { chittorgarhFirst = false } = {}): Promise<string> {
   await db.insert(schema.ipos).values({
     id: VICTIM, companyName: 'Zzq113 Victim Testco Ltd', slug: 'zzq113-victim-testco', status: 'UPCOMING', offeringType: 'IPO', segment,
     listingExchanges: [exchange], cin: VICTIM_CIN, openDate: '2026-12-28', closeDate: '2026-12-31', priceRangeMin: 100, priceRangeMax: 106, faceValue: 5, lotSize: 141,
@@ -58,6 +105,7 @@ async function plant(segment: 'MAINBOARD' | 'SME', exchange: string): Promise<st
     ipoId: VICTIM, type: 'RHP', title: 'RHP', source: exchange, url: 'https://x.example/113/foreign.pdf', sha256: 'c'.repeat(64),
   } as never).returning();
   const documentId = (doc as { id: string }).id;
+  if (chittorgarhFirst) await chittorgarhFill();
   const summary = await persistFilingExtraction(VICTIM, foreignExtraction, { docType: 'RHP', apply: true, documentId } as never, deps);
   await db.insert(schema.documentFieldReceipts).values(
     [...(summary.receipt_fields ?? []).map((f) => ({ documentId, tableName: f.tableName, rowKey: f.rowKey ?? '', fieldName: f.fieldName, value: f.value })),
@@ -109,13 +157,39 @@ describe('11.3 table rows written by another company document', () => {
 
     const result = await repairOnce();
 
-    expect(await counts()).toEqual({ promoters: 1, ipo_risk_factors: 0, promoter_acquisition_ranges: 0, financial_statements: 0, ipo_valuation: 0 });
+    expect(await counts()).toEqual({ ...NONE, promoters: 1 });
     expect((await q(sql`SELECT name FROM promoters WHERE ipo_id = ${VICTIM}::uuid`))[0].name).toBe('Zzq Own Promoter');
     expect(result.held).toEqual([]);
     expect(
-      (await q(sql`SELECT table_name, field_name FROM field_sources WHERE ipo_id = ${VICTIM}::uuid AND table_name IN ('promoters','ipo_risk_factors','financial_statements','ipo_valuation','promoter_acquisition_ranges')`))
+      (await q(sql`SELECT table_name, field_name FROM field_sources WHERE ipo_id = ${VICTIM}::uuid AND table_name = ANY(string_to_array(${TABLES.join(',')}, ','))`))
     ).toEqual([]);
     expect((await repairOnce().catch(() => null))?.cleared ?? []).toEqual([]);
+  });
+
+  it('clears reservation and seller lists the foreign document wrote over a Chittorgarh list', async () => {
+    await plant('MAINBOARD', 'NSE', { chittorgarhFirst: true });
+    expect((await lists()).sellers).toEqual(['Zzq Foreign Seller']);
+    await repairOnce();
+    expect(await lists()).toEqual({ reservation: [], sellers: [] });
+  });
+
+  it('keeps reservation and seller lists Chittorgarh wrote after the foreign document', async () => {
+    await plant('MAINBOARD', 'NSE');
+    await chittorgarhFill();
+    const result = await repairOnce();
+    expect(await lists()).toEqual({
+      reservation: [{ category: 'QIB', shares: 700 }, { category: 'RETAIL', shares: 300 }],
+      sellers: ['Zzq Real Seller'],
+    });
+    expect(result.cleared.filter((c) => /^ipo_(reservation|selling)/.test(c))).toEqual([]);
+  });
+
+  it('counts a changed cell of a fixed-key table among the unproven ones', async () => {
+    await plant('MAINBOARD', 'NSE');
+    await db.execute(sql`UPDATE financial_statements SET revenue = revenue + 1 WHERE ipo_id = ${VICTIM}::uuid`);
+    const result = await repairOnce();
+    expect((await counts()).financial_statements).toBe(2);
+    expect(result.unproven).toContain('financial_statements: 2 cell(s) changed since the document wrote them');
   });
 
   it('the daily job clears them and sends one notice', async () => {

@@ -10,6 +10,9 @@
 import { getTableColumns, sql, type SQL } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
+import { CHITTORGARH_FILL_METHOD } from '@ipodhan/shared/utils/chittorgarh-fill';
+import { reservationFingerprint } from './chittorgarh-issue-structure-plan.js';
+import { sellerFingerprint } from './chittorgarh-sellers-plan.js';
 import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
 
@@ -89,9 +92,11 @@ function printedBy(receipts: Row[]): Map<string, Printed> {
 
 const asText = (v: unknown): string => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export type ForeignRowDecision =
+/** `changed`: cells that no longer hold what the document printed and nothing else accounts for. Kept, counted. */
+export type ForeignRowDecision = { changed?: string[] } & (
   | { action: 'remove' | 'blank'; fields: string[] }
-  | { action: 'untouched' | 'held' | 'laterSource' | 'ownAgrees' | 'unproven'; fields?: never };
+  | { action: 'untouched' | 'held' | 'laterSource' | 'ownAgrees' | 'unproven'; fields?: never }
+);
 
 /** One stored row against what the foreign document and this IPO's own documents printed for its row key. Pure. */
 export function decideForeignRow(input: {
@@ -124,15 +129,37 @@ export function decideForeignRow(input: {
     return differs > 0 || input.laterFields.size > 0 ? { action: 'unproven' } : { action: 'remove', fields: [] };
   }
   const ownAgrees = (field: string): boolean => matches(ownRow?.get(field), field);
+  const changed = held
+    .map(([field]) => field)
+    .filter((f) => !NOT_A_VALUE.has(f) && !matched.includes(f) && !ownAgrees(f) && !input.laterFields.has(f));
+  const counted = changed.length > 0 ? { changed } : {};
   const fields = values.filter((f) => !table.columns[f].notNull && !ownAgrees(f) && !input.laterFields.has(f));
   if (fields.length === 0) {
-    if (values.some((f) => input.laterFields.has(f))) return { action: 'laterSource' };
-    return values.some(ownAgrees) ? { action: 'ownAgrees' } : { action: 'untouched' };
+    if (values.some((f) => input.laterFields.has(f))) return { action: 'laterSource', ...counted };
+    return values.some(ownAgrees) ? { action: 'ownAgrees', ...counted } : { action: 'untouched', ...counted };
   }
   const left = Object.entries(table.columns).some(
     ([field, c]) => !c.notNull && !NOT_A_VALUE.has(field) && !fields.includes(field) && row[c.name] != null
   );
-  return table.kind === 'cells' && !left ? { action: 'remove', fields: [] } : { action: 'blank', fields };
+  return table.kind === 'cells' && !left ? { action: 'remove', fields: [] } : { action: 'blank', fields, ...counted };
+}
+
+type Fingerprint = (rows: readonly { id: string }[]) => string;
+
+/** The lists the Chittorgarh issue-structure fill records by the ids of the rows it inserted. */
+const FILL_FINGERPRINT: Record<string, Fingerprint> = {
+  ipo_reservation: reservationFingerprint as Fingerprint,
+  ipo_selling_shareholders: sellerFingerprint,
+};
+
+/**
+ * The filing persister replaces these two lists without touching their 'rows' record, so the fill's record can
+ * outlive its rows: it counts only while the stored rows are still the ones it names.
+ */
+function stillDescribes(table: string, record: Row, stored: Row[]): boolean {
+  const fingerprint = FILL_FINGERPRINT[table];
+  if (!fingerprint || record.source !== 'CHITTORGARH' || record.method !== CHITTORGARH_FILL_METHOD) return true;
+  return record.value === fingerprint(stored.map((s) => ({ id: String(s.id) })));
 }
 
 export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: ForeignTableClearContext): Promise<ForeignTableClearResult> {
@@ -170,7 +197,8 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
     if (stored.length === 0) continue;
     const provenance = rowsOf(
       await tx.execute(sql`
-        SELECT row_key, field_name, source::text AS source, data_lineage->>'documentId' AS document_id
+        SELECT row_key, field_name, source::text AS source, data_lineage->>'documentId' AS document_id,
+               data_lineage->>'method' AS method, data_lineage->>'value' AS value
           FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = ${t.name}`)
     );
     const listRecords = provenance.filter((p) => p.row_key === '');
@@ -181,10 +209,11 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
       continue;
     }
     // A list another source rewrote (a Chittorgarh or admin set) is that source's now.
-    const rewrittenBy = listRecords.find((p) => p.field_name === 'rows' && p.source !== 'DRHP')?.source;
+    const rewrittenBy = listRecords.find((p) => p.field_name === 'rows' && p.source !== 'DRHP' && stillDescribes(t.name, p, stored))?.source;
     const tableHold = (await lockAndReadFieldHolds(tx, [ipoId], t.name)).get(ipoId);
     let changedRows = 0;
     let unproven = 0;
+    let changedCells = 0;
 
     for (const s of stored) {
       const row = s.r as Row;
@@ -202,6 +231,7 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
         rewritten: rewrittenBy !== undefined,
         laterFields: new Set(keyed.filter((p) => p.source !== 'DRHP').map((p) => String(p.field_name))),
       });
+      if (t.kind === 'cells' || own.get(t.name)?.get(key)) changedCells += decision.changed?.length ?? 0;
       if (decision.action === 'untouched') continue;
       if (decision.action === 'held' || decision.action === 'laterSource' || decision.action === 'ownAgrees') {
         result[decision.action === 'ownAgrees' ? 'ownDocumentAgrees' : decision.action].push(label);
@@ -237,6 +267,7 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
     }
 
     if (unproven > 0) result.unproven.push(`${t.name}: ${unproven} row(s) changed since the document wrote them`);
+    if (changedCells > 0) result.unproven.push(`${t.name}: ${changedCells} cell(s) changed since the document wrote them`);
     if (!apply || changedRows === 0) continue;
     // The list's own record ('rows', or the valuation pricing event) still names the foreign document.
     await retire(t.name, sql`row_key = '' AND data_lineage->>'documentId' = ${documentId}`);
