@@ -1938,6 +1938,9 @@ jobs:
       - name: Run rollback-or-redeploy exemption test (OD-200, B24)
         run: node --test scripts/deploy/tests/is-rollback-or-redeploy.test.mjs
 
+      - name: Deploy failure alert test (E-deploy-failure-not-sent)
+        run: node --test scripts/tests/notify-deploy-failure.test.mjs
+
       # Issue #656: the rollout-flag liveness gate (assert_rollout_flags_live,
       # T-297 D9 / #193) is what refuses a deploy when a `// LIVE-GATE`
       # percentage is 0 or a `// PROD-REQUIRED-TRUE` flag is not literally

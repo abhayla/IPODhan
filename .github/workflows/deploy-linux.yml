@@ -464,30 +464,16 @@ jobs:
             OUTCOME_NOTE=""
           fi
 
-          if [ -z "${NOTIFIER_URL:-}" ] || [ -z "${NOTIFIER_KEY:-}" ]; then
-            echo "WARNING: NOTIFIER_URL/NOTIFIER_KEY not set in the runner's env - cannot page the owner for this $OUTCOME_WORD decide job (see runner .env setup in GLOBAL.md section 2)." >&2
-            exit 0
-          fi
-
           BODY="$(node -e '
             const [runUrl, outcomeNote] = process.argv.slice(1);
             const lines = [`Run: ${runUrl}`, `Job: decide (the cheap pre-deploy gate - no build ran)`];
             if (outcomeNote) lines.push(outcomeNote);
-            process.stdout.write(JSON.stringify(lines.join("\n")));
+            process.stdout.write(lines.join("\n"));
           ' "$RUN_URL" "$OUTCOME_NOTE")"
 
-          RESPONSE="$(curl -sS -o /tmp/ipodhan-decide-alert-response-${{ github.run_id }}.json -w '%{http_code}' \
-            -X POST "${NOTIFIER_URL%/}/notify" \
-            -H 'Content-Type: application/json' \
-            -H "X-Api-Key: ${NOTIFIER_KEY}" \
-            --max-time 5 \
-            -d "{\"project\":\"ipodhan\",\"severity\":\"P1\",\"title\":\"deploy-linux decide ${OUTCOME_WORD} ${SHA} ${SLOT}\",\"body\":${BODY},\"type\":\"deploy\",\"dedupeKey\":\"deploy-linux-decide-${{ github.run_id }}\"}" || echo "curl-failed")"
-
-          echo "Notifier /notify HTTP status: $RESPONSE"
-          cat /tmp/ipodhan-decide-alert-response-${{ github.run_id }}.json 2>/dev/null || true
-          if [ "$RESPONSE" != "202" ]; then
-            echo "WARNING: Notifier did not return 202 - owner alert may not have been delivered (the $OUTCOME_WORD decide job is already reflected by this job's status)." >&2
-          fi
+          bash scripts/deploy/notify-deploy-failure.sh \
+            "deploy-linux decide ${OUTCOME_WORD} ${SHA} ${SLOT}" "$BODY" "deploy-linux-decide-${{ github.run_id }}" \
+            || echo "::warning::deploy alert NOT sent: scripts/deploy/notify-deploy-failure.sh did not run"
 
   deploy:
     name: Deploy (${{ needs.decide.outputs.slot }})
@@ -679,29 +665,15 @@ jobs:
           # nothing on disk said the deploy was still failing in between). This
           # writes a STATUS row that stays open until a later deploy of the SAME
           # slot clears it (see the "Clear deploy-failure STATUS" step above).
-          node scripts/deploy-status.mjs set --slot "$SLOT" --sha "$SHA" --run-url "$RUN_URL" --reason "$GATE_REASON" || echo "WARNING: could not write the deploy-failure STATUS row (non-fatal - the Notifier page above is still the primary alert)." >&2
-
-          if [ -z "${NOTIFIER_URL:-}" ] || [ -z "${NOTIFIER_KEY:-}" ]; then
-            echo "WARNING: NOTIFIER_URL/NOTIFIER_KEY not set in the runner's env - cannot page the owner for this $OUTCOME_WORD deploy (see runner .env setup in GLOBAL.md section 2)." >&2
-            exit 0
-          fi
+          node scripts/deploy-status.mjs set --slot "$SLOT" --sha "$SHA" --run-url "$RUN_URL" --reason "$GATE_REASON" || echo "WARNING: could not write the deploy-failure STATUS row (non-fatal - the Notifier alert below is still sent)." >&2
 
           BODY="$(node -e '
             const [runUrl, gateReason, outcomeNote] = process.argv.slice(1);
             const lines = [`Run: ${runUrl}`, `Last gate: ${gateReason}`];
             if (outcomeNote) lines.push(outcomeNote);
-            process.stdout.write(JSON.stringify(lines.join("\n")));
+            process.stdout.write(lines.join("\n"));
           ' "$RUN_URL" "$GATE_REASON" "$OUTCOME_NOTE")"
 
-          RESPONSE="$(curl -sS -o /tmp/ipodhan-deploy-alert-response-${{ github.run_id }}.json -w '%{http_code}' \
-            -X POST "${NOTIFIER_URL%/}/notify" \
-            -H 'Content-Type: application/json' \
-            -H "X-Api-Key: ${NOTIFIER_KEY}" \
-            --max-time 5 \
-            -d "{\"project\":\"ipodhan\",\"severity\":\"P1\",\"title\":\"deploy-linux ${OUTCOME_WORD} ${SHA} ${SLOT}\",\"body\":${BODY},\"type\":\"deploy\",\"dedupeKey\":\"deploy-linux-${{ github.run_id }}\"}" || echo "curl-failed")"
-
-          echo "Notifier /notify HTTP status: $RESPONSE"
-          cat /tmp/ipodhan-deploy-alert-response-${{ github.run_id }}.json 2>/dev/null || true
-          if [ "$RESPONSE" != "202" ]; then
-            echo "WARNING: Notifier did not return 202 - owner alert may not have been delivered (the $OUTCOME_WORD deploy is already reflected by this job's status)." >&2
-          fi
+          bash scripts/deploy/notify-deploy-failure.sh \
+            "deploy-linux ${OUTCOME_WORD} ${SHA} ${SLOT}" "$BODY" "deploy-linux-${{ github.run_id }}" \
+            || echo "::warning::deploy alert NOT sent: scripts/deploy/notify-deploy-failure.sh did not run"
