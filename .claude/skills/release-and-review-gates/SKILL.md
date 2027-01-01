@@ -48,7 +48,7 @@ A command without `--stage` runs everything in one go: only for a release alread
 
 `gh workflow run test.yml --ref main -f candidate=<C> -f live=<sha live serves>` runs the browser tests of both
 versions on GitHub runners (no test site, no thread, about an hour). Then, in any thread:
-`node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --out <dir>` writes `<dir>/live.json` (`--tests-prod`) and
+`node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --candidate <C> --live <sha live serves> --out <dir>` writes `<dir>/live.json` (`--tests-prod`) and
 `<dir>/candidate.json` (`--tests-candidate`). A side whose job failed did not finish and is not a pass.
 
 `-f tests_commit=<full sha on main>` gives BOTH versions the browser tests and sample data of that one commit (never app

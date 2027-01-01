@@ -335,11 +335,11 @@ export function completeRefusal({ saved, candidate, prodSha, stagingSha, shadow,
   return null;
 }
 
-/** Every saved result stays, except one that lacked a file, or failed only on items the missing list may hold. */
-export async function finishChecks(saved, again) {
+/** Every saved result stays, except one that lacked a file, failed only on items the missing list may hold, or is named in `rejudge`. */
+export async function finishChecks(saved, again, rejudge = []) {
   const out = [];
   for (const c of saved) {
-    const redo = c.status === 'INPUT MISSING' || c.listCouldClear === true;
+    const redo = c.status === 'INPUT MISSING' || c.listCouldClear === true || rejudge.includes(c.name);
     out.push(redo && again[c.name] ? await again[c.name](c) : c);
   }
   return out;
@@ -825,7 +825,8 @@ const auditTail = (out) => out.trim().slice(-200);
 
 /**
  * A run that did not finish is run once more (release 5: it died on one request, then passed by hand). A run that
- * finished is never repeated, and a check the dead run already failed stays failed.
+ * finished is never repeated, and a check the dead run already failed stays failed on staging. On production such a
+ * failure is only noted: production's failures excuse staging's, and a run that died may not excuse anything.
  */
 export async function auditProd(known, knownRedGiven, run = runNode) {
   const name = SITE_AUDIT;
@@ -846,6 +847,10 @@ export async function auditProd(known, knownRedGiven, run = runNode) {
     if (broken) return check(name, 'FAIL', [`${slot}: ${broken}: ${auditTail(got.out)}`]);
     for (const [failed, detail] of early) {
       if (read.has(failed) && failureSize(read.get(failed)) >= failureSize(detail)) continue;
+      if (slot === 'prod') {
+        failures.notes.push(`prod: failed in the run that did not finish, not counted as failing on production: ${failed} (${detail})`);
+        continue;
+      }
       read.set(failed, detail);
       failures.notes.push(`${slot}: failed in the run that did not finish, kept: ${failed} (${detail})`);
     }
@@ -1048,7 +1053,8 @@ async function main() {
       },
     };
     for (const c of change.checks) if (c.name === PICKS || c.name === UNREVIEWED) again[c.name] = async () => c;
-    const checks = await finishChecks(saved.checks, again);
+    // The state check's own message says to correct the tracker and export again, so a fresh export is read again.
+    const checks = await finishChecks(saved.checks, again, args['state-current'] ? [STATE_CHECK] : []);
     // A run made before the check existed does not hold it.
     if (!checks.some((c) => c.name === STATE_CHECK)) checks.push(await liveState());
     // Stage 1's own results travel with its pass, as in a stage 2 run that was given the record.

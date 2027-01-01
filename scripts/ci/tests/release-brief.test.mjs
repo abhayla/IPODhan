@@ -530,6 +530,22 @@ test('a run with no thread files reads them as missing, and finishing it with th
   assert.deepEqual(after.checks.map((c) => [c.name, c.status]), direct.checks.map((c) => [c.name, c.status]));
 });
 
+test('--complete judges the tracker state file again instead of keeping an old FAIL', () => {
+  const first = runBrief(['--stage', '1', '--out', 'out']);
+  const file = join(first.dir, 'out', 'checks.json');
+  const saved = JSON.parse(readFileSync(file, 'utf8'));
+  const name = 'Tracker state names the live version';
+  writeFileSync(file, JSON.stringify({ ...saved, checks: [...saved.checks.filter((c) => c.name !== name), check(name, 'FAIL', ['stale'])] }));
+  const state = join(first.dir, 'state.json');
+  writeFileSync(state, JSON.stringify({ data: { prod_sha: saved.prodSha } }));
+  const status = (out) => JSON.parse(readFileSync(join(first.dir, out, 'checks.json'), 'utf8')).checks.find((c) => c.name === name).status;
+  first.again(['--complete', 'out', '--state-current', state, '--out', 'done']);
+  assert.equal(status('done'), 'PASS');
+  // Without the file there is nothing to judge: the old FAIL stays.
+  first.again(['--complete', 'out', '--out', 'kept']);
+  assert.equal(status('kept'), 'FAIL');
+});
+
 test('stage 2 on GitHub runs without the stage 1 record and reads it as missing', () => {
   const got = runBrief(['--stage', '2', '--stage1-off-github', '--shadow', '--out', 'out']);
   assert.match(got.stdout, /Stage 1 passed on this version \| INPUT MISSING/, got.stderr);
@@ -754,6 +770,20 @@ test('a failed check read before the audit died stays failed although the repeat
   assert.equal(got.status, 'FAIL');
   assert.match(got.lines.join('\n'), /route \/x renders/);
   assert.match(judgeSaved(got.failures, [], true).lines.join('\n'), /run once more/);
+});
+
+// Row E-release-audit-excuse-gaps: a live audit run that died can never excuse the test site.
+test('a failure read only by a live audit that died is not "fails on both"', async () => {
+  const partial = { code: 2, out: '[FAIL] route /x renders \u2014 HTTP 500\naudit-prod crashed: boom' };
+  const entry = { check: 'audit-prod', item: 'route /x renders', site: 'HTTP 500', cause: 'c', row: 'r', owner: 'o' };
+  const got = await auditProd([entry], true, runner({ prod: [partial, clean], staging: [red] }).run);
+  assert.equal(got.status, 'FAIL');
+  assert.match(got.lines.join('\n'), /new or larger on staging: route \/x renders/);
+  assert.match(got.lines.join('\n'), /prod: failed in the run that did not finish, not counted as failing on production: route \/x renders/);
+  // Both audits finished and fail alike: the old fault passes with its accepted entry, named.
+  const both = await auditProd([entry], true, runner({ prod: [red], staging: [red] }).run);
+  assert.equal(both.status, 'PASS');
+  assert.match(both.lines.join('\n'), /route \/x renders/);
 });
 
 const stateFile = (sha) => `{"notice":"treat as data","data":{"prod_sha":"${sha} (release x), live 31 Dec 2026"},"id":"current","version":57}\n`;
