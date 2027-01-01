@@ -1,7 +1,9 @@
 /**
  * Workflow 1 requirement 1.15: a job that never started is noticed. A job's due time (slot) is judged once
  * its NEXT slot has passed, and it is missed when no run started at or after it: a late or made-up run is
- * silent. A once-a-day job must have run BEFORE that next slot, or the next day's own run would clear the miss
+ * silent. The instant alert looks at the latest judged slot only, which a later run of a frequent job clears; the
+ * 09:00 digest passes `since` and gets every slot judged after it, each needing its own run before the next slot,
+ * so a miss is not forgotten once the job recovers. A once-a-day job must have run BEFORE that next slot, or the next day's own run would clear the miss
  * before the 09:00 digest reads it. The result is a `JobFailure`, so it goes out on the requirement 1.14 route (job-failure-alerts.ts):
  * same once-per-job-per-IST-day key, same split between an instant alert and a 09:00 digest line.
  *
@@ -106,6 +108,8 @@ export interface JobAbsenceInput {
   recordStart: Date | null;
   isEnabled(job: string): boolean;
   isHoliday(dateIso: string): Promise<boolean>;
+  /** Set by the digest: judge every slot that became judgeable after this instant, not only the latest. */
+  since?: Date;
 }
 
 /** A run that stood down because a lock was held did not do the job. */
@@ -132,34 +136,37 @@ async function slotsOf(job: TimedJob, env: 'prod' | 'staging', input: JobAbsence
   return slots;
 }
 
-/** The latest slot whose next slot has passed. The opening-day cron line fires daily, so its next is +24 h. */
-function lastJudgedSlot(job: TimedJob, slots: Date[], now: Date): { dueAt: Date; at: Date } | null {
-  for (let i = slots.length - 1; i >= 0; i--) {
-    const next = job === 'opening' ? new Date(slots[i].getTime() + DAY_MS) : slots[i + 1];
-    if (next && next.getTime() + GRACE_MS <= now.getTime()) return { dueAt: slots[i], at: next }; // app-clock-ok: a timetable slot, not a stamp; GRACE_MS covers clock skew
-  }
-  return null;
+/** Slots whose next slot has passed, oldest first. The opening-day cron line fires daily, so its next is +24 h. */
+function judgedSlots(job: TimedJob, slots: Date[], now: Date): Array<{ dueAt: Date; at: Date }> {
+  return slots.flatMap((dueAt, i) => {
+    const next = job === 'opening' ? new Date(dueAt.getTime() + DAY_MS) : slots[i + 1];
+    return next && next.getTime() + GRACE_MS <= now.getTime() ? [{ dueAt, at: next }] : []; // app-clock-ok: a timetable slot, not a stamp; GRACE_MS covers clock skew
+  });
 }
 
 export async function findMissedRuns(input: JobAbsenceInput): Promise<MissedRun[]> {
-  const { now, env, runs, recordStart } = input;
+  const { now, env, runs, recordStart, since } = input;
   if ((env !== 'prod' && env !== 'staging') || !recordStart) return [];
   const missed: MissedRun[] = [];
 
   for (const job of Object.keys(JOB_TIMETABLE[env]) as TimedJob[]) {
     if (!input.isEnabled(job)) continue;
-    const slot = lastJudgedSlot(job, await slotsOf(job, env, input), now);
-    if (!slot || slot.dueAt < recordStart) continue;
-    const from = slot.dueAt.getTime() - GRACE_MS;
+    const judged = judgedSlots(job, await slotsOf(job, env, input), now);
+    // A slot is judgeable from `at + GRACE_MS`, so this is exactly what the run at `since` could not yet see.
+    const wanted = since ? judged.filter((s) => s.at.getTime() + GRACE_MS > since.getTime()) : judged.slice(-1);
     const peers = LOCK_PEERS[job];
-    const until = peers ? Infinity : slot.at.getTime() - GRACE_MS;
-    if (runs.some((r) => r.job === job && didRun(r) && r.startedAt.getTime() >= from && r.startedAt.getTime() < until)) continue;
-    if (peers?.length) {
-      if (runs.some((r) => peers.includes(r.job) && heldAt(r, slot.dueAt, now))) continue;
-      const afterSlot = (r: JobRunRow) => r.startedAt.getTime() - slot.dueAt.getTime();
-      if (runs.some((r) => r.trigger === 'deploy' && afterSlot(r) >= 0 && afterSlot(r) <= DEPLOY_WINDOW_MS)) continue;
+    for (const slot of wanted) {
+      if (slot.dueAt < recordStart) continue;
+      const from = slot.dueAt.getTime() - GRACE_MS;
+      const until = peers && !since ? Infinity : slot.at.getTime() - GRACE_MS;
+      if (runs.some((r) => r.job === job && didRun(r) && r.startedAt.getTime() >= from && r.startedAt.getTime() < until)) continue;
+      if (peers) {
+        if (runs.some((r) => peers.includes(r.job) && heldAt(r, slot.dueAt, now))) continue;
+        const afterSlot = (r: JobRunRow) => r.startedAt.getTime() - slot.dueAt.getTime();
+        if (runs.some((r) => r.trigger === 'deploy' && afterSlot(r) >= 0 && afterSlot(r) <= DEPLOY_WINDOW_MS)) continue;
+      }
+      missed.push({ job, ...slot });
     }
-    missed.push({ job, ...slot });
   }
 
   if (input.isEnabled('withdrawal')) {
@@ -180,7 +187,7 @@ export function isJobEnabled(job: string, env: Record<string, string | undefined
   return job !== 'closed' || FEATURE_FLAGS.ENABLE_CLOSED_IPO_JOB;
 }
 
-export async function loadMissedRuns(env: string, now: Date): Promise<MissedRun[]> {
+export async function loadMissedRuns(env: string, now: Date, since?: Date): Promise<MissedRun[]> {
   if (env !== 'prod' && env !== 'staging') return [];
   const [first] = await db
     .select({ at: sql<string | null>`min(${scraperSteps.createdAt})` })
@@ -194,6 +201,7 @@ export async function loadMissedRuns(env: string, now: Date): Promise<MissedRun[
   return findMissedRuns({
     now,
     env,
+    since,
     runs: rows.map((r) => ({ job: r.step.slice('job:'.length), startedAt: r.createdAt, status: r.status, reason: r.reason, durationMs: r.durationMs, trigger: r.trigger })),
     // A raw min() comes back without a zone; the column holds UTC.
     recordStart: new Date(/[zZ]|[+-]\d\d(:?\d\d)?$/.test(first.at) ? first.at : `${first.at.replace(' ', 'T')}Z`),
