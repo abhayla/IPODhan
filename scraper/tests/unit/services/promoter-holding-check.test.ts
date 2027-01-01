@@ -16,7 +16,7 @@ vi.mock('../../../src/services/job-run-record.js', () => ({ noteJobRemark: vi.fn
 
 const held = (value: string | null, lineage: unknown = {}, source = 'DRHP'): StoredHolding => ({ value, source, lineage });
 const candidate = (pre: StoredHolding, post: StoredHolding, slug = 'x'): HoldingCandidate => ({
-  ipoId: slug, slug, companyName: 'X Limited', verifierUrl: 'https://www.chittorgarh.com/ipo/x/1/', openDate: '2026-12-01',
+  ipoId: slug, slug, companyName: 'X Limited', verifierUrl: 'https://www.chittorgarh.com/ipo/x/1/', openDate: '2026-12-01', closeDate: '2026-12-03', status: 'CLOSED',
   columns: { promoterHoldingPreIssue: pre, promoterHoldingPostIssue: post },
 });
 const page = (pre?: number, post?: number) => ({
@@ -229,20 +229,104 @@ describe('promoter holding check (OD-308)', () => {
     expect(write).not.toHaveBeenCalled();
     expect(writeRefusal.mock.calls.map(([c, r]) => [c.slug, r])).toEqual([
       ['a', [{ column: 'promoterHoldingPreIssue', refusal: { value: '50', url: OWN_URL, at: 't', times } }]],
+      ['a', [{ column: 'promoterHoldingPreIssue', refusal: { value: '50', url: OWN_URL, at: 't', times, alarmed: true } }]],
     ]);
     expect(markTried).toHaveBeenCalledWith('a');
     expect([summary.refused, summary.noPage, summary.pending]).toEqual([['a'], 0, 0]);
+  });
+
+  /** 2A.5: a run that could compare nothing must not end green. `refuse` = slugs whose page the judge does not pass. */
+  const judged = (slugs: string[], refuse: string[], over: Partial<HoldingCheckDeps> = {}) =>
+    cycle(async () => pageNaming('X Limited') + table(50), slugs, {
+      pageIsOwn: async (ipoId) => !refuse.includes(ipoId),
+      ...over,
+    });
+
+  it('2A.5: every asked page refused fails the step and names the IPOs not compared', async () => {
+    const { summary } = await judged(['a', 'b', 'c'], ['a', 'b', 'c']);
+    expect(holdingCheckStepResult(summary)).toEqual({
+      success: false,
+      errors: ['every page refused, not compared (3): a, b, c'],
+    });
+  });
+
+  /** Runs `cycles` in a row over IPOs whose stored lineage carries over, as the database does. */
+  const inRow = async (slugs: string[], refuse: (cycle: number) => string[], cycles: number) => {
+    const rows = slugs.map((s) => candidate(held('50'), held(null), s));
+    const keep = (c: HoldingCandidate, column: 'promoterHoldingPreIssue' | 'promoterHoldingPostIssue', patch: object) => {
+      c.columns[column] = { ...c.columns[column], lineage: { ...(c.columns[column].lineage as object), ...patch } };
+    };
+    const results = [];
+    for (let n = 0; n < cycles; n++) {
+      vi.mocked(noteJobRemark).mockClear();
+      const { summary } = await judged(slugs, refuse(n), {
+        loadCandidates: async () => rows,
+        write: async (c, marks) => marks.forEach((m) => keep(c, m.column, { holdingCheck: m.mark })),
+        writeRefusal: async (c, refusals) => refusals.forEach((r) => keep(c, r.column, { holdingRefusal: r.refusal })),
+      });
+      results.push({ ...holdingCheckStepResult(summary), checked: summary.checked, remark: vi.mocked(noteJobRemark).mock.calls[0]?.[0] });
+    }
+    return results;
+  };
+
+  it('2A.5: one always refused IPO among agreeing ones fails the step once, then stays on the job record', async () => {
+    const [first, second, third] = await inRow(['a', 'b', 'c'], () => ['b'], 3);
+    expect([first.success, first.checked]).toEqual([true, 3]);
+    expect([second.success, second.checked]).toEqual([false, 1]);
+    expect([third.success, third.checked, third.remark]).toEqual([true, 1, 'every page refused, not compared (1): b']);
+  });
+
+  it('2A.5: an IPO refused for the first time raises the alarm again beside an already named one', async () => {
+    const [first, second, third] = await inRow(['a', 'b'], () => ['a', 'b'], 3);
+    expect([first.success, second.success, third.success]).toEqual([false, true, true]);
+    const rows = [
+      candidate(held('50', { holdingRefusal: { value: '50', url: 'u', at: 's', times: 4, alarmed: true } }), held(null), 'a'),
+      candidate(held('50'), held(null), 'new'),
+    ];
+    const { summary } = await judged(['a', 'new'], ['a', 'new'], { loadCandidates: async () => rows });
+    expect(holdingCheckStepResult(summary).errors).toEqual(['every page refused, not compared (2): a, new']);
+  });
+
+  it('2A.5: a failed read beside a refusal also names the IPO not compared', async () => {
+    const { summary } = await judged(['a', 'b'], ['a'], {
+      loadCandidates: async () => [candidate(held('50'), held(null), 'a'), { ...candidate(held('50'), held(null), 'b'), verifierUrl: 'https://www.chittorgarh.com/ipo/x/2/' }],
+      fetchHtml: async (url) => {
+        if (url.endsWith('/2/')) throw new Error('503');
+        return pageNaming('X Limited') + table(50);
+      },
+    });
+    expect(holdingCheckStepResult(summary).errors).toContain('refused, not compared (1): a');
+  });
+
+  it('2A.5: one refused page among many stays green and is recorded', async () => {
+    const { summary } = await judged(['a', 'b', 'c'], ['b']);
+    expect([summary.refused, summary.agrees]).toEqual([['b'], 2]);
     expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('2A.5: a run that asks nothing stays green', async () => {
+    const { summary } = await judged(['a'], ['a'], { triedRecently: async () => true });
+    expect(summary.checked).toBe(0);
+    expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('2A.5: every page not found is not a refusal', async () => {
+    const { summary } = await judged(['a', 'b'], [], {
+      fetchHtml: async () => { throw new Error('Chittorgarh detail https://www.chittorgarh.com/ipo/x/1/ HTTP 404'); },
+    });
+    const errors = holdingCheckStepResult(summary).errors?.join(' ') ?? '';
+    expect(errors).not.toContain('refused');
+    expect(errors).toContain('not counted');
   });
 
   it('2A.5: two real not-found answers then a refusal never reach NO_PAGE', async () => {
     const { write, writeRefusal } = await refusedCycle(triedTwice);
-    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 1]);
+    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 2]);
   });
 
   it('2A.5: a proven holding with a refused page counts no try either', async () => {
     const { write, writeRefusal } = await refusedCycle(held('50', { basis: 'PROMOTER_AND_GROUP' }));
-    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 1]);
+    expect([write.mock.calls.length, writeRefusal.mock.calls.length]).toEqual([0, 2]);
   });
 
   it('2A.5: a page truly not found after refusals counts on from the earlier not-found answers only', async () => {

@@ -21,7 +21,13 @@ import {
 import { runFreshOfsFillJob, makeFreshOfsJobDeps } from './services/chittorgarh-fresh-ofs-fill.js';
 import { runClosedRowReconcile, CLOSED_ROW_RECONCILE_LOOKBACK_DAYS, CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY, CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS, CLOSED_ROW_RECONCILE_JOB, CLOSED_ROW_RECONCILE_LEDGER_STEP } from './scheduler/closed-row-reconcile.js';
 import { fetchChittorgarhDetailHtml } from './scrapers/chittorgarh-detail-sector.js';
-import { holdingCheckStepResult, makePromoterHoldingCheckDeps, runPromoterHoldingCheck } from './services/promoter-holding-check.js';
+import {
+  holdingCheckStepResult,
+  loadHoldingCandidates,
+  makePromoterHoldingCheckDeps,
+  refusedHoldingDigestLines,
+  runPromoterHoldingCheck,
+} from './services/promoter-holding-check.js';
 import { createCyclePageReader } from './services/chittorgarh-page-reader.js';
 import { runIssuerContactFillJob, makeIssuerContactJobDeps } from './services/chittorgarh-issuer-contact-fill.js';
 import { runIssueStructureFillJob, makeIssueStructureFillDeps } from './services/chittorgarh-issue-structure-fill.js';
@@ -2908,6 +2914,7 @@ async function triggerAdminDigest(): Promise<StepResult> {
     saveCarried: carried.set,
     loadJobFailureLines: (since, until) => jobFailureDigest(since, undefined, until),
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
+    loadHoldingLines: (now) => refusedHoldingDigestLines(now, () => loadHoldingCandidates(db)),
     lastSentAt: lastSent.get,
     markSent: async (at) => {
       await lastSent.set(at);

@@ -4,7 +4,8 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 // Relative imports, not the `@ipodhan/shared` alias (see rhp-promoters-peers-persist.integration.test.ts).
 import * as schema from '../../../packages/shared/src/db/schema';
-import { makePromoterHoldingCheckDeps, pendingHoldingColumns, runPromoterHoldingCheck } from '../../src/services/promoter-holding-check.js';
+import { holdingCheckStepResult, loadHoldingCandidates, makePromoterHoldingCheckDeps, refusedHoldingDigestLines, pendingHoldingColumns, runPromoterHoldingCheck } from '../../src/services/promoter-holding-check.js';
+import { runAdminDigest } from '../../src/services/admin-alerts.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -79,21 +80,69 @@ describe.skipIf(!process.env.DATABASE_URL)('promoter holding check on real Postg
       };
       for (let cycle = 0; cycle < 3; cycle++) {
         const real = deps();
-        await runPromoterHoldingCheck({
+        const summary = await runPromoterHoldingCheck({
           ...real,
+          // The 6 hour memo would skip the later cycles.
+          triedRecently: async () => false,
           loadCandidates: async () => [await candidate(), known],
           listedUrl: async (c) => (c.slug === 'known' ? KNOWN : null),
           fetchHtml: async () => page + table,
           pageIsOwn: async (_id, url) => url === KNOWN,
         });
+        // The first run fails; the stored mark keeps the repeats from failing the job again.
+        expect(holdingCheckStepResult(summary)).toMatchObject(
+          cycle === 0 ? { success: false, errors: [expect.stringContaining('refused, not compared (1): ')] } : { success: true }
+        );
       }
       const after = await candidate();
       expect(pendingHoldingColumns(after)).toEqual(['promoterHoldingPreIssue', 'promoterHoldingPostIssue']);
       for (const row of await sources()) {
         expect(row.dataLineage).not.toHaveProperty('holdingCheck');
-        expect(row.dataLineage).toMatchObject({ holdingRefusal: { times: 3 } });
+        expect(row.dataLineage).toMatchObject({ holdingRefusal: { times: 3, alarmed: true } });
       }
       expect((await sources()).find((r) => r.fieldName === 'promoterHoldingPreIssue')).toMatchObject({ source: 'DRHP', confidence: 90 });
+    }
+  );
+
+  it.each([['MAINBOARD', 'NSE'], ['SME', 'NSE'], ['SME', 'BSE']])(
+    '2A.5: the next digest names a refused IPO whatever happened to its alert, until it is compared (%s, %s)',
+    async (segment, exchange) => {
+      await db.update(schema.ipos).set({ segment, exchange, status: 'OPEN' } as never).where(eq(schema.ipos.id, IPO_ID));
+      const page = `<script>"company_name":"Holding Check Limited","address_1":"1 Road"</script>`;
+      const table = `<table><tr><td>Category</td><td>Pre IPO</td><td>Post IPO</td></tr><tr><td>Promoter &amp; Promoter Group</td><td>28.79%</td><td>16.94%</td></tr></table>`;
+      const run = async (accepted: boolean, writeFails = false) => {
+        const real = deps();
+        return runPromoterHoldingCheck({
+          ...real,
+          triedRecently: async () => false,
+          loadCandidates: async () => [await candidate()],
+          listedUrl: async () => 'https://www.chittorgarh.com/ipo/holding-check/1/',
+          fetchHtml: async () => page + table,
+          pageIsOwn: async () => accepted,
+          // The first write stores the refusal; the second, which marks the alarm as raised, is the one that fails.
+          writeRefusal: writeFails
+            ? async (c, r) => { if (r.some((x) => x.refusal.alarmed)) throw new Error('db connection lost'); await real.writeRefusal(c, r); }
+            : real.writeRefusal,
+        });
+      };
+      // The alert is never sent here: the digest must not depend on it (used day C4, cut name C4b).
+      const digest = async () => {
+        let body = '';
+        await runAdminDigest({
+          env: 'staging', now: new Date(), isClaimed: async () => false, claim: async () => {},
+          send: (async (_s: string, _t: string, o: { body: string }) => { body = o.body; return { sent: true }; }) as never,
+          loadQueueCounts: async () => [], loadEvents: async () => [],
+          loadHoldingLines: (now) => refusedHoldingDigestLines(now, () => loadHoldingCandidates(db as never)),
+        });
+        return body;
+      };
+      await expect(run(false, true)).rejects.toThrow('db connection lost'); // C5
+      expect(await digest()).toContain('od299-holding-test');
+      await run(false);
+      await run(false);
+      expect(await digest()).toContain('od299-holding-test');
+      await run(true);
+      expect(await digest()).not.toContain('od299-holding-test');
     }
   );
 });
