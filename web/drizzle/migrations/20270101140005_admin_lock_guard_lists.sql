@@ -16,6 +16,8 @@ EXCEPTION WHEN OTHERS THEN
   RAISE WARNING 'admin_lock_guard: attempt not recorded for %.%: %', p_hold, p_field, SQLERRM;
 END
 $$;--> statement-breakpoint
+-- Only the guard's own functions (which run as their owner) write a record through this.
+REVOKE EXECUTE ON FUNCTION admin_lock_record(uuid, text, text, jsonb, jsonb) FROM PUBLIC;--> statement-breakpoint
 -- TG_ARGV[0]: the row-key column of a row table, or ''. TG_ARGV[1]: 'list' on a list table.
 CREATE OR REPLACE FUNCTION admin_lock_guard_rows() RETURNS trigger LANGUAGE plpgsql
 SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -28,6 +30,7 @@ DECLARE
   v_col text;
   v_old jsonb;
   v_new jsonb;
+  v_same boolean;
   s record;
   r record;
 BEGIN
@@ -87,10 +90,17 @@ BEGIN
         IF TG_OP = 'INSERT' THEN
           -- A rewrite that puts the same value back in one transaction changed nothing, as with an
           -- update to the same value: drop the delete's record (created_at is the transaction's time).
-          DELETE FROM locked_write_attempts
-           WHERE ipo_id = v_ipo AND table_name = v_hold AND field_name = r.field_name
-             AND created_at = now()::timestamp AND new_value IS NULL AND old_value = n -> v_col;
-          CONTINUE WHEN FOUND;
+          v_same := false;
+          BEGIN
+            DELETE FROM locked_write_attempts
+             WHERE ipo_id = v_ipo AND table_name = v_hold AND field_name = r.field_name
+               AND created_at = now()::timestamp AND new_value IS NULL AND old_value = n -> v_col;
+            v_same := FOUND;
+          EXCEPTION WHEN OTHERS THEN
+            -- A broken log must never stop a save.
+            RAISE WARNING 'admin_lock_guard: record not checked for %.%: %', v_hold, r.field_name, SQLERRM;
+          END;
+          CONTINUE WHEN v_same;
         END IF;
         PERFORM admin_lock_record(v_ipo, v_hold, r.field_name, o -> v_col, n -> v_col);
       END LOOP;

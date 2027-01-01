@@ -228,6 +228,37 @@ describe('lock guard: lists and re-inserted values', () => {
     });
   });
 
+  describe.skipIf(!DATABASE_URL)('lock guard: a broken record table and other logins', () => {
+    const undo = new Error('rollback');
+    const rolledBack = (body: (tx: any) => Promise<void>) =>
+      db.transaction(async (tx: any) => {
+        await body(tx);
+        throw undo;
+      }).catch((err: unknown) => { if (err !== undo) throw err; });
+
+    it('never stops a save when the record table is gone', async () => {
+      await hold('financial_data', 'peRatio');
+      await hold('promoters', '*');
+      await rolledBack(async (tx) => {
+        await tx.execute(sql`ALTER TABLE locked_write_attempts RENAME TO locked_write_attempts_gone`);
+        await tx.execute(sql.raw(`INSERT INTO financial_data (ipo_id, pe_ratio) VALUES ('${IPO}', 12)`));
+        await tx.execute(sql.raw(`DELETE FROM financial_data WHERE ipo_id = '${IPO}'`));
+        await tx.execute(sql.raw(`INSERT INTO promoters (ipo_id, ${LISTS[0].cols}) VALUES ('${IPO}', ${LISTS[0].row('Saved')})`));
+        const saved = await tx.execute(sql.raw(`SELECT count(*)::int AS n FROM promoters WHERE ipo_id = '${IPO}'`));
+        expect(saved.rows[0].n).toBe(1);
+      });
+    });
+
+    it('does not let another login write a record through the guard function', async () => {
+      await rolledBack(async (tx) => {
+        await tx.execute(sql`CREATE ROLE lock_guard_other NOLOGIN`);
+        const can = await tx.execute(sql`SELECT has_function_privilege('lock_guard_other',
+          'admin_lock_record(uuid, text, text, jsonb, jsonb)', 'EXECUTE') AS can`);
+        expect(can.rows[0].can).toBe(false);
+      });
+    });
+  });
+
   describe.skipIf(!DATABASE_URL)('lock guard: cost of a large held list', () => {
     it('records 500 deleted and 500 inserted rows', async () => {
       const write = async () => {
