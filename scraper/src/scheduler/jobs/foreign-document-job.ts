@@ -97,7 +97,7 @@ export async function runForeignDocumentJob(deps: ForeignDocumentJobDeps): Promi
       const fields = {
         step: STEP, slug: doc.ipo.slug, documentId: doc.documentId, docType: doc.docType, owner: doc.owner.slug, basis: doc.basis,
         cleared: r.cleared, held: r.held, laterSource: r.laterSource, ownDocumentAgrees: r.ownDocumentAgrees,
-        notClearable: r.notClearable, receipts: r.receiptsDeleted,
+        notClearable: r.notClearable, unproven: r.unproven, receipts: r.receiptsDeleted,
       };
       logger.info(fields, apply ? "Another company's document cleared" : "Another company's document: would clear (switch off, nothing written)");
       // A re-activated copy with nothing left to remove is deactivated again without a second notice.
@@ -107,7 +107,7 @@ export async function runForeignDocumentJob(deps: ForeignDocumentJobDeps): Promi
         `Removed another company's document from ${doc.ipo.companyName ?? doc.ipo.slug}`,
         `${doc.docType} ${doc.basis}, which is ${owner}. Cleared: ${r.cleared.join(', ') || 'no values'}. ` +
           `Kept (admin): ${r.held.join(', ') || 'none'}. Check by hand: ${r.notClearable.join(', ') || 'none'}. ` +
-          'Table rows this document may have written (promoters, peers, reservation and others) are not cleared: check them on the page.',
+          (r.unproven.length > 0 ? `Left, cannot be proven: ${r.unproven.join('; ')}.` : ''),
         `foreign-document:${doc.documentId}`
       );
     } catch (e) {

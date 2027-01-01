@@ -1,0 +1,232 @@
+/**
+ * Table rows another company's document wrote (requirement 11.3, OD-177): the part of the repair in
+ * foreign-document-repair.ts that covers child tables, inside that repair's own transaction.
+ *
+ * Which document wrote a row is read from `document_field_receipts` (document, table, row key, column, value). A
+ * stored cell is the foreign document's only when it still holds the value that document printed and no document of
+ * this IPO printed it too. A row or cell that cannot be proven that way is left and counted, never guessed.
+ * Kept: admin rows and holds, hidden IPOs, a value a later source wrote.
+ */
+import { getTableColumns, sql, type SQL } from 'drizzle-orm';
+import * as schema from '@ipodhan/shared/db/schema';
+import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
+import { financialStatementsRowKey, ipoValuationRowKey } from './child-row-keys.js';
+import type { RereadExecutor } from './reread-answer-clear.js';
+
+type Row = Record<string, unknown>;
+const rowsOf = (res: { rows: unknown[] }): Row[] => res.rows as Row[];
+
+interface ChildTable {
+  name: string;
+  columns: Record<string, { name: string; notNull: boolean }>;
+  /** `list`: a row is one named thing and goes as a whole. `cells`: a fixed key whose columns are merged. */
+  kind: 'list' | 'cells';
+  rowKey: (row: Row) => string | null;
+}
+
+const child = (name: string, table: Parameters<typeof getTableColumns>[0], kind: ChildTable['kind'], rowKey: ChildTable['rowKey']): ChildTable => ({
+  name, kind, rowKey, columns: getTableColumns(table) as ChildTable['columns'],
+});
+const str = (v: unknown): string | null => (v == null || v === '' ? null : String(v));
+
+/** Every per-IPO table the filing persister writes rows into. */
+export const FOREIGN_CHILD_TABLES: readonly ChildTable[] = [
+  child('promoters', schema.promoters, 'list', (r) => str(r.normalized_name)),
+  child('peer_companies', schema.peerCompanies, 'list', (r) => str(r.normalized_name)),
+  child('ipo_intermediaries', schema.ipoIntermediaries, 'list', (r) => (str(r.normalized_name) ? `${r.role}:${r.normalized_name}` : null)),
+  child('ipo_risk_factors', schema.ipoRiskFactors, 'list', (r) => str(r.heading_hash)),
+  child('ipo_selling_shareholders', schema.ipoSellingShareholders, 'list', (r) => str(r.normalized_name)),
+  child('financial_statements', schema.financialStatements, 'cells', (r) => financialStatementsRowKey(Number(r.fiscal_year), str(r.basis))),
+  child('ipo_valuation', schema.ipoValuation, 'cells', (r) => ipoValuationRowKey(str(r.pricing_event))),
+  child('promoter_acquisition_ranges', schema.promoterAcquisitionRanges, 'cells', (r) => str(r.period)),
+  child('ipo_reservation', schema.ipoReservation, 'cells', (r) => str(r.category)),
+  child('ipo_shareholding', schema.ipoShareholding, 'cells', (r) => str(r.holder_class)),
+];
+
+/** Columns that identify a row or describe its bookkeeping: never blanked, never counted as a value. */
+const NOT_A_VALUE = new Set([
+  'id', 'ipoId', 'createdAt', 'updatedAt', 'sourceRowId', 'lastUpdated', 'dataSource', 'sourceDocumentType', 'isConsolidated',
+  'fiscalYear', 'basis', 'unit', 'pricingEvent', 'period', 'category', 'holderClass', 'role', 'normalizedName', 'headingHash', 'seq',
+]);
+
+export interface ForeignTableClearResult {
+  /** `table[rowKey]` for a removed row, `table[rowKey].column` for a blanked value. */
+  cleared: string[];
+  held: string[];
+  laterSource: string[];
+  ownDocumentAgrees: string[];
+  /** Rows the foreign document may have written but nothing stored proves it: left as they are. */
+  unproven: string[];
+  reopenedPlanRows: number;
+}
+
+export interface ForeignTableClearContext {
+  ipoId: string;
+  documentId: string;
+  documentSha256: string | null;
+  /** Every proven-foreign document of this IPO: none of them counts as "our own document printed this". */
+  foreignIds: readonly string[];
+  apply: boolean;
+  cause: string;
+  ruleId: string;
+  sameValue: (a: string, b: string) => boolean;
+}
+
+/** rowKey -> column (property name) -> the values printed. */
+type Printed = Map<string, Map<string, string[]>>;
+
+function printedBy(receipts: Row[]): Map<string, Printed> {
+  const out = new Map<string, Printed>();
+  for (const r of receipts) {
+    if (r.value == null) continue;
+    const [table, key, field] = [String(r.table_name), String(r.row_key), String(r.field_name)];
+    const rows = out.get(table) ?? out.set(table, new Map()).get(table)!;
+    const fields = rows.get(key) ?? rows.set(key, new Map()).get(key)!;
+    fields.set(field, [...(fields.get(field) ?? []), String(r.value)]);
+  }
+  return out;
+}
+
+const asText = (v: unknown): string => (typeof v === 'object' ? JSON.stringify(v) : String(v));
+
+export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: ForeignTableClearContext): Promise<ForeignTableClearResult> {
+  const { ipoId, documentId, apply, cause } = ctx;
+  const result: ForeignTableClearResult = { cleared: [], held: [], laterSource: [], ownDocumentAgrees: [], unproven: [], reopenedPlanRows: 0 };
+  const foreignIds = ctx.foreignIds.join(',');
+  const foreign = printedBy(
+    rowsOf(await tx.execute(sql`SELECT table_name, row_key, field_name, value FROM document_field_receipts WHERE document_id = ${documentId}::uuid AND row_key <> ''`))
+  );
+  const own = printedBy(
+    rowsOf(
+      await tx.execute(sql`
+        SELECT r.table_name, r.row_key, r.field_name, r.value
+          FROM document_field_receipts r JOIN documents d ON d.id = r.document_id
+         WHERE d.ipo_id = ${ipoId}::uuid AND d.is_active IS NOT FALSE AND r.row_key <> ''
+           AND NOT (r.document_id::text = ANY(string_to_array(${foreignIds}, ',')))`)
+    )
+  );
+  const retire = (tableName: string, where: SQL) =>
+    tx.execute(sql`
+      WITH gone AS (
+        DELETE FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = ${tableName} AND ${where} RETURNING *)
+      INSERT INTO field_sources_retired (ipo_id, table_name, row_key, field_name, source, record, retired_reason)
+      SELECT g.ipo_id, g.table_name, g.row_key, g.field_name, g.source, to_jsonb(g), ${cause} FROM gone g`);
+  const recordFailure = (tableName: string, field: string, rowKey: string, value: string) =>
+    tx.execute(sql`
+      INSERT INTO field_extraction_failures
+        (ipo_id, table_name, field_name, row_key, document_id, document_sha256, rule_id, rank_attempted, extracted_value, cause)
+      VALUES (${ipoId}::uuid, ${tableName}, ${field}, ${rowKey}, ${documentId}::uuid, ${ctx.documentSha256},
+              ${ctx.ruleId}, 'DRHP', ${value.slice(0, 2000)}, ${cause})`);
+
+  for (const t of FOREIGN_CHILD_TABLES) {
+    const name = sql.identifier(t.name);
+    const stored = rowsOf(await tx.execute(sql`SELECT t.id, to_jsonb(t) AS r FROM ${name} t WHERE t.ipo_id = ${ipoId}::uuid ORDER BY t.id FOR UPDATE`));
+    if (stored.length === 0) continue;
+    const provenance = rowsOf(
+      await tx.execute(sql`
+        SELECT row_key, field_name, source::text AS source, data_lineage->>'documentId' AS document_id
+          FROM field_sources WHERE ipo_id = ${ipoId}::uuid AND table_name = ${t.name}`)
+    );
+    const listRecords = provenance.filter((p) => p.row_key === '');
+    const namesDocument = listRecords.some((p) => p.document_id === documentId);
+    const printedRows = foreign.get(t.name);
+    if (!printedRows) {
+      if (namesDocument) result.unproven.push(`${t.name}: ${stored.length} row(s), the document printed no per-row record`);
+      continue;
+    }
+    // A list another source rewrote (a Chittorgarh or admin set) is that source's now.
+    const rewrittenBy = listRecords.find((p) => p.field_name === 'rows' && p.source !== 'DRHP')?.source;
+    const tableHold = (await lockAndReadFieldHolds(tx, [ipoId], t.name)).get(ipoId);
+    let changedRows = 0;
+    let unproven = 0;
+
+    for (const s of stored) {
+      const row = s.r as Row;
+      const key = t.rowKey(row);
+      const printed = key === null ? undefined : printedRows.get(key);
+      if (key === null || !printed) continue;
+      const label = `${t.name}[${key}]`;
+
+      const matched: string[] = [];
+      let differs = 0;
+      for (const [field, values] of printed) {
+        const column = t.columns[field];
+        const current = column ? row[column.name] : null;
+        if (current == null) continue;
+        if (values.some((v) => ctx.sameValue(v, asText(current)))) matched.push(field);
+        else differs += 1;
+      }
+      if (matched.every((f) => NOT_A_VALUE.has(f)) && differs === 0) continue;
+
+      const rowHold = (await lockAndReadFieldHolds(tx, [ipoId], protectionTableName(t.name, key))).get(ipoId);
+      const keyed = provenance.filter((p) => p.row_key === key);
+      const adminRow = [...keyed, ...listRecords].some((p) => p.source === 'ADMIN');
+      if (!tableHold || !rowHold || tableHold.hidden || tableHold.protectedFields.size > 0 || rowHold.protectedFields.size > 0 || adminRow) {
+        result.held.push(label);
+        continue;
+      }
+      if (rewrittenBy) {
+        result.laterSource.push(label);
+        continue;
+      }
+
+      const ownRow = own.get(t.name)?.get(key);
+      const ownAgrees = (field: string): boolean =>
+        (ownRow?.get(field) ?? []).some((v) => ctx.sameValue(v, asText(row[t.columns[field].name])));
+      const laterSourced = (field: string): boolean => keyed.some((p) => p.field_name === field && p.source !== 'DRHP');
+      const blankable = matched.filter((f) => !NOT_A_VALUE.has(f) && !t.columns[f].notNull && !ownAgrees(f) && !laterSourced(f));
+      if (matched.some((f) => !NOT_A_VALUE.has(f) && laterSourced(f))) result.laterSource.push(label);
+
+      let removeRow = false;
+      if (t.kind === 'list' && !ownRow) {
+        // The whole row is the foreign document's only while it still holds everything that document printed.
+        if (differs > 0 || keyed.some((p) => p.source !== 'DRHP')) {
+          unproven += 1;
+          continue;
+        }
+        removeRow = true;
+      } else if (blankable.length === 0) {
+        if (matched.some((f) => !NOT_A_VALUE.has(f) && ownAgrees(f))) result.ownDocumentAgrees.push(label);
+        continue;
+      } else if (t.kind === 'cells') {
+        const left = Object.entries(t.columns).filter(
+          ([field, c]) => !c.notNull && !NOT_A_VALUE.has(field) && !blankable.includes(field) && row[c.name] != null
+        );
+        removeRow = left.length === 0;
+      }
+
+      changedRows += 1;
+      if (removeRow) {
+        result.cleared.push(label);
+        if (!apply) continue;
+        await tx.execute(sql`DELETE FROM ${name} WHERE id = ${String(s.id)}::uuid`);
+        await recordFailure(t.name, 'rows', key, JSON.stringify(row));
+        await retire(t.name, sql`row_key = ${key}`);
+      } else {
+        for (const field of blankable) result.cleared.push(`${label}.${field}`);
+        if (!apply) continue;
+        const columns = t.columns.updatedAt
+          ? sql`, ${sql.identifier(t.columns.updatedAt.name)} = now()`
+          : sql``;
+        const sets = sql.join(blankable.map((f) => sql`${sql.identifier(t.columns[f].name)} = NULL`), sql`, `);
+        await tx.execute(sql`UPDATE ${name} SET ${sets}${columns} WHERE id = ${String(s.id)}::uuid`);
+        for (const field of blankable) {
+          await recordFailure(t.name, field, key, asText(row[t.columns[field].name]));
+          await retire(t.name, sql`row_key = ${key} AND field_name = ${field}`);
+        }
+      }
+    }
+
+    if (unproven > 0) result.unproven.push(`${t.name}: ${unproven} row(s) changed since the document wrote them`);
+    if (!apply || changedRows === 0) continue;
+    // The list's own record ('rows', or the valuation pricing event) still names the foreign document.
+    await retire(t.name, sql`row_key = '' AND data_lineage->>'documentId' = ${documentId}`);
+    const reopened = await tx.execute(sql`
+      UPDATE ipo_field_plan
+         SET state = 'PENDING', next_due_at = now(), reason_code = NULL, cause = ${cause}, updated_at = now()
+       WHERE ipo_id = ${ipoId}::uuid AND table_name = ${t.name} AND state <> 'PENDING'
+      RETURNING id`);
+    result.reopenedPlanRows += reopened.rows.length;
+  }
+  return result;
+}
