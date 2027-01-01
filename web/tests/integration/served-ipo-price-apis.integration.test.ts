@@ -4,11 +4,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { NextRequest } from 'next/server';
-import { Pool } from 'pg';
-import { drizzle } from 'drizzle-orm/node-postgres';
 import { like } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
-import { configureUtcTimestampParsing } from '@ipodhan/shared/db';
+import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 
 const PREFIX = 'Quoteapi Fixture';
@@ -26,18 +24,12 @@ const CASES: Case[] = [
   { key: 'stopped', listedDaysAgo: 200, readDaysAgo: 150, price: null, gain: null },
 ];
 
-let pool: Pool;
-let db: ReturnType<typeof drizzle>;
-
 async function cleanup() {
   await db.delete(schema.ipos).where(like(schema.ipos.companyName, `${PREFIX}%`));
   await getRedisClient().flushdb();
 }
 
 beforeAll(async () => {
-  configureUtcTimestampParsing();
-  pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 2, options: '-c timezone=UTC' });
-  db = drizzle(pool, { schema });
   await cleanup();
   for (const c of CASES) {
     const readAt = ago(c.readDaysAgo);
@@ -54,7 +46,7 @@ beforeAll(async () => {
     } as never);
   }
 });
-afterAll(async () => { await cleanup(); await pool.end(); });
+afterAll(cleanup);
 
 type Row = Record<string, unknown> & { slug: string };
 const get = (path: string) => new NextRequest(`http://localhost${path}`);
