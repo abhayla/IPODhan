@@ -6,7 +6,8 @@ run-name: Release brief ${{ inputs.candidate }}
 # audit-readings.yml and reads their results. It never deploys: deploy-linux.yml stays the only door, with its own gates.
 # A runner cannot read the tracker and this repository is public, so no tracker file is ever sent here: the checks
 # that need one read INPUT MISSING, and this run alone never says GO-READY. It runs with no thread alive; the release
-# thread later finishes it off GitHub with `release-brief.mjs --complete <this run's artifact>`.
+# thread later finishes it off GitHub with `release-brief.mjs --complete <this run's id>`: a cloud thread cannot
+# download the artifact, so the result is also printed into the job log.
 # Dispatch with candidate = the sha staging serves and ref = a branch whose head is that sha.
 # It waits on runs of the self-hosted runner, so it runs on a GitHub-hosted runner (waiting there blocks nothing).
 on:
@@ -70,6 +71,9 @@ jobs:
           node scripts/ci/release-brief.mjs "${args[@]}" || code=$?
           [ -f release-brief/brief.md ] && head -c 900000 release-brief/brief.md >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
+      - name: Print the result into the job log (a cloud thread reads it from there)
+        if: always() && hashFiles('release-brief/checks.json') != ''
+        run: node scripts/ci/release-brief.mjs --pack release-brief
       - uses: actions/upload-artifact@v4
         if: always()
         with:

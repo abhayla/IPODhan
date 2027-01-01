@@ -1,11 +1,12 @@
 import test from 'node:test';
+import { randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd, valuesCheck, judgeDataRun, dataRunCheck } from '../release-brief.mjs';
+import { api, codeTests, auditBroken, auditProdFailures, auditReadings, failureSize, check, compareFailures, guardLines, isDocPath, runMatches, isTestPath, renderBrief, overlapLines, reviewGaps, verdict, stageRefusal, judgeCi, judgeLiveValues, queueBusy, preflightCheck, completeRefusal, finishChecks, slotRun, judgeSaved, needsFreshPreflight, auditProd, valuesCheck, judgeDataRun, dataRunCheck, RESULT_LIMIT, fetchResult, packResult, unpackResult } from '../release-brief.mjs';
 import { exportProblem, readReviews, staleExportWarning } from '../release-reviews.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, releaseSinceIso, prOfSubject, pullsInRelease, overlaps, readCommits, releaseShas, isReverted } from '../release-overlap.mjs';
 import { judgeTests } from '../release-d178.mjs';
@@ -956,4 +957,59 @@ test('data run check: a shadow starts nothing and passes over production reading
   };
   const got = await dataRunCheck(dataRunDeps(fake, { get, shadow: true, start: async () => assert.fail('a shadow starts no workflow') }));
   assert.equal(got.status, 'PASS', got.lines.join());
+});
+
+// ---- the result travels in the job log (W14-03): a cloud thread cannot download a run's artifact ----
+const SAVED = { candidate: 'c'.repeat(40), run: '123', checks: [{ name: 'Rollback', status: 'PASS', lines: ['Rs 500 ₹ धन', randomBytes(600).toString('hex')] }] };
+const packed = () => packResult(JSON.stringify(SAVED), {});
+const asLog = (text) => `\uFEFF2027-01-01T03:48:00.0000000Z ##[group]Run node scripts/ci/release-brief.mjs --pack release-brief\n${text.split('\n').map((l) => `2027-01-01T03:48:01.0000000Z ${l}`).join('\r\n')}\n`;
+
+test('a packed result is read back whole from a job log', () => {
+  assert.deepEqual(JSON.parse(unpackResult(asLog(packed()))), SAVED);
+});
+
+test('a cut, altered, missing or doubled result is refused', () => {
+  const lines = packed().split('\n');
+  const dropped = [lines[0], ...lines.slice(2)].join('\n');
+  const noEnd = lines.slice(0, -1).join('\n');
+  const altered = [...lines.slice(0, -1), lines.at(-1).replace(/.$/, (c) => (c === '0' ? '1' : '0'))].join('\n');
+  assert.ok(lines.length > 3, 'the sample must span more than one data line');
+  for (const bad of [dropped, noEnd, altered]) assert.throws(() => unpackResult(asLog(bad)), /cut or altered/);
+  assert.throws(() => unpackResult(asLog('no result here')), /holds no result/);
+  assert.throws(() => unpackResult(asLog(`${packed()}\n${packed()}`)), /cut or altered/);
+});
+
+test('a result over the size limit or holding a secret is never printed', () => {
+  assert.throws(() => packResult(JSON.stringify({ x: randomBytes(RESULT_LIMIT).toString('base64') }), {}), /size limit/);
+  for (const secret of [`ghs_${'a1'.repeat(18)}`, 'postgres://app:hunter22@db:5432/x']) { // secret-scan:allow
+    assert.throws(() => packResult(JSON.stringify({ lines: [secret] }), {}), /secret/);
+  }
+  assert.throws(() => packResult(JSON.stringify({ lines: ['tok-abcdefgh'] }), { GH_TOKEN: 'tok-abcdefgh' }), /secret/);
+});
+
+const RUN = { repository: { full_name: 'abhayla/IPODhan' }, head_repository: { full_name: 'abhayla/IPODhan' }, path: '.github/workflows/release-brief.yml', event: 'workflow_dispatch', status: 'completed', head_branch: 'main', head_sha: 'a'.repeat(40) };
+const github = (run, log = asLog(packed())) => async (path) => {
+  if (path === 'actions/runs/123') return run;
+  if (path.startsWith('actions/runs/123/jobs')) return { jobs: [{ id: 9, name: 'Release brief' }] };
+  assert.equal(path, 'actions/jobs/9/logs');
+  return log;
+};
+
+test('--complete <run id> reads the result of a finished run of this workflow', async () => {
+  assert.deepEqual(await fetchResult('123', { get: github(RUN), head: 'b'.repeat(40) }), SAVED);
+  // A branch run is read only by the checkout of that very commit: other code could have written any verdict.
+  const branch = { ...RUN, head_branch: 'claude/x' };
+  assert.deepEqual(await fetchResult('123', { get: github(branch), head: branch.head_sha }), SAVED);
+  await assert.rejects(fetchResult('123', { get: github(branch), head: 'b'.repeat(40) }), /not started on main/);
+});
+
+test('--complete <run id> refuses another workflow, another repository, an unfinished run and another run’s result', async () => {
+  const head = 'b'.repeat(40);
+  for (const [run, why] of [
+    [{ ...RUN, path: '.github/workflows/test.yml' }, /another workflow/],
+    [{ ...RUN, head_repository: { full_name: 'x/y' } }, /another repository/],
+    [{ ...RUN, event: 'push' }, /not started by hand/],
+    [{ ...RUN, status: 'in_progress' }, /has not ended/],
+  ]) await assert.rejects(fetchResult('123', { get: github(run), head }), why);
+  await assert.rejects(fetchResult('123', { get: github(RUN, asLog(packResult(JSON.stringify({ ...SAVED, run: '7' }), {}))), head }), /of run 7/);
 });

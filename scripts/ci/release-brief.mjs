@@ -33,7 +33,9 @@
 //             for nothing. Writes <out>/stage1.json. Exit 0 = passed.
 // Run by release-brief.yml (requirement 14.5) it has no tracker file and the repository is public, so none is sent:
 // those checks read INPUT MISSING there. The thread finishes that run here, where the files stay:
-//   --complete <folder of the run's artifact> --reviews ... [--known-red ...] [--tests-prod ...] [--live-values ...]
+//   --complete <run id> --reviews ... [--known-red ...] [--tests-prod ...] [--live-values ...]
+// A cloud thread cannot download a run's artifact, so the run also prints its result into its job log
+// (--pack <out dir>, size-limited and checksummed) and the run id reads it back; a folder of the artifact works too.
 // It judges again only what the run could not, and keeps every other result as the run wrote it.
 //   --stage 2 --stage1 <out>/stage1.json   once the version is on the test site. Refuses unless stage 1 passed for
 //             this version within 24 h. Its brief carries stage 1's results and is the one the release review reads.
@@ -44,10 +46,12 @@
 //             Values that went blank are listed to look at. Before a live data run has finished since the deploy it
 //             gives no values. Exit 0 = passed, 1 = go back, 2 = no result (run again), 3 = values went blank.
 import { execFile, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { findPassingPreflight } from '../deploy/preflight-gate.mjs';
 import { assertUnitsListed, attributeFiles, closedPullsSince, isAncestor, isExemptBody, isReverted, overlaps, pullsInRelease, readCommits, releaseShas, releaseSinceIso } from './release-overlap.mjs';
 import { comparisonRed, judge, readKnownRed } from './release-known-red.mjs';
@@ -349,6 +353,60 @@ export async function finishChecks(saved, again, rejudge = []) {
     out.push(redo && again[c.name] ? await again[c.name](c) : c);
   }
   return out;
+}
+
+// ---- the result in the job log ----
+
+const RESULT = 'RELEASE-RESULT';
+export const RESULT_LIMIT = 1_000_000; // characters in the log
+const SECRET = /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|[a-z+]+:\/\/[^\s/:"'@]+:[^\s/"'@]+@|-----BEGIN [A-Z ]*PRIVATE KEY/;
+const digest = (text) => createHash('sha256').update(text).digest('hex');
+
+/** checks.json as log lines. The log is public, so a value that looks like a secret stops it. */
+export function packResult(json, env = process.env) {
+  if (SECRET.test(json) || (env.GH_TOKEN && json.includes(env.GH_TOKEN))) throw new Error('the result looks like it holds a secret: not printed');
+  const body = gzipSync(json).toString('base64');
+  if (body.length > RESULT_LIMIT) throw new Error(`the result is ${body.length} characters, over the size limit ${RESULT_LIMIT}: not printed`);
+  return [`${RESULT} BEGIN ${body.length}`, ...body.match(/.{1,200}/g).map((b) => `${RESULT} ${b}`), `${RESULT} END ${digest(json)}`].join('\n');
+}
+
+export function unpackResult(log) {
+  const lines = [...log.matchAll(/^\uFEFF?(?:\d{4}-\d\d-\d\dT[\d:.]+Z )?RELEASE-RESULT (.+?)\r?$/gm)].map((m) => m[1]);
+  if (!lines.length) throw new Error('the job log holds no result');
+  const size = /^BEGIN (\d+)$/.exec(lines[0])?.[1];
+  const sum = /^END ([0-9a-f]{64})$/.exec(lines.at(-1))?.[1];
+  const body = lines.slice(1, -1).join('');
+  const refused = () => new Error('the result in the job log is cut or altered');
+  if (!size || !sum || body.length !== Number(size) || body.length > RESULT_LIMIT) throw refused();
+  let json;
+  try {
+    json = gunzipSync(Buffer.from(body, 'base64'), { maxOutputLength: 50 * RESULT_LIMIT }).toString('utf8');
+  } catch {
+    throw refused();
+  }
+  if (digest(json) !== sum) throw refused();
+  return json;
+}
+
+// A run of other code could print any verdict: only main's runs, or a run of the very commit doing the reading.
+function runRefusal(run, head) {
+  if (run.repository?.full_name !== REPO || run.head_repository?.full_name !== REPO) return 'it is from another repository';
+  if (run.path !== '.github/workflows/release-brief.yml') return `it is a run of another workflow (${run.path})`;
+  if (run.event !== 'workflow_dispatch') return `it was not started by hand (${run.event})`;
+  if (run.status !== 'completed') return `it has not ended (${run.status})`;
+  if (run.head_branch !== 'main' && run.head_sha !== head) return `it was not started on main (${run.head_branch})`;
+  return null;
+}
+
+export async function fetchResult(runId, { get = api, head }) {
+  const why = runRefusal(await get(`actions/runs/${runId}`), head);
+  if (why) throw new Error(`run ${runId} is refused: ${why}`);
+  const { jobs } = await get(`actions/runs/${runId}/jobs?per_page=50`);
+  const job = jobs.find((j) => j.name === 'Release brief');
+  if (!job) throw new Error(`run ${runId} has no Release brief job`);
+  const saved = JSON.parse(unpackResult(await get(`actions/jobs/${job.id}/logs`, { text: true })));
+  if (saved.run !== String(runId)) throw new Error(`run ${runId} printed the result of run ${saved.run}`);
+  return saved;
 }
 
 // ---- collectors ----
@@ -1074,6 +1132,7 @@ async function guarded(name, fn) {
 async function main() {
   const { values: args } = parseArgs({
     options: {
+      pack: { type: 'string' },
       candidate: { type: 'string' }, ref: { type: 'string', default: 'main' }, 'prod-sha': { type: 'string' },
       shadow: { type: 'boolean', default: false }, since: { type: 'string' }, out: { type: 'string', default: 'release-brief' },
       reviews: { type: 'string', multiple: true, default: [] }, 'known-red': { type: 'string' },
@@ -1084,6 +1143,10 @@ async function main() {
       'after-live': { type: 'string' }, complete: { type: 'string' }, 'values-before': { type: 'string' }, 'stage1-off-github': { type: 'boolean', default: false }, 'state-current': { type: 'string' },
     },
   });
+  if (args.pack) {
+    console.log(packResult(readFileSync(`${args.pack}/checks.json`, 'utf8')));
+    return;
+  }
   const { stage } = args;
   if (stage !== undefined && !['1', '2'].includes(stage)) {
     console.error('--stage is 1 or 2');
@@ -1100,7 +1163,10 @@ async function main() {
     process.exit(2);
   }
   const { shadow } = args;
-  const saved = args.complete ? readJson(`${args.complete}/checks.json`) : null;
+  const runId = /^\d+$/.test(args.complete ?? '') && !existsSync(args.complete) ? args.complete : null;
+  let saved = null;
+  if (runId) saved = await fetchResult(runId, { head: git(['rev-parse', 'HEAD']) });
+  else if (args.complete) saved = readJson(`${args.complete}/checks.json`);
   // A completion is the stage of the run it finishes, whatever was typed.
   const runStage = saved ? saved.stage : stage;
   const started = new Date();
