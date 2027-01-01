@@ -3973,6 +3973,11 @@ def _emit_group_holding(page_texts, emit, doc_type, holding, why):
         emit.null("promoter_group_holding_pre_pct", why or "no_post_issue_holding_in_the_table")
     else:
         emit.put("promoter_group_holding_pre_pct", pre, answer["pre_page"], "shareholding_adds_to_100", (True, "%s" % pre))
+    held = answer["pre_shares"]
+    if held is not None and held >= MIN_PROMOTER_SHARES:
+        # Same basis as the advert's total: promoters and promoter group, beside the percentage above.
+        emit.put("promoter_shares_held", int(held), answer["pre_page"], "holding_count_makes_the_percentage",
+                 (True, "%d of %d shares" % (held, counts["shares_pre_issue"])))
     name = "promoter_group_holding_post_pct"
     if answer["state"] == "REFUSED" and holding:
         # The holding table beside it must not print the refused figure either (same list as emitted).
