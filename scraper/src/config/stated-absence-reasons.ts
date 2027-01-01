@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs';
  * widened to a pattern-miss reason (`*_not_in_document`, `*_not_found`).
  */
 interface StatedAbsenceConfig {
-  reasons: { reason: string; emittedBy: string; printedStatement: string }[];
+  reasons: { reason: string; emittedBy: string; printedStatement: string; nothingToState?: boolean }[];
 }
 
 const CONFIG = JSON.parse(
@@ -20,6 +20,11 @@ const CONFIG = JSON.parse(
 
 export const STATED_ABSENCE_REASONS: ReadonlySet<string> = new Set(
   CONFIG.reasons.map((entry) => entry.reason)
+);
+
+/** Stated reasons that mean there is nothing to state, rather than something left out. */
+export const NOTHING_TO_STATE_REASONS: ReadonlySet<string> = new Set(
+  CONFIG.reasons.filter((entry) => entry.nothingToState).map((entry) => entry.reason)
 );
 
 export function isStatedAbsenceReason(reason: unknown): boolean {
