@@ -108,11 +108,11 @@ export function DocumentList({ documents }: DocumentListProps) {
               key={doc.id}
               className="flex flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between"
             >
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+              <div className="flex min-w-0 items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
                   <FileText className="h-5 w-5 text-primary" />
                 </div>
-                <div className="flex-1">
+                <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <h4 className="font-semibold">
                     {getDocumentTypeLabel(doc.type)}
                   </h4>
