@@ -197,6 +197,9 @@ export interface FilingExtraction {
   fields: Record<string, ExtractedField>;
 }
 
+/** ipo_intermediaries roles a price band advert prints and a prospectus often does not; BRLM and registrar follow `ipos`. */
+const ADVERT_PRINTED_ROLES: ReadonlySet<string> = new Set([...BANK_ROLES, 'SYNDICATE', 'SUB_SYNDICATE']);
+
 export type FilingDocType = 'PRICE_BAND_AD' | 'RHP' | 'DRHP' | 'PROSPECTUS';
 
 export interface PersistFilingOptions {
@@ -1431,6 +1434,44 @@ export async function persistFilingExtraction(
       );
       return undefined;
     }
+  };
+
+  /**
+   * The price band adverts of the offering on the page now. A cancelled offering that is filed again on the same
+   * page has a new window or band (§2.9), so an advert counts only when its printed open date and price cap do not
+   * differ from the stored ones and at least one of them confirms.
+   */
+  const advertsOfThisOffering = async (): Promise<Set<string>> => {
+    const stored: Record<string, string | null> = {
+      openDate: toIsoOrUndefined(existing.openDate) ?? null,
+      priceRangeMax: existing.priceRangeMax == null ? null : normalizeReceiptValue(Number(existing.priceRangeMax)),
+    };
+    const confirmed = new Map<string, boolean>();
+    for (const r of (await tableReceipts('ipos')) ?? []) {
+      const id = r.document.documentId;
+      if (!id || r.document.docType !== 'PRICE_BAND_AD' || r.value == null || stored[r.fieldName] == null) continue;
+      confirmed.set(id, (confirmed.get(id) ?? true) && r.value === stored[r.fieldName]);
+    }
+    return new Set([...confirmed].filter(([, same]) => same).map(([id]) => id));
+  };
+
+  /**
+   * The stored bank and syndicate rows a prospectus read must not remove: its role is one this read carries no row
+   * of, and a text-layer read of this offering's price band advert printed the row. A row only a scanned page gave
+   * is not kept, because a blank is better than a garbled name.
+   */
+  const advertOnlyIntermediaries = async (rolesRead: ReadonlySet<string>): Promise<IpoIntermediaryInsert[]> => {
+    if (options.docType !== 'PROSPECTUS') return [];
+    const adverts = await advertsOfThisOffering();
+    const printedByText = new Set(
+      ((await tableReceipts('ipo_intermediaries')) ?? [])
+        .filter((r) => r.fieldName === 'name' && r.sourceText === 'TEXT' && adverts.has(r.document.documentId ?? ''))
+        .map((r) => r.rowKey)
+    );
+    if (printedByText.size === 0) return [];
+    return ((await deps.intermediaries.listByIpo?.(ipoId)) ?? [])
+      .filter((r) => ADVERT_PRINTED_ROLES.has(r.role) && !rolesRead.has(r.role) && printedByText.has(`${r.role}:${r.normalizedName}`))
+      .map(({ id: _id, createdAt: _c, updatedAt: _u, ...row }) => row);
   };
 
   /** The value the checked Chittorgarh fill marked on a cell (D94), or null. */
@@ -4634,9 +4675,13 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
-    // The share cost only an advert printed is carried onto the RHP's fuller list, never written away.
-    if (options.docType === 'RHP') {
-      const advertWaca = (await tableReceipts('promoters'))?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD');
+    // The share cost only an advert printed is carried onto the RHP's or prospectus's list, never written away.
+    if (options.docType === 'RHP' || options.docType === 'PROSPECTUS') {
+      const thisOffering = options.docType === 'PROSPECTUS' ? await advertsOfThisOffering() : null;
+      const advertWaca = (await tableReceipts('promoters'))
+        ?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD')
+        .filter((r) => thisOffering === null || thisOffering.has(r.document.documentId ?? ''))
+        .sort((a, b) => Number(b.sourceText === 'TEXT') - Number(a.sourceText === 'TEXT'));
       rows.forEach((row, i) => {
         row.waca ??= advertWaca?.find((r) => r.rowKey === namesWithKeys[i].key)?.value ?? null;
       });
@@ -5120,7 +5165,11 @@ export async function persistFilingExtraction(
           ['name', 'role', 'sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'],
           ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
         );
-        await deps.intermediaries.replaceForIpo(ipoId, intermediariesWithKey);
+        await deps.intermediaries.replaceForIpo(ipoId, [
+          ...intermediariesWithKey,
+          // Not consolidated above: a kept row's provenance stays with the advert that printed it.
+          ...(await advertOnlyIntermediaries(new Set(intermediariesWithKey.map((row) => row.role)))),
+        ]);
         await trackField('ipo_intermediaries', 'rows');
       }
       bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
