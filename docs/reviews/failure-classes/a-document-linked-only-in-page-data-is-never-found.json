@@ -1,0 +1,10 @@
+{
+  "class_id": "a document linked only in the verifier page's data is never found",
+  "feature": "offer document discovery",
+  "symptom": "an IPO page shows no offer document although the Chittorgarh page carries an official exchange or SEBI link: the verifier read anchor links only, and the link stood only in the page's embedded JSON fields.",
+  "first_seen": "2027-01-01 -- E-nexa-documents-missing: Nexa Defence (NSE SME), NSE draft linked only in prospectus_drhp.",
+  "fix_prs": "PR 2622 (live path: extractVerifierLinks reads anchors and page data). No stored-row repair: a due document row is asked again on its ladder.",
+  "detection_check": "regression test in document-discovery-third-party-copy.test.ts (official links in the Chittorgarh page data); no production check compares a current IPO's shown documents with the links its verifier page carries.",
+  "status": "partly-guarded",
+  "spec_ref": ["§2.2.1"]
+}
