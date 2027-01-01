@@ -1013,3 +1013,37 @@ test('--complete <run id> refuses another workflow, another repository, an unfin
   ]) await assert.rejects(fetchResult('123', { get: github(run), head }), why);
   await assert.rejects(fetchResult('123', { get: github(RUN, asLog(packResult(JSON.stringify({ ...SAVED, run: '7' }), {}))), head }), /of run 7/);
 });
+
+// ---- the secret guard of the printed result (review 20270101-R-W14-03-1, W2 and W3); every value here is invented ----
+const SHAPES = [
+  ['a dotted ghs_ token', `ghs_12345_${'eyJhbGciOi'.repeat(2)}.${'eyJpc3Mi'.repeat(2)}.c2lnbmF0dXJl`, 'GitHub token'],
+  ['a redis URL with only a password', 'redis://:inventedpw@cache.invalid:6379/0', 'URL with a password'], // secret-scan:allow
+  ['a URL with an upper-case scheme', 'POSTGRESQL://app:inventedpw@db.invalid:5432/x', 'URL with a password'], // secret-scan:allow
+];
+for (const [shape, value, kind] of SHAPES) {
+  test(`the result is not printed with ${shape}, and the refusal never repeats it`, () => {
+    const json = JSON.stringify({ checks: [{ lines: ['fine', `said: ${value}`] }] });
+    assert.throws(() => packResult(json, {}), (err) => {
+      assert.equal(err.message, `the result looks like it holds a secret (${kind} at checks[0].lines[1]): not printed`);
+      return true;
+    });
+  });
+}
+
+test('a secret in a key names the place without the key, and a broken file is not quoted', () => {
+  const token = `ghp_${'q7'.repeat(18)}`;
+  assert.throws(() => packResult(JSON.stringify({ failures: { [token]: 1 } }), {}), (err) => /GitHub token at a key of failures\)/.test(err.message) && !err.message.includes(token));
+  assert.throws(() => packResult(`{"x":"${token}`, {}), (err) => /not JSON/.test(err.message) && !err.message.includes('q7q7'));
+});
+
+test('the guard stays fast on a very long lowercase run', () => {
+  const started = performance.now();
+  packResult(JSON.stringify({ x: 'a'.repeat(300_000) }), {});
+  assert.ok(performance.now() - started < 3000, `took ${Math.round(performance.now() - started)} ms`);
+});
+
+test('the workflow step that prints the result is given the run token', () => {
+  const yml = readFileSync(fileURLToPath(new URL('../../../.github/workflows/release-brief.yml', import.meta.url)), 'utf8');
+  const step = yml.split(/\n      - /).find((s) => s.includes('--pack release-brief'));
+  assert.match(step, /env:\n\s+GH_TOKEN: \$\{\{ github\.token \}\}/);
+});

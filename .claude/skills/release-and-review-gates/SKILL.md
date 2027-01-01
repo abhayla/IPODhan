@@ -72,10 +72,11 @@ file goes there, and the run alone never says GO-READY.
 
 1. `gh workflow run release-brief.yml --ref main -f candidate=<C> -f ref=<branch at C> -f stage=<empty|1|2>`.
    Checks that need the review records, the old red list, the test lists or the live-values report read INPUT MISSING.
-2. Later, in any thread: `gh run download <run id> -D <run>` and
-   `node scripts/ci/release-brief.mjs --complete <run>/release-brief-<C> --values-before <before.json> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... --state-current ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
+2. Later, in any thread (the run prints its result into its job log, so no artifact download is needed):
+   `node scripts/ci/release-brief.mjs --complete <run id> --values-before <before.json> --candidate <C> --ref <branch at C> --reviews ... --known-red ... --tests-prod ... --tests-candidate ... --last-old-tests ... --state-current ... [--live-values <lv.json>] [--stage1 <dir>/stage1.json] --out <dir>`.
    Only what the run could not judge is judged again; the rest stays as the run wrote it. It refuses when live or the
-   test site moved, the run is another version's or a shadow's, or it is over 24 h old. Stage 1 finished this way
+   test site moved, the run is another version's or a shadow's, or it is over 24 h old. A run not started with
+   `--ref main` is read only from a checkout of its own commit. Stage 1 finished this way
    writes `stage1.json`; finishing a stage 2 run needs it (`--stage1`).
 
 A candidate whose `ci.yml` run skipped Build or Lighthouse reads CI FAIL: run `ci.yml` on a version that has them run

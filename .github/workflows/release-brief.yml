@@ -73,6 +73,8 @@ jobs:
           exit "$code"
       - name: Print the result into the job log (a cloud thread reads it from there)
         if: always() && hashFiles('release-brief/checks.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }} # only so that --pack can refuse a result that holds it
         run: node scripts/ci/release-brief.mjs --pack release-brief
       - uses: actions/upload-artifact@v4
         if: always()

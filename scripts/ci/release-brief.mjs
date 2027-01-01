@@ -359,12 +359,40 @@ export async function finishChecks(saved, again, rejudge = []) {
 
 const RESULT = 'RELEASE-RESULT';
 export const RESULT_LIMIT = 1_000_000; // characters in the log
-const SECRET = /gh[pousr]_[A-Za-z0-9]{30,}|github_pat_\w{40,}|[a-z+]+:\/\/[^\s/:"'@]+:[^\s/"'@]+@|-----BEGIN [A-Z ]*PRIVATE KEY/;
+// Each scheme is bounded: an unbounded one is quadratic on a long run of letters.
+const SECRETS = [
+  ['GitHub token', /gh[pousr]_[\w.-]{30,}|github_pat_\w{40,}/],
+  ['URL with a password', /[a-z][a-z0-9+.-]{0,30}:\/\/[^\s/:"'@]*:[^\s/"'@]+@/i],
+  ['private key', /-----BEGIN [A-Z ]*PRIVATE KEY/],
+];
 const digest = (text) => createHash('sha256').update(text).digest('hex');
+
+// The kind and the place of the first secret, never its text: the refusal is printed into the same public log.
+function findSecret(value, token, at = '') {
+  const kindOf = (text) => (token && text.includes(token) ? 'the run token' : SECRETS.find(([, re]) => re.test(text))?.[0]);
+  if (typeof value === 'string') {
+    const kind = kindOf(value);
+    return kind ? `${kind} at ${at}` : null;
+  }
+  for (const [key, child] of Object.entries(value ?? {})) {
+    const keyKind = kindOf(key);
+    if (keyKind) return `${keyKind} at a key of ${at || 'the top level'}`;
+    const found = findSecret(child, token, Array.isArray(value) ? `${at}[${key}]` : at ? `${at}.${key}` : key);
+    if (found) return found;
+  }
+  return null;
+}
 
 /** checks.json as log lines. The log is public, so a value that looks like a secret stops it. */
 export function packResult(json, env = process.env) {
-  if (SECRET.test(json) || (env.GH_TOKEN && json.includes(env.GH_TOKEN))) throw new Error('the result looks like it holds a secret: not printed');
+  let parsed;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error('the result is not JSON: not printed'); // a parse error quotes the text
+  }
+  const found = findSecret(parsed, env.GH_TOKEN);
+  if (found) throw new Error(`the result looks like it holds a secret (${found}): not printed`);
   const body = gzipSync(json).toString('base64');
   if (body.length > RESULT_LIMIT) throw new Error(`the result is ${body.length} characters, over the size limit ${RESULT_LIMIT}: not printed`);
   return [`${RESULT} BEGIN ${body.length}`, ...body.match(/.{1,200}/g).map((b) => `${RESULT} ${b}`), `${RESULT} END ${digest(json)}`].join('\n');
