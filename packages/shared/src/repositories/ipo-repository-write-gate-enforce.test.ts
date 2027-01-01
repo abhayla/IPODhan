@@ -141,3 +141,17 @@ describe('repository writers name their source at the gate', () => {
     expect(counted()).toEqual(['ipo-repository.update|updateDocumentSourceHints']);
   });
 });
+
+// 4.1: a column the writer only carried over (left out of the SET by `omitKept`) is not a value of this write.
+describe('the gate judges the columns the write stores', () => {
+  beforeEach(() => resetShadowCounters());
+
+  it('counts no refusal for a carried column or the scrape time', async () => {
+    const { repo } = makeRepo();
+    const omitKept = (patch: Record<string, unknown>) => Object.fromEntries(Object.entries(patch).filter(([k]) => k !== 'lotSize' && k !== 'isin'));
+    await expect(
+      repo.updateReportingHolds('ipo-1', { lotSize: 50, isin: 'INE000A01001', lastScrapedAt: new Date(), faceValue: '10' } as never, { honourProtection: { source: 'DRHP' }, omitKept })
+    ).rejects.toThrow('Failed to update IPO');
+    expect(getShadowCounters()['ipo-repository.update|DRHP']).toMatchObject({ writes: 1, wouldRefuse: 1, byCode: { STATED_QUOTE_MISSING: 1 } });
+  });
+});

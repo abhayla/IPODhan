@@ -2939,6 +2939,8 @@ export async function persistFilingExtraction(
   let evidence: Record<string, FieldEvidence> = {};
   if (apply && iposFields.length > 0) {
     evidence = filingEvidence(extraction as FilingExtraction & PageTextCarrier, scraped);
+    // The About paragraph from `about_company` is not in the column list `filingEvidence` maps from.
+    if (textFacts.aboutEvidence && scraped.companyDescription === textFacts.about) evidence.companyDescription = textFacts.aboutEvidence;
     const documentGate = gateWrite({ door: 'filing-persister.persistFilingExtraction', source, evidence, winnerSource: winnerSourceForDocType(options.docType), ipoId, fields: scraped as Record<string, unknown>, onlyFields: iposFields, winnerCompare: winnerCompareFromRow(existing as unknown as Record<string, unknown>, undefined, deps.rankRulesDb) });
     if (documentGate.refused || documentGate.newFieldRefused) {
       if (documentGate.issues.some((i) => !i.field)) throw new WriteGateRefusedError('filing-persister.persistFilingExtraction', source, documentGate.issues);

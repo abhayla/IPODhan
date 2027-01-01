@@ -256,6 +256,19 @@ describe('persistFilingExtraction with the text switches', () => {
     expect(JSON.stringify(s.details.mock.calls)).toContain('Experienced promoters and professional management');
   });
 
+  // 4.1: the About paragraph taken from `about_company` is written with that field's own quote and page.
+  it('carries the quote and page of the About paragraph it saves', async () => {
+    const { deps } = makeDeps(ALL_ON);
+    const upsert = (await import('../../../src/services/data-persister.js')).upsertIPO as ReturnType<typeof vi.fn>;
+    upsert.mockClear();
+    const ex = extraction();
+    const about = (ex.fields as unknown as Record<string, { value: string; quote: string; page: number }>).about_company;
+    await persistFilingExtraction('ipo-id', ex, { docType: 'RHP', apply: true }, deps);
+    const [, written, , , , , options] = upsert.mock.calls[0] as unknown as [unknown, { companyDescription?: string }, unknown, unknown, unknown, unknown, { evidence?: Record<string, unknown> }];
+    expect(written.companyDescription).toBe(about.value);
+    expect(options.evidence?.companyDescription).toEqual({ quote: about.quote, page: about.page + 1 });
+  });
+
   it('saves none of them when off', async () => {
     const s = makeDeps(ALL_OFF);
     await persistFilingExtraction('ipo-id', extraction(), { docType: 'RHP', apply: true }, s.deps);

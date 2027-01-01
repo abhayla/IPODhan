@@ -1994,7 +1994,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       }
     }
     // D50: a door in `enforce` refuses here, before the transaction, so the stored row is untouched.
-    const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerSource: doorOption?.claim?.winnerSource, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
+    // Judge what this write stores: a column `omitKept` leaves out of the SET is not a value of this write.
+    const writtenFields = doorOption?.omitKept ? Object.keys(doorOption.omitKept(data as Record<string, unknown>)) : undefined;
+    const gate = gateWrite({ door: doorOption?.door ?? 'ipo-repository.update', writtenFields, source: doorOption?.claim?.source ?? source, ipoId: id, fields: data as Record<string, unknown>, evidence: doorOption?.claim?.evidence, provenance: doorOption?.claim?.provenance, winnerSource: doorOption?.claim?.winnerSource, winnerCompare: winnerCompareFromRow(storedForCompare, skipReason, inCallerTx ? undefined : (this.db as never)), skipWinnerCompare: compareSkipped });
     // D50: on the main merge door a refusal leaves out the bad fields and writes the rest.
     const gateDropped = gate.refused && doorOption?.door === 'ipo-repository.update:merge' ? fieldsToDrop(data as Record<string, unknown>, gate.issues) : null;
     if (gate.refused && !gateDropped) throw new WriteGateRefusedError(doorOption?.door ?? 'ipo-repository.update', source, gate.issues);

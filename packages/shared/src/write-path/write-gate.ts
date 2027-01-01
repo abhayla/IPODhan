@@ -48,6 +48,8 @@ export interface CandidateWrite {
   onlyFields?: readonly string[];
   /** Columns that are context, not claims. Skipped. */
   skipFields?: readonly string[];
+  /** The columns the write stores, when the door leaves some out. Only these are checked; the winner compare still sees all. */
+  writtenFields?: readonly string[];
   /** D48: URL and fetch time for every web/API column of this write. Falls back to the surrounding `withFetchProvenance` scope. */
   provenance?: FetchProvenance;
   /** Per-column quote and page, when the door has them. */
@@ -72,7 +74,7 @@ export interface GateVerdict {
 }
 
 // Bookkeeping columns the database or the writer sets itself; they carry no source claim.
-const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt']);
+const BOOKKEEPING_FIELDS: ReadonlySet<string> = new Set(['id', 'updatedAt', 'createdAt', 'lastScrapedAt']);
 
 // The rating is computed from stored columns (rating-service), so it is nobody's claim; its inputs carry the sources.
 // Only the computing door is exempt: any other source writing a rating still needs its own claim.
@@ -128,6 +130,7 @@ export function evaluateWrite(candidate: CandidateWrite): GateVerdict {
     if (candidate.source === RATING_SOURCE && RATING_FIELDS.has(field)) continue;
     if (candidate.onlyFields && !candidate.onlyFields.includes(field)) continue;
     if (candidate.skipFields?.includes(field)) continue;
+    if (candidate.writtenFields && !candidate.writtenFields.includes(field)) continue;
     const spec = value === null ? null : newFieldForDoorKey(field);
     if (spec && !isBlankClaim(value)) {
       // A FLAG is counted and logged like a REJECT, and never refused.
