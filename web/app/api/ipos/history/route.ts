@@ -205,6 +205,7 @@ export async function GET(request: NextRequest) {
         currentPriceLive: quotes.price,
         currentPriceAsOf: quotes.asOf,
         currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceIsHeld: quotes.isHeld ?? false,
         currentGainLive: quotes.gainPercent,
       };
     });

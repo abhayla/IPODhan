@@ -67,12 +67,12 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
   };
 
   // OD-246: a served quote carries the exchange's own time; with no servable quote the cell is blank.
-  const formatQuote = (num: number | null, asOf: string | null, isLast?: boolean) => {
+  const formatQuote = (num: number | null, asOf: string | null, isLast?: boolean, isHeld?: boolean) => {
     if (num === null || num === undefined) return '-';
     return (
       <>
         {formatNumber(num)}
-        <QuoteStamp asOf={asOf} isLast={isLast} />
+        <QuoteStamp asOf={asOf} isLast={isLast} isHeld={isHeld} />
       </>
     );
   };
@@ -240,8 +240,8 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                   {ipo.listingCloseExchange && <span className="block text-xs text-muted-foreground">From {ipo.listingCloseExchange}</span>}
                 </TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.listingDayGainPercent)}</TableCell>
-                <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf, ipo.currentPriceIsLast)}</TableCell>
-                <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf, ipo.currentPriceIsLast)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf, ipo.currentPriceIsLast, ipo.currentPriceBSEIsHeld)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf, ipo.currentPriceIsLast, ipo.currentPriceNSEIsHeld)}</TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.currentGainPercent)}</TableCell>
                 <TableCell className="text-right">{formatNumber(ipo.marketCap)}</TableCell>
               </TableRow>

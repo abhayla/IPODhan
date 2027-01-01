@@ -78,6 +78,7 @@ async function getSegmentPerformanceData(
         currentPrice: quotes.price,
         currentPriceAsOf: quotes.asOf,
         currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceIsHeld: quotes.isHeld ?? false,
         profitLoss: quotes.gainPercent,
         symbol: ipo.symbol ?? null,
         listingExchanges: ipo.listingExchanges ?? null,

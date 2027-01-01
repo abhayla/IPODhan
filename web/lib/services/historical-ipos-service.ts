@@ -62,6 +62,7 @@ export async function getHistoricalIPOsData(
         currentPriceLive: quotes.price,
         currentPriceAsOf: quotes.asOf,
         currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceIsHeld: quotes.isHeld ?? false,
         currentGainLive: quotes.gainPercent,
       };
     });

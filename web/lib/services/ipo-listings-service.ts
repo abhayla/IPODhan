@@ -45,6 +45,8 @@ export interface IPOListingData {
   /** OD-246: the exchange's own time of the served quote (ISO); null when no quote is served. */
   currentPriceAsOf: string | null;
   currentPriceIsLast?: boolean;
+  currentPriceBSEIsHeld?: boolean;
+  currentPriceNSEIsHeld?: boolean;
   currentPriceBSEAsOf: string | null;
   currentPriceNSEAsOf: string | null;
   currentGainPercent: number | null;

@@ -271,6 +271,7 @@ export type HistoricalIPO = IPO & {
   currentPriceLive?: number | null;
   currentPriceAsOf?: string | null;
   currentPriceIsLast?: boolean;
+  currentPriceIsHeld?: boolean;
   currentGainLive?: number | null;
   year: number;
 };

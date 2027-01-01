@@ -309,6 +309,8 @@ export async function GET(request: NextRequest) {
         currentPriceNSE: quotes.priceNse,
         currentPriceAsOf: quotes.asOf,
         currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceBSEIsHeld: quotes.priceBseIsHeld ?? false,
+        currentPriceNSEIsHeld: quotes.priceNseIsHeld ?? false,
         currentPriceBSEAsOf: quotes.priceBseAsOf,
         currentPriceNSEAsOf: quotes.priceNseAsOf,
         currentGainPercent: quotes.gainPercent,

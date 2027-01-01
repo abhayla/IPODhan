@@ -38,6 +38,7 @@ export interface PerformanceData {
   /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
   currentPriceAsOf: string | null;
   currentPriceIsLast?: boolean;
+  currentPriceIsHeld?: boolean;
   profitLoss: number | null; // Calculated: ((currentPrice - issuePrice) / issuePrice) × 100
   /** Both are needed to decide whether a quote link is safe to show. */
   symbol: string | null;
@@ -132,7 +133,7 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
       return (
         <>
           {`₹${value.toFixed(2)}`}
-          <QuoteStamp asOf={row.currentPriceAsOf} isLast={row.currentPriceIsLast} />
+          <QuoteStamp asOf={row.currentPriceAsOf} isLast={row.currentPriceIsLast} isHeld={row.currentPriceIsHeld} />
         </>
       );
     },
@@ -166,6 +167,7 @@ interface HistoricalIPOApiRow {
   currentPriceLive: number | null;
   currentPriceAsOf?: string | null;
   currentPriceIsLast?: boolean;
+  currentPriceIsHeld?: boolean;
   currentGainLive: number | null;
   symbol?: string | null;
   listingExchanges?: string[] | null;
@@ -220,6 +222,7 @@ async function fetchSMEPerformanceData(year: string): Promise<PerformanceData[]>
         currentPrice: row.currentPriceLive,
         currentPriceAsOf: row.currentPriceAsOf ?? null,
         currentPriceIsLast: row.currentPriceIsLast ?? false,
+        currentPriceIsHeld: row.currentPriceIsHeld ?? false,
         profitLoss: row.currentGainLive,
         symbol: row.symbol ?? null,
         listingExchanges: row.listingExchanges ?? null,

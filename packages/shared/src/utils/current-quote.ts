@@ -78,6 +78,10 @@ export interface ServedCurrentQuotes {
   gainPercent: number | null;
   /** Present only when the served price is the closed window's last price, not a current one. */
   isLast?: true;
+  /** Present only on a price an admin holds: it is not an exchange quote, so it is never called delayed. */
+  isHeld?: true;
+  priceNseIsHeld?: true;
+  priceBseIsHeld?: true;
 }
 
 /** A naive `timestamp` column comes back as a Date, or as UTC text from a raw query. */
@@ -129,6 +133,9 @@ function withHeld(quotes: ServedCurrentQuotes, held: HeldCurrentPrice): ServedCu
     priceBse: bse.price,
     priceBseAsOf: bse.asOf,
     ...headline,
+    ...(headline.price === null ? {} : { isHeld: true as const }),
+    ...(held.nse && nse.price !== null ? { priceNseIsHeld: true as const } : {}),
+    ...(held.bse && bse.price !== null ? { priceBseIsHeld: true as const } : {}),
     gainPercent: headline.price !== null && issue !== null ? Number((((headline.price - issue) / issue) * 100).toFixed(2)) : null,
   };
 }
@@ -183,8 +190,11 @@ export function withServedQuotes<T extends StoredCurrentQuotes>(row: T | null, n
     currentPriceBseAsOf: q.priceBseAsOf,
     currentPriceNseAsOf: q.priceNseAsOf,
     currentGainPercent: q.gainPercent,
-    currentPriceDelayMinutes: q.price === null || q.isLast ? null : CURRENT_QUOTE_DELAY_MINUTES,
+    currentPriceDelayMinutes: q.price === null || q.isLast || q.isHeld ? null : CURRENT_QUOTE_DELAY_MINUTES,
     currentPriceIsLast: q.isLast === true,
+    currentPriceIsHeld: q.isHeld === true,
+    currentPriceNseIsHeld: q.priceNseIsHeld === true,
+    currentPriceBseIsHeld: q.priceBseIsHeld === true,
   };
 }
 

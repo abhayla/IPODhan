@@ -147,3 +147,30 @@ describe('the 90-day window and the 15-minute delay (requirement 10.7)', () => {
     expect(withServedQuotes(quote('2026-01-01', '2026-03-30 10:00:00'), now)).toMatchObject({ currentPrice: 100, currentPriceDelayMinutes: null, currentPriceIsLast: true });
   });
 });
+
+describe('a price an admin holds is not a delayed exchange quote (requirement 10.7)', () => {
+  const row = (listingDate: string, held: Record<string, unknown>) => ({
+    listingDate, currentPriceBse: 101, currentPriceBseAsOf: hoursAgo(1), currentGainPercent: '5', shareActionExDate: null,
+    heldPrice: { issuePrice: 100, price: 150, asOf: null, ...held },
+  });
+
+  it('marks a held price with no time, and gives an API caller no delay for it', () => {
+    const r = row('2026-12-01', { nse: { price: 150, asOf: null } });
+    expect(servedCurrentQuotes(r, now)).toMatchObject({ price: 150, asOf: null, isHeld: true, priceNseIsHeld: true });
+    expect(withServedQuotes(r, now)).toMatchObject({ currentPriceDelayMinutes: null, currentPriceIsHeld: true });
+  });
+
+  it('marks a held price with an old time', () => {
+    expect(withServedQuotes(row('2026-12-01', { asOf: '2026-11-05 10:00:00' }), now)).toMatchObject({ currentPriceDelayMinutes: null, currentPriceIsHeld: true });
+  });
+
+  it('marks only the held column; the exchange quote beside it stays delayed', () => {
+    const r = servedCurrentQuotes(row('2026-12-01', { nse: { price: 150, asOf: null } }), now);
+    expect(r).toMatchObject({ priceNse: 150, priceNseIsHeld: true, priceBse: 101 });
+    expect(r.priceBseIsHeld).toBeUndefined();
+  });
+
+  it('an unheld quote carries no held mark', () => {
+    expect(servedCurrentQuotes({ ...row('2026-12-01', {}), heldPrice: null }, now).isHeld).toBeUndefined();
+  });
+});

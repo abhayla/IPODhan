@@ -207,7 +207,7 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
                     {ipo.currentPriceLive !== null && ipo.currentPriceLive !== undefined ? (
                       <>
                         {formatCurrency(ipo.currentPriceLive)}
-                        <QuoteStamp asOf={ipo.currentPriceAsOf} isLast={ipo.currentPriceIsLast} />
+                        <QuoteStamp asOf={ipo.currentPriceAsOf} isLast={ipo.currentPriceIsLast} isHeld={ipo.currentPriceIsHeld} />
                       </>
                     ) : <span className="text-gray-400">—</span>}
                   </TableCell>
