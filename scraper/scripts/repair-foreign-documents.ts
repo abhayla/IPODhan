@@ -87,6 +87,7 @@ async function main() {
           `  kept (this IPO's own document prints the same value): ${r.ownDocumentAgrees.join(', ') || 'none'}\n` +
           `  NOT cleared, check by hand (derived / per-FY): ${r.notClearable.join(', ') || 'none'}\n` +
           `  already empty: ${r.alreadyEmpty.join(', ') || 'none'}\n` +
+          `  left, cannot be proven this document's: ${r.unproven.join('; ') || 'none'}\n` +
           `  receipts ${APPLY ? 'deleted' : 'to delete'}: ${r.receiptsDeleted}${APPLY ? `; plan rows reopened: ${r.reopenedPlanRows}` : ''}; document ${APPLY ? 'marked inactive' : 'would be marked inactive'}`
       );
     } catch (e) {

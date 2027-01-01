@@ -454,6 +454,7 @@ export function makeOcrPrecedenceReader(): NonNullable<import('./filing-persiste
         value: String(r.value),
         document: {
           id: String(r.id),
+          documentId: String(r.id),
           docType: String(r.doc_type),
           filingDate: (r.filing_date as string | null) ?? null,
           sha256: (r.sha256 as string | null) ?? null,

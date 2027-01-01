@@ -34,6 +34,7 @@ export interface HomeIPOTableData {
   status: string;
   // Live metrics (spec H2) — REAL latest subscription, null when no data
   totalSubscription: number | null; // total subscription multiple (x)
+  totalSubscriptionAsAt?: string | null; // reading time while the figure can still change
 }
 
 // ==================== CONSTANTS ====================
@@ -70,6 +71,7 @@ function transformIPOData(ipo: IPO, metric?: LiveMetric): HomeIPOTableData {
     listingDate: ipo.listingDate,
     status: ipo.status,
     totalSubscription: metric?.totalSubscription ?? null,
+    totalSubscriptionAsAt: metric?.subscriptionAsAt ?? null,
   };
 }
 
@@ -79,7 +81,10 @@ function transformIPOData(ipo: IPO, metric?: LiveMetric): HomeIPOTableData {
  * null for that IPO rather than failing the whole table.
  */
 async function attachLiveMetrics(ipos: IPO[]): Promise<HomeIPOTableData[]> {
-  const metrics = await getLiveMetricsByIds(ipos.map((ipo) => ipo.id));
+  const metrics = await getLiveMetricsByIds(
+    ipos.map((ipo) => ipo.id),
+    Object.fromEntries(ipos.map((ipo) => [ipo.id, ipo.closeDate]))
+  );
   return ipos.map((ipo) => transformIPOData(ipo, metrics[ipo.id]));
 }
 

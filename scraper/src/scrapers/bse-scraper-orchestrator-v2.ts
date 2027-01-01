@@ -20,6 +20,7 @@ import { BaseScraperOrchestrator, ScraperResult, ScrapedData } from '../base/Bas
 import { scrapeBSEIPOs } from './bse-scraper.js';
 import { scrapeBSEViaAPI, summarizeBSEApiResult } from './bse-api-scraper.js';
 import { FEATURE_FLAGS } from '../config/feature-flags.js';
+import { checkEmptyBseList } from '../services/nse-quiet-list.js';
 import {
   validateBSEIPOData,
   validateSubscriptionData,
@@ -100,7 +101,23 @@ export class BSEScraperOrchestratorV2 extends BaseScraperOrchestrator<ScrapedIPO
         { source: 'BSE_API', ipos: summary.ipos.length, mainboard: summary.mainboardCount, sme: summary.smeCount },
         '[BSE] sourced IPOs from JSON API'
       );
-      return { ipos: summary.ipos, subscriptions: summary.subscriptions };
+      // BSE's board is empty on a quiet day. It is a failed read when a detail read
+      // failed, or when our own record says BSE should be listing something right now.
+      const readFailures: string[] = [];
+      let confirmedEmpty = false;
+      if (summary.ipos.length === 0) {
+        readFailures.push(...apiResult.errors);
+        if (readFailures.length === 0) {
+          const problem = await checkEmptyBseList(new Date());
+          if (problem) {
+            readFailures.push(problem);
+          } else {
+            confirmedEmpty = true;
+            logger.info('[BSE] empty board accepted: no issue on our record is bidding on BSE');
+          }
+        }
+      }
+      return { ipos: summary.ipos, subscriptions: summary.subscriptions, readFailures, confirmedEmpty };
     }
 
     const { ipos, subscriptions, smeCount, mainboardCount } = await scrapeBSEIPOs();

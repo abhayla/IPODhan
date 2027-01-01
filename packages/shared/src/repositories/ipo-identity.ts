@@ -948,6 +948,7 @@ async function resolveIpoRowVisibleOrHidden(
     case 'bound': {
       const row = await ipoRepository.findByIdUncached(byKey.ipoId);
       if (row) {
+        let notice: CloseDateNotice | null = null;
         if (!(await keysSetByAdmin(db, byKey.keyIds))) {
           // Requirement 3.9: a saved key never carries a REIT or InvIT record into an IPO or FPO row.
           if (trustMeetsIpoRow(rawIdentity.offeringType, row.offeringType, rawIdentity.detectedOfferingType)) {
@@ -955,9 +956,10 @@ async function resolveIpoRowVisibleOrHidden(
               `a ${rawIdentity.offeringType ?? rawIdentity.detectedOfferingType} record matches the ${row.offeringType} row "${row.companyName}" by saved key`);
           }
           const keyNames = keys.map((k) => `${k.source} ${k.keyType} ${k.keyValue}`).join(', ');
-          await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
+          notice = await holdRecordOfAnotherCompany(ipoRepository, rawIdentity, row as IPO, `saved key ${keyNames}`);
           await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
         }
+        await noteCloseDate(ipoRepository, notice);
         logger.info({ companyName: rawIdentity.companyName, ipoId: row.id, slug: row.slug }, '[OD-85] bound by source key');
         noteSourceKeyBind(row.id, byKey.keyIds);
         if (byKey.revisionProven) noteExchangeRevisionProof(row.id);
@@ -1028,8 +1030,9 @@ async function resolveIpoRowVisibleOrHidden(
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, reason: plan.reason }, '[OD-85] key_contradiction on a fallback bind - held');
       throw await held(plan.reason ?? 'key_contradiction on a fallback bind');
     }
-    await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
+    const notice = await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
     await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
+    await noteCloseDate(ipoRepository, notice);
   }
   return closingJoinHold(ipoRepository, rawIdentity, bound.joinedSlug, await refuseNameOnlyBindToAdminRow(ipoRepository, rawIdentity, bound));
 }
@@ -1157,29 +1160,61 @@ async function holdRecordUnderAnotherSymbol(
   });
 }
 
+/** Accepted under another name, and it carries another closing date than the page: the admin is told. */
+interface CloseDateNotice {
+  page: { id: string; slug: string };
+  incoming: { companyName: string; slug: string; symbol: string | null };
+  from: string;
+  to: string;
+}
+
+function movedCloseDate(identity: IpoIdentity, row: IPO): CloseDateNotice | null {
+  const from = toCalendarDateString(row.closeDate ?? null);
+  const to = toCalendarDateString(identity.closeDate ?? null);
+  // A one-day window states no window (the write paths refuse it), so it moves nothing.
+  if (!from || !to || from === to || to === toCalendarDateString(identity.openDate ?? null)) return null;
+  return {
+    page: { id: row.id, slug: row.slug },
+    incoming: { companyName: identity.companyName, slug: identity.slug, symbol: identity.symbol ?? null },
+    from,
+    to,
+  };
+}
+
+/** Written only after every hold has passed: a held record moves nothing. */
+async function noteCloseDate(ipoRepository: IPORepository, notice: CloseDateNotice | null): Promise<void> {
+  if (!notice) return;
+  await (ipoRepository as Partial<Pick<IPORepository, 'recordCloseDateNotice'>>)
+    .recordCloseDateNotice?.(notice.page, notice.incoming, notice.from, notice.to);
+}
+
 /**
  * Requirement 3.2: a code that points to another company is held. An exchange record whose name is a different
  * company's and whose CIN does not prove the same one writes nothing (not the name, band, lot or dates), its
  * keys are not saved, and one flag goes to the admin list. A shortened or one-letter-off name is left to the
  * write doors. Under a name an admin wrote, the exchange's record is still the page's own when it carries a
- * name the page had before, or the same open date and price band.
+ * name the page had before, or the same open date and price band. The second proof can be met by another
+ * company, and an NSE record carries no CIN to settle it (its symbol is what bound it), so a closing date it
+ * would move comes back as a notice.
  */
 async function holdRecordOfAnotherCompany(
   ipoRepository: IPORepository,
   rawIdentity: IpoIdentity,
   row: IPO,
   boundBy: string
-): Promise<void> {
+): Promise<CloseDateNotice | null> {
   // A hidden page takes no write anyway.
-  if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return;
+  if (!fromExchange(rawIdentity) || isHiddenIpo(row as ScraperWriteBlockFacts)) return null;
   const identity = stripIncomingDecoration(rawIdentity);
   const stored = row.companyName ?? '';
-  if (!identity.companyName || !stored || isSameCompanyName(stored, identity.companyName)) return;
-  if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return;
+  if (!identity.companyName || !stored || isSameCompanyName(stored, identity.companyName)) return null;
+  if (sameCinCompany(normalizeCin(identity.cin), normalizeCin((row as { cin?: string | null }).cin ?? null))) return null;
   const formerNames = await namesBeforeAdminName(ipoRepository, row.id);
-  if (formerNames && (adminRemovedMatchCorroborated(identity, row as never)
-    || formerNames.some((former) => isSameCompanyName(former, identity.companyName)))) return;
-  await holdAliasOnlyMatch(ipoRepository, identity, {
+  if (formerNames) {
+    if (formerNames.some((former) => isSameCompanyName(former, identity.companyName))) return null;
+    if (adminRemovedMatchCorroborated(identity, row as never)) return movedCloseDate(identity, row);
+  }
+  return holdAliasOnlyMatch(ipoRepository, identity, {
     candidate: row,
     reason: `${boundBy} points to "${stored}", another company than "${identity.companyName}" (requirement 3.2)`,
   });
@@ -1190,9 +1225,9 @@ async function holdSymbolBindOfAnotherCompany(
   ipoRepository: IPORepository,
   identity: IpoIdentity,
   bound: OrderResolution
-): Promise<void> {
-  if (!bound.row || bound.tier !== 'symbol') return;
-  await holdRecordOfAnotherCompany(ipoRepository, identity, bound.row as IPO, `symbol ${identity.symbol}`);
+): Promise<CloseDateNotice | null> {
+  if (!bound.row || bound.tier !== 'symbol') return null;
+  return holdRecordOfAnotherCompany(ipoRepository, identity, bound.row as IPO, `symbol ${identity.symbol}`);
 }
 
 /** The OD-85 hold, with a flag for the admin list when an exchange sent the record. */

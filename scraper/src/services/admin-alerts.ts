@@ -24,7 +24,7 @@ import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { ADMIN_ONLY_CONFLICT_REASONS, WRITER_BOOKKEEPING_FIELDS } from '@ipodhan/shared/utils/conflict-reasons';
 import { logger } from '../utils/logger.js';
-import { SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
+import { CLOSE_DATE_NOTICE_ACTION, SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
 import { RELAUNCH_CLEARED_AUDIT_ACTION, type RelaunchClearSummary } from '@ipodhan/shared/services/relaunch-admin-clear';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
@@ -37,7 +37,7 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed' | 'admin-value-overwritten';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'close-date-other-name' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed' | 'admin-value-overwritten';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
@@ -46,6 +46,7 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'relaunch-cleared': 'Relaunch cleared admin values',
   'listing-price-unconfirmed': 'Listing price not confirmed after 2 trading days',
   'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
+  'close-date-other-name': 'A record under another name carried another closing date, check the date',
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',
   'sme-nii-market-maker': "NII still counts the market maker's shares",
@@ -65,6 +66,7 @@ export const DIGEST_AUDIT_ACTIONS: Readonly<Record<string, AdminEventType>> = {
   'Exchange Override': 'od106-exchange-replaced',
   [RELAUNCH_CLEARED_AUDIT_ACTION]: 'relaunch-cleared',
   [SYMBOL_JOIN_REFUSED_ACTION]: 'symbol-join-refused',
+  [CLOSE_DATE_NOTICE_ACTION]: 'close-date-other-name',
 };
 
 /** UPCOMING or OPEN: the only statuses that get an instant alert (OD-112). */
@@ -379,7 +381,10 @@ export interface AdminDigestDeps {
   loadCarried?(): Promise<RecordedAdminEvent[]>;
   saveCarried?(events: RecordedAdminEvent[]): Promise<void>;
   /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
-  loadJobFailureLines?(since: Date): Promise<string[]>;
+  loadJobFailureLines?(
+    since: Date,
+    until: Date
+  ): Promise<string[] | { lines: string[]; incomplete: boolean; accepted(): Promise<void> }>;
   /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
   loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
@@ -711,7 +716,9 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   const carriedIds = new Set(carried.flatMap((e) => (e.auditId ? [e.auditId] : [])));
   // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
-  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const jobRead = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since, now) : [];
+  const jobs = Array.isArray(jobRead) ? { lines: jobRead, incomplete: false, accepted: async () => {} } : jobRead;
+  const jobLines = jobs.lines;
   const jobPart = fitJobPart(jobLines);
   // Requirement 8.2: writes over admin values have their own part, so the IPO list's limits never hide them.
   const isOverwrite = (e: RecordedAdminEvent): boolean => e.type === 'admin-value-overwritten';
@@ -735,7 +742,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
   const body = [...top, digest.body].join('\n');
-  const failed = jobLines.length === 0 ? '' : `, ${jobLines.length} job(s) failed`;
+  const failed = jobs.incomplete ? ', job check incomplete' : jobLines.length === 0 ? '' : `, ${jobLines.length} job(s) failed`;
   const overwritten = overwrites.length === 0 ? '' : `, ${overwrites.length} write(s) over admin values`;
   const title = `${digest.title}${failed}${overwritten}`;
   // P1 and no `type`: the Notifier queues P2 into its own digest, which prints titles only, and it keeps the
@@ -751,6 +758,8 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     // Job lines first: they are listed first in the next message.
     const cut = [...jobPart.left.map((line) => jobEvent(line, now)), ...overwritePart.left, ...earlier.left, ...digest.omitted];
     if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
+    // Before the window moves: if this write fails the next digest reads the same window again.
+    await jobs.accepted();
     if (deps.markSent) await deps.markSent(now);
     const cutIds = new Set(cut.map((e) => e.auditId));
     if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen].filter((id) => !cutIds.has(id)));
@@ -887,6 +896,14 @@ export function dbQueueCountsLoader(db: Db) {
   };
 }
 
+/** What the digest line names for an audit row: the incoming record, with the two dates where a date is in question. */
+function auditRecordLabel(r: Record<string, unknown>): string | undefined {
+  const name = (r.record_name as string | null) ?? undefined;
+  if (r.action_type === SYMBOL_JOIN_REFUSED_ACTION) return name;
+  if (r.action_type === CLOSE_DATE_NOTICE_ACTION) return `${name}: ${String(r.new_value)}, the page had ${String(r.old_value)}`;
+  return undefined;
+}
+
 /** admin-relevant audit rows since `since` (bound as an ISO string: audit_logs.timestamp is naive UTC). */
 export function dbAuditEventsLoader(db: Db) {
   return async (since: Date): Promise<RecordedAdminEvent[]> => {
@@ -909,7 +926,7 @@ export function dbAuditEventsLoader(db: Db) {
       detail: `${String(r.old_value ?? '')} -> ${String(r.new_value ?? '')}`,
       companyName: (r.company_name as string | null) ?? undefined,
       auditId: String(r.audit_id),
-      record: r.action_type === SYMBOL_JOIN_REFUSED_ACTION ? ((r.record_name as string | null) ?? undefined) : undefined,
+      record: auditRecordLabel(r),
     }));
   };
 }
