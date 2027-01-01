@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { X } from 'lucide-react';
 import { useCutoffNow } from '@/components/listing/ipo-status';
+import { figureTimeIst } from '@/lib/utils/read-date-ist';
 import { readerStatus } from '@/lib/utils/reader-status';
 import { useWatchlist } from '@/lib/watchlist/use-watchlist';
 import { WATCHLIST_KEY } from '@/lib/watchlist/watchlist-storage';
@@ -20,6 +21,8 @@ export interface WatchlistCandidate {
   closeDate: string | null;
   listingDate: string | null;
   totalSubscription: number | null;
+  /** Reading time while the figure can still change; absent means no time is claimed. */
+  totalSubscriptionAsAt?: string | null;
   listingNotConfirmed?: boolean;
 }
 
@@ -41,7 +44,8 @@ export function cardDetail(c: WatchlistCandidate): string | null {
   const o = short(c.openDate);
   const cl = short(c.closeDate);
   const window = o && cl ? `${o} to ${cl}` : null;
-  const sub = c.status === 'OPEN' && c.totalSubscription != null ? `${Number(c.totalSubscription).toFixed(2)}x subscribed` : null;
+  const asAt = c.totalSubscriptionAsAt ? ` as at ${figureTimeIst(new Date(c.totalSubscriptionAsAt))}` : '';
+  const sub = c.status === 'OPEN' && c.totalSubscription != null ? `${Number(c.totalSubscription).toFixed(2)}x subscribed${asAt}` : null;
   return [window, sub].filter(Boolean).join(' · ') || null;
 }
 

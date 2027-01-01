@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { IPOComparison } from '@/lib/types/comparison';
+import { LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
 import { cn } from '@/lib/utils';
 
 // ==================== PROPS INTERFACE ====================
@@ -184,10 +185,10 @@ export function ComparisonTable({
   // Metric list drives the MOBILE stacked view (one card per IPO) — a side-by-side
   // table cannot fit 2-3 value columns on a 390px phone, so mobile stacks the IPOs
   // and lists each one's metrics (R24 #1). Desktop keeps the comparison table.
-  const mobileMetrics: { label: string; value: (c: IPOComparison) => string }[] = [
+  const mobileMetrics: { label: string; value: (c: IPOComparison) => string; asAt?: (c: IPOComparison) => string | null | undefined }[] = [
     { label: 'Price Range', value: (c) => `${formatCurrency(c.priceRange.min)} – ${formatCurrency(c.priceRange.max)}` },
     { label: 'Lot Size', value: (c) => (c.lotSize ? `${c.lotSize} shares` : 'N/A') },
-    { label: 'Total Sub.', value: (c) => formatSubscription(c.subscription.total) },
+    { label: 'Total Sub.', value: (c) => formatSubscription(c.subscription.total), asAt: (c) => c.subscription.asAt },
     { label: 'P/E Ratio', value: (c) => (c.financials.peRatio !== null ? `${c.financials.peRatio.toFixed(2)}${fy(c, 'peRatio')}` : 'N/A') },
     { label: 'ROE', value: (c) => `${formatPercentage(c.financials.roe)}${fy(c, 'roe')}` },
     { label: 'RoCE', value: (c) => formatPercentage(c.ipoFinancials?.rocePercentage ?? null) },
@@ -234,6 +235,11 @@ export function ComparisonTable({
                   <div key={m.label} className="flex flex-col">
                     <dt className="text-xs text-muted-foreground">{m.label}</dt>
                     <dd className={cn('font-medium tabular-nums', muted && 'text-gray-400 font-normal')}>{v}</dd>
+                    {!muted && m.asAt && (
+                      <dd>
+                        <LiveFigureAsAt compact at={m.asAt(ipo)} />
+                      </dd>
+                    )}
                   </div>
                 );
               })}
@@ -347,6 +353,7 @@ export function ComparisonTable({
                   {idx === bestSub && ipo.subscription.total !== null && (
                     <TrendingUp className="inline-block ml-1 h-3 w-3" />
                   )}
+                  {ipo.subscription.total !== null && <LiveFigureAsAt compact at={ipo.subscription.asAt} />}
                 </TableCell>
               ))}
             </TableRow>

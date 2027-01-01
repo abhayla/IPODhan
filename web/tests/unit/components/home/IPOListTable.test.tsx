@@ -408,3 +408,17 @@ describe('IPOListTable Component', () => {
     });
   });
 });
+
+describe('reading time beside subscription (requirement 10.10)', () => {
+  const props = { title: 'T', moreLink: '/x', moreLinkText: 'More' };
+
+  it('states when a figure that can still change was read', () => {
+    render(<IPOListTable {...props} ipos={[{ ...mockOpenIPO, totalSubscriptionAsAt: '2027-01-07T11:30:00.000Z' }]} />);
+    expect(screen.getByText('As at 5:00 PM, 7 Jan')).toBeInTheDocument();
+  });
+
+  it('claims no time for a final figure or an unstored time', () => {
+    render(<IPOListTable {...props} ipos={[{ ...mockOpenIPO, totalSubscriptionAsAt: null }]} />);
+    expect(screen.queryByText(/As at/)).not.toBeInTheDocument();
+  });
+});

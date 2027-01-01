@@ -4,6 +4,7 @@ const findBySlug = vi.fn();
 const limiter = vi.fn();
 vi.mock('@/lib/middleware/rate-limiter', () => ({ searchRateLimiter: (r: unknown) => limiter(r) }));
 vi.mock('@/lib/db/index', () => ({ db: {} }));
+vi.mock('@/lib/services/subscription-finality', () => ({ getSubscriptionFinality: async () => ({ state: 'unconfirmed' }) }));
 vi.mock('@/lib/cache/redis-client', () => ({ getRedisClient: () => ({}) }));
 vi.mock('@/lib/repositories/ipo-repository', () => ({ IPORepository: class { findBySlug = findBySlug; } }));
 
@@ -28,8 +29,14 @@ describe('GET /api/ipos/watchlist', () => {
     findBySlug.mockImplementation(async (s: string) => (s === 'old-one' ? row('old-one') : null));
     const json = await (await call('?slugs=old-one,gone')).json();
     expect(json.data).toEqual([
-      { slug: 'old-one', companyName: 'OLD-ONE', status: 'LISTED', openDate: '2025-01-02', closeDate: '2025-01-06', listingDate: '2025-01-10', totalSubscription: 12.5 },
+      { slug: 'old-one', companyName: 'OLD-ONE', status: 'LISTED', openDate: '2025-01-02', closeDate: '2025-01-06', listingDate: '2025-01-10', totalSubscription: 12.5, totalSubscriptionAsAt: null },
     ]);
+  });
+
+  it('gives an open IPO the reading time of its figure (requirement 10.10)', async () => {
+    findBySlug.mockResolvedValue(row('open-one', { status: 'OPEN', subscriptions: [{ totalSubscription: '2', timestamp: '2027-01-07T11:30:00.000Z' }] }));
+    const json = await (await call('?slugs=open-one')).json();
+    expect(json.data[0].totalSubscriptionAsAt).toBe('2027-01-07T11:30:00.000Z');
   });
 
   it('leaves out non-IPO offerings and ignores malformed or too many slugs', async () => {
