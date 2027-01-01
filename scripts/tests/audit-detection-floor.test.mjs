@@ -3223,3 +3223,37 @@ test('d_intermediary_bank_names: a refused name is listed while the rule still r
   assert.equal(checkRefusedBankName({ role: 'SPONSOR_BANK', value: 'HDFC Bank Limited' }), null);
   assert.equal(checkRefusedBankName({ role: 'BRLM', value: 'ICICE Bank Limited' }), null);
 });
+
+// W11-02: a later offer document replacing its own value is allowed; every case below must stay a finding
+// (each would pass silently if the check were switched off for offer documents).
+const receipt = (documentId, docType, value, filingDate = null) => ({ documentId, docType, value, filingDate });
+const documentRow = (o) => settledRow({
+  fieldName: 'faceValue', source: 'DRHP', previousSource: 'DRHP', previousValue: '10', currentValue: '5',
+  status: 'OPEN', listingDate: null, docType: 'PROSPECTUS', documentId: 'new', filingDate: '2026-09-20',
+  receipts: [receipt('old', 'RHP', '10', '2026-09-10')], ...o,
+});
+
+test('s_settled_field_rewritten: PASSES a later offer document replacing its own value, dates included', () => {
+  assert.deepEqual(findSettledFieldRewrites([
+    documentRow({ slug: 'face' }),
+    documentRow({ slug: 'allotment-date', fieldName: 'allotmentDate', previousValue: '2026-09-26', currentValue: '2026-09-30' }),
+    documentRow({ slug: 'listed-6-days', status: 'LISTED', listingDate: '2026-09-17', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02', receipts: [] }),
+    documentRow({ slug: 'same-document-read-again', receipts: [] }),
+  ], WRITER_RANKING, false), []);
+});
+
+for (const [name, override] of [
+  ['an older filing replacing a newer one', { docType: 'RHP', filingDate: '2026-09-01' }],
+  ['an undated document of the same type', { docType: 'RHP', filingDate: null, receipts: [receipt('old', 'RHP', '10')] }],
+  ['a document of unknown type', { docType: null }],
+  ['a draft replacing a prospectus', { docType: 'DRHP', receipts: [receipt('old', 'PROSPECTUS', '10', '2026-09-10')] }],
+  ['a prospectus moving the lot the RHP stated', { fieldName: 'lotSize' }],
+  ['a price band advert filed before the RHP', { fieldName: 'priceRangeMin', docType: 'PRICE_BAND_AD', filingDate: '2026-09-01' }],
+  ['a shorter lead-manager list', { fieldName: 'leadManagers', previousValue: '["Axis Capital Limited","ICICI Securities Limited"]', currentValue: '{"Axis Capital Limited"}', receipts: [] }],
+  ['a date of an IPO listed 7 days', { status: 'LISTED', listingDate: '2026-09-16', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02' }],
+  ['a website changing its own date', { source: 'CHITTORGARH', previousSource: 'CHITTORGARH', fieldName: 'closeDate', previousValue: '2026-09-20', currentValue: '2026-09-22' }],
+]) {
+  test(`s_settled_field_rewritten: flags ${name}`, () => {
+    assert.deepEqual(kinds(findSettledFieldRewrites([documentRow({ slug: 'y', ...override })], WRITER_RANKING, false)), ['y:SELF_CHANGE_REWRITE']);
+  });
+}

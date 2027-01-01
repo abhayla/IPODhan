@@ -4,6 +4,7 @@ import { istDayIso } from './ist-day.mjs';
 import { pickListingSentenceDocument } from '../../scraper/config/listing-sentence-precedence.mjs';
 import { inferSegmentFromLotValue, SME_INFERENCE_MIN_LOT_VALUE } from './substance-checks.mjs';
 import { fieldNameToColumn } from './column-camel-case.mjs';
+import { compareDocumentsForField } from '../../scraper/config/document-field-order.mjs';
 // Pure predicates for the T-335 "detection floor" — the round-7 fresh-review
 // coverage floor promoted into FAIL-level nightly-audit checks (see
 // docs/reviews/round-7-detection-rca.md and evidence/2026-08-26-T-322/DETECTION-RCA.md).
@@ -1764,6 +1765,62 @@ export function comparable(value) {
 }
 
 /**
+ * The save step's own window (`inDocumentRefreshWindow`, field-priority-matrix.ts), judged on the IST day
+ * the row was written. scraper/tests/unit/config/document-rewrite-check-parity.test.ts keeps the two equal.
+ */
+export function inDocumentRefreshWindow(row) {
+  if (['UPCOMING', 'OPEN', 'CLOSED'].includes(row.status)) return true;
+  if (row.status !== 'LISTED' || !row.listingDate) return false;
+  const written = new Date(`${String(row.updatedAt).replace(' ', 'T').replace(/Z$/, '')}Z`);
+  return (Date.parse(istDayIso(written)) - Date.parse(String(row.listingDate).slice(0, 10))) / 86_400_000 < 7;
+}
+
+let priceBandAdFields;
+export function documentOrderOfSettledField(fieldName) {
+  // The one settled field with its own order in the writer's matrix (`documentOrder`).
+  if (fieldName === 'faceValue') return 'FINAL_FILING';
+  priceBandAdFields ??= JSON.parse(readFileSync(new URL('../../scraper/config/field-manifest.json', import.meta.url), 'utf8')).fields;
+  return priceBandAdFields[`ipos.${SETTLED_FIELD_COLUMNS[fieldName]}`]?.documentType === 'PRICE_BAND_AD' ? 'PRICE' : 'POST_ISSUE';
+}
+
+const FILED_ORDER_FIELDS = new Set(['priceRangeMin', 'priceRangeMax', 'openDate', 'closeDate']);
+
+function listSize(text) {
+  let list;
+  try { list = JSON.parse(text); } catch { list = String(text ?? '').replace(/^\{|\}$/g, '').match(/"[^"]*"|[^,]+/g) ?? []; }
+  if (!Array.isArray(list)) return 0;
+  return new Set(list.map((n) => String(n).toLowerCase().replace(/&/g, 'and').replace(/\b(private|pvt|limited|ltd)\b/g, '').replace(/[^a-z0-9]/g, '')).filter(Boolean)).size;
+}
+
+/**
+ * May the document in the row's lineage have replaced the previous value? `row.receipts` are what each of
+ * the IPO's documents printed for this field. Every OTHER document that printed the previous value must be
+ * outranked by the writing one, by the save step's own comparator (type, then filing date). No other
+ * document printing it means the same document read again. A writing document of unknown type, or a list
+ * that lost firms, is never allowed.
+ */
+export function documentRewriteAllowed(row) {
+  if (!row.docType) return false;
+  if (row.fieldName === 'leadManagers' && listSize(row.currentValue) < listSize(row.previousValue)) return false;
+  const writing = { docType: row.docType, documentId: row.documentId ?? null, filingDate: row.filingDate ?? null };
+  const previous = comparable(row.previousValue);
+  return (row.receipts ?? [])
+    .filter((r) => r.documentId !== writing.documentId && comparable(r.value) === previous)
+    .every((r) => {
+      if (FILED_ORDER_FIELDS.has(row.fieldName) && r.filingDate && writing.filingDate && writing.filingDate < r.filingDate) return false;
+      return compareDocumentsForField(r, writing, documentOrderOfSettledField(row.fieldName)).outranks === true;
+    });
+}
+
+/** What `documentRewriteAllowed` needs beside the provenance row (`fs` = field_sources, `i` = ipos). */
+export const DOCUMENT_REWRITE_COLUMNS_SQL = `i.status::text AS status, i.listing_date::text AS "listingDate",
+              fs.data_lineage->>'docType' AS "docType", fs.data_lineage->>'documentId' AS "documentId",
+              (SELECT d.filing_date::text FROM documents d WHERE d.id::text = fs.data_lineage->>'documentId') AS "filingDate",
+              (SELECT json_agg(json_build_object('documentId', d.id, 'docType', d.type::text, 'filingDate', d.filing_date::text, 'value', r.value))
+                 FROM document_field_receipts r JOIN documents d ON d.id = r.document_id AND d.is_active IS NOT FALSE
+                WHERE d.ipo_id = fs.ipo_id AND r.table_name = 'ipos' AND r.row_key = '' AND r.field_name = fs.field_name) AS receipts`;
+
+/**
  * Pure predicate. `rows` are `field_sources` rows for `ipos` settled fields written in the
  * window, each joined with the IPO's current stored value (`currentValue`), `slug`, `segment`
  * and `listingExchanges`. `snapshot` is scraper/config/writer-source-ranking.json;
@@ -1774,6 +1831,8 @@ export function comparable(value) {
  *   EQUAL_RANK_REWRITE   — replaced by a different source the writer ranks equal
  *   SELF_CHANGE_REWRITE  — a source changed its own value where the writer allows no refresh (OD-75)
  * A row with no previous_source is a first write and is never a finding.
+ * A source-DRHP row that replaced a source-DRHP value is judged as the save step judges it (W11-02):
+ * see `documentRewriteAllowed`.
  */
 export function findSettledFieldRewrites(rows, snapshot, policyWriterOn = false) {
   const fields = new Set(snapshot?.fields ?? []);
@@ -1800,6 +1859,12 @@ export function findSettledFieldRewrites(rows, snapshot, policyWriterOn = false)
       continue;
     }
     if (timeBased.has(r.fieldName)) continue; // the writer's newest-wins on an equal rank
+    if (r.source === 'DRHP' && r.previousSource === 'DRHP') {
+      const granted = writerAllowsSameSourceRefresh(snapshot, policyWriterOn, r.fieldName, ipoType, r.source);
+      if ((granted || inDocumentRefreshWindow(r)) && documentRewriteAllowed(r)) continue;
+      findings.push({ ...pick(r), kind: 'SELF_CHANGE_REWRITE' });
+      continue;
+    }
     if (r.source === r.previousSource) {
       // OD-35 postponement / a later offer document: the writer's own same-source refresh list.
       if (writerAllowsSameSourceRefresh(snapshot, policyWriterOn, r.fieldName, ipoType, r.source)) continue;
