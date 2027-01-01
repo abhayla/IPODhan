@@ -42,7 +42,10 @@ const holds = async () => {
 };
 
 describe.skipIf(!process.env.DATABASE_URL)('a trust read from three sources is one record', () => {
-  const repo = () => new IPORepository(db as never, null as never);
+  // No cache, but `get` must return a promise: with `null` it threw before the cache read was raced,
+  // leaving the read's 2s timeout to reject with nobody listening.
+  const noCache = { get: async () => null, setex: async () => 'OK', del: async () => 0, keys: async () => [], scan: async () => ['0', []] };
+  const repo = () => new IPORepository(db as never, noCache as never);
   const save = async (source: Source, series: string) => {
     try {
       await upsertIPO(repo(), record(source, series) as never, source);
