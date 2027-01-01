@@ -288,6 +288,38 @@ for (const join of ['true', 'false']) for (const t of ['MB', 'NSE', 'BSE'] as H.
   }
 });
 
+// Requirement 3.2 (row E-symbol-alias-no-notice): a symbol an admin replaced is still remembered, and it binds
+// on the same open date and price band, which another company can also have.
+for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(`${t}: a record through a kept old symbol`, () => {
+  for (const s of EXCHANGES[t]) {
+    const seedWithOldSymbol = async () => {
+      const { open, close } = H.window('OPEN');
+      const ipo = await H.seedIpo(env, t, 'OPEN', { ...STORED, openDate: open, closeDate: close });
+      const old = { ...ipo, symbol: `OLD${ipo.n}Q` };
+      await env.db.insert(env.schema.ipoIdentifierAliases).values({ ipoId: ipo.id, kind: 'SYMBOL', value: old.symbol });
+      return { ipo, old };
+    };
+
+    it(`${s}: under another company's name it writes nothing and is flagged`, async () => {
+      const { ipo, old } = await seedWithOldSymbol();
+      const before = (await page(ipo)).closeDate;
+      const flagged = await holds();
+      for (let cycle = 0; cycle < 2; cycle++) await feed(s, other(old), { close: H.day(5) });
+      expect([(await page(ipo)).companyName, (await page(ipo)).closeDate]).toEqual([ipo.name, before]);
+      expect(await scope.findSourceKeysForIpo(env.db as never, ipo.id)).toEqual([]);
+      expect(await holds()).toBeGreaterThan(flagged);
+    });
+
+    it(`${s}: the page's own record is accepted`, async () => {
+      const { ipo, old } = await seedWithOldSymbol();
+      const flagged = await holds();
+      await feed(s, old, { close: H.day(5) });
+      expect((await page(ipo)).closeDate).toBe(H.day(5));
+      expect(await holds()).toBe(flagged);
+    });
+  }
+});
+
 // OD-83: the live-figures and opening-day runs save the relaunch's NSE number without writing the symbol.
 for (const t of ['MB', 'NSE'] as H.Type[]) describe(`${t}: a relaunch under a new symbol, saved first by a run that writes no symbol`, () => {
   it('is written by the full run on every send, and never held', async () => {

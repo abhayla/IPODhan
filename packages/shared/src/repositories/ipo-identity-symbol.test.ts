@@ -30,18 +30,22 @@ interface World {
   /** Which source wrote the page's symbol; with `saved`, it gives the repository a database. */
   writer?: string | null;
   saved?: Array<Record<string, unknown>>;
+  /** No name step finds the page: the record's name is not the page's. */
+  nameMiss?: boolean;
+  /** The name the page carried before an admin wrote the current one. */
+  formerName?: string;
 }
 
 function send(over: Partial<IpoIdentity> = {}, world: World = {}) {
   const page = { ...PAGE, ...world.page };
   const flag = vi.fn(async () => {});
-  const rowsOf = (table: unknown) => (table === fieldSources ? (world.writer ? [{ source: world.writer }] : [])
+  const rowsOf = (table: unknown) => (table === fieldSources ? (world.writer || world.formerName ? [{ source: world.writer, previous: world.formerName }] : [])
     : table === ipoSourceKeys ? (world.saved ?? []) : []);
   const db = {
     select: () => ({ from: (table: unknown) => ({ where: () => Object.assign(Promise.resolve(rowsOf(table)), { limit: async () => rowsOf(table) }) }) }),
   };
   const repo = {
-    findByNormalizedName: async () => page,
+    findByNormalizedName: async () => (world.nameMiss ? null : page),
     findByNormalizedNamePrefix: async () => [],
     findBySlug: async () => null,
     findByFuzzyName: async () => null,
@@ -111,6 +115,32 @@ describe('a symbol the page is remembered under (spec 9.2 item 26)', () => {
 
   it('holds it when the record states no open date', async () => {
     await held({ openDate: null }, { alias: true });
+  });
+});
+
+describe.each<[string, string, object]>([
+  ['mainboard', 'MAINBOARD', nseKey('OTHER', SHARES)],
+  ['NSE SME', 'SME', nseKey('OTHER')],
+  ['BSE SME', 'SME', bseKey],
+])('a record that arrives through a kept old symbol, %s', (_type, segment, key) => {
+  const record = (over: Partial<IpoIdentity> = {}) => ({ segment, sourceKeys: [key], ...over }) as Partial<IpoIdentity>;
+  const other = record({ companyName: 'Vraj Iron and Steel Limited', normalizedName: 'vraj iron and steel', slug: 'vraj-iron-and-steel-limited' });
+  const kept: World = { page: { segment }, alias: true, writer: null, nameMiss: true };
+
+  it('is held and flagged under another company’s name, on the same open date and price band', async () => {
+    await held(other, kept);
+  });
+
+  it('is accepted under the page’s own name', async () => {
+    await accepted(record(), kept);
+  });
+
+  it('is accepted under the name the page had before an admin renamed it', async () => {
+    await accepted(record(), { ...kept, page: { segment, companyName: 'Oswal Agro Foods Limited' }, formerName: 'Jai Shree Oswal Limited' });
+  });
+
+  it('is accepted under the new symbol after a real symbol change', async () => {
+    await accepted(record({ symbol: 'PAGESYM', sourceKeys: [] }), { ...kept, alias: false, nameMiss: false });
   });
 });
 
