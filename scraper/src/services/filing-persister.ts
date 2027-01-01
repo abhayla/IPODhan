@@ -1456,21 +1456,36 @@ export async function persistFilingExtraction(
   };
 
   /**
+   * What the newest text-layer advert of this offering printed in a table: the value when every advert of the
+   * newest filing date gives the same one, else undefined. A receipt is never removed when a later read drops
+   * the value, so an older advert's record proves nothing.
+   */
+  const newestTextAdvert = async (tableName: string): Promise<(rowKey: string, fieldName: string) => string | undefined> => {
+    const adverts = await advertsOfThisOffering();
+    const read = ((await tableReceipts(tableName)) ?? []).filter(
+      (r) => r.sourceText === 'TEXT' && adverts.has(r.document.documentId ?? '')
+    );
+    const filed = (r: TableReceipt) => r.document.filingDate ?? '';
+    const newestDate = read.map(filed).sort().at(-1);
+    const newest = [...new Set(read.filter((r) => filed(r) === newestDate).map((r) => r.document.documentId))];
+    return (rowKey, fieldName) => {
+      const printed = newest.map(
+        (id) => read.find((r) => r.document.documentId === id && r.rowKey === rowKey && r.fieldName === fieldName)?.value
+      );
+      return printed.every((value) => value === printed[0]) ? (printed[0] ?? undefined) : undefined;
+    };
+  };
+
+  /**
    * The stored bank and syndicate rows a prospectus read must not remove: its role is one this read carries no row
-   * of, and a text-layer read of this offering's price band advert printed the row. A row only a scanned page gave
+   * of, and the newest text-layer read of this offering's price band advert printed the row. A row only a scanned page gave
    * is not kept, because a blank is better than a garbled name.
    */
   const advertOnlyIntermediaries = async (rolesRead: ReadonlySet<string>): Promise<IpoIntermediaryInsert[]> => {
     if (options.docType !== 'PROSPECTUS') return [];
-    const adverts = await advertsOfThisOffering();
-    const printedByText = new Set(
-      ((await tableReceipts('ipo_intermediaries')) ?? [])
-        .filter((r) => r.fieldName === 'name' && r.sourceText === 'TEXT' && adverts.has(r.document.documentId ?? ''))
-        .map((r) => r.rowKey)
-    );
-    if (printedByText.size === 0) return [];
+    const printed = await newestTextAdvert('ipo_intermediaries');
     return ((await deps.intermediaries.listByIpo?.(ipoId)) ?? [])
-      .filter((r) => ADVERT_PRINTED_ROLES.has(r.role) && !rolesRead.has(r.role) && printedByText.has(`${r.role}:${r.normalizedName}`))
+      .filter((r) => ADVERT_PRINTED_ROLES.has(r.role) && !rolesRead.has(r.role) && printed(`${r.role}:${r.normalizedName}`, 'name') !== undefined)
       .map(({ id: _id, createdAt: _c, updatedAt: _u, ...row }) => row);
   };
 
@@ -4675,15 +4690,22 @@ export async function persistFilingExtraction(
     rows.forEach((row, i) =>
       childReceipts('promoters', namesWithKeys[i].key, row as unknown as Record<string, unknown>, ['name', 'waca'])
     );
-    // The share cost only an advert printed is carried onto the RHP's or prospectus's list, never written away.
-    if (options.docType === 'RHP' || options.docType === 'PROSPECTUS') {
-      const thisOffering = options.docType === 'PROSPECTUS' ? await advertsOfThisOffering() : null;
-      const advertWaca = (await tableReceipts('promoters'))
-        ?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD')
-        .filter((r) => thisOffering === null || thisOffering.has(r.document.documentId ?? ''))
-        .sort((a, b) => Number(b.sourceText === 'TEXT') - Number(a.sourceText === 'TEXT'));
+    // The share cost only an advert printed is carried onto the RHP's fuller list, never written away.
+    if (options.docType === 'RHP') {
+      const advertWaca = (await tableReceipts('promoters'))?.filter((r) => r.fieldName === 'waca' && r.document.docType === 'PRICE_BAND_AD');
       rows.forEach((row, i) => {
         row.waca ??= advertWaca?.find((r) => r.rowKey === namesWithKeys[i].key)?.value ?? null;
+      });
+    }
+    // A prospectus read keeps a cost only while it is stored and the newest advert still prints that same figure.
+    if (options.docType === 'PROSPECTUS' && deps.promoters.listPromotersByIpo) {
+      const printed = await newestTextAdvert('promoters');
+      const stored = await deps.promoters.listPromotersByIpo(ipoId);
+      rows.forEach((row, i) => {
+        const key = namesWithKeys[i].key as string;
+        const held = stored.find((r) => rowKeyForName(r.name) === key)?.waca;
+        const cost = printed(key, 'waca');
+        if (held != null && cost !== undefined && normalizeReceiptValue(Number(held)) === cost) row.waca ??= cost;
       });
     }
     if (

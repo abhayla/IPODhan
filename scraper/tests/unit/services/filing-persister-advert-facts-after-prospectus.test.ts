@@ -52,10 +52,11 @@ const prospectus = (over: Record<string, unknown> = {}) =>
 interface Setup {
   receipts?: Record<string, Receipt[]>;
   stored?: Row[];
+  storedPromoters?: Array<{ name: string; waca: string | null }>;
   ipo?: Record<string, unknown>;
 }
 
-function makeDeps({ receipts = {}, stored = [], ipo = {} }: Setup) {
+function makeDeps({ receipts = {}, stored = [], storedPromoters = [], ipo = {} }: Setup) {
   const calls = { promoters: vi.fn(), intermediaries: vi.fn() };
   const deps = {
     ipoRepository: {
@@ -72,7 +73,11 @@ function makeDeps({ receipts = {}, stored = [], ipo = {} }: Setup) {
     },
     financialStatements: { upsert: vi.fn(), listByIpo: vi.fn(async () => []) },
     ipoValuation: { upsert: vi.fn() },
-    promoters: { replacePromoters: calls.promoters, replaceAcquisitionRanges: vi.fn() },
+    promoters: {
+      replacePromoters: calls.promoters,
+      replaceAcquisitionRanges: vi.fn(),
+      listPromotersByIpo: vi.fn(async () => storedPromoters),
+    },
     riskFactors: { replaceForIpo: vi.fn() },
     intermediaries: { replaceForIpo: calls.intermediaries, listByIpo: vi.fn(async () => stored) },
     brlmTrackRecord: { upsert: vi.fn() },
@@ -110,7 +115,11 @@ async function advertRead(x: never = advert(), sourceText: 'TEXT' | 'OCR' = 'TEX
       document: { documentId: 'ad-doc', docType: 'PRICE_BAND_AD', filingDate: null },
     });
   }
-  return { receipts, stored: calls.intermediaries.mock.calls[0]?.[1] as Row[] };
+  return {
+    receipts,
+    stored: calls.intermediaries.mock.calls[0]?.[1] as Row[],
+    storedPromoters: calls.promoters.mock.calls[0]?.[1] as Array<{ name: string; waca: string | null }>,
+  };
 }
 
 const written = (call: ReturnType<typeof vi.fn>) =>
@@ -189,6 +198,69 @@ describe('a prospectus read after the price band advert', () => {
     const { deps, calls } = makeDeps(await advertRead());
     await persist(deps, prospectus({ promoter_names: ['Vikram Shah'] }), 'PROSPECTUS');
     expect(written(calls.promoters)[0].waca).toBeNull();
+  });
+});
+
+describe('a later advert of the same offering', () => {
+  type State = Awaited<ReturnType<typeof advertRead>>;
+  /** The receipts of a second advert read, under its own document id and filing date. */
+  const second = (state: State, filingDate: string): Record<string, Receipt[]> =>
+    Object.fromEntries(
+      Object.entries(state.receipts).map(([table, rows]) => [
+        table,
+        rows.map((r) => ({ ...r, document: { ...r.document, documentId: 'ad2-doc', filingDate: filingDate as never } })),
+      ])
+    );
+  const both = (a: State, b: Record<string, Receipt[]>) =>
+    Object.fromEntries(Object.keys(a.receipts).map((t) => [t, [...a.receipts[t], ...(b[t] ?? [])]]));
+
+  async function prospectusAfter(setup: Setup) {
+    const { deps, calls } = makeDeps(setup);
+    await persist(deps, prospectus(), 'PROSPECTUS');
+    return { cost: written(calls.promoters)[0].waca, rows: roles(written(calls.intermediaries)) };
+  }
+
+  it('keeps the corrected cost the newer advert gave, never the older one', async () => {
+    const first = await advertRead();
+    const corrected = await advertRead(advert({ promoter_waca: 0.09 }));
+    const out = await prospectusAfter({ ...corrected, receipts: both(first, second(corrected, '2027-01-02')) });
+    expect(out.cost).toBe('0.09');
+  });
+
+  it('writes no cost when two adverts of one date give different costs', async () => {
+    const first = await advertRead();
+    const corrected = await advertRead(advert({ promoter_waca: 0.09 }));
+    const receipts = both(first, second(corrected, null as never));
+    expect((await prospectusAfter({ ...corrected, receipts })).cost).toBeNull();
+  });
+
+  it('does not bring back a cost that is no longer stored', async () => {
+    const first = await advertRead();
+    const storedPromoters = [{ name: 'Asha Rao', waca: null }];
+    expect((await prospectusAfter({ ...first, storedPromoters })).cost).toBeNull();
+  });
+
+  it('writes no cost the newest advert no longer prints', async () => {
+    const first = await advertRead();
+    const silent = await advertRead(advert({ promoter_waca: null }));
+    const receipts = both(first, second(silent, '2027-01-02'));
+    expect((await prospectusAfter({ ...first, receipts })).cost).toBeNull();
+  });
+
+  it('writes no cost when the stored one differs from what the newest advert prints', async () => {
+    const first = await advertRead();
+    const storedPromoters = [{ name: 'Asha Rao', waca: '0.0900' }];
+    expect((await prospectusAfter({ ...first, storedPromoters })).cost).toBeNull();
+  });
+
+  it('drops a stored bank name the newest advert no longer prints', async () => {
+    const first = await advertRead();
+    const fewer = await advertRead(advert({ issue_banks: [{ name: 'HDFC Bank Limited', role: 'SPONSOR_BANK' }] }));
+    const receipts = both(first, second(fewer, '2027-01-02'));
+    const { rows } = await prospectusAfter({ ...first, receipts });
+    expect(rows).toContain('SPONSOR_BANK:HDFC Bank Limited');
+    expect(rows).not.toContain('ESCROW_BANK:ICICI Bank Limited');
+    expect(rows).not.toContain('PUBLIC_ISSUE_BANK:Axis Bank Limited');
   });
 });
 
