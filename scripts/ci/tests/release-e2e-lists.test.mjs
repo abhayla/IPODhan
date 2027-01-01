@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildList, fetchLists, incomplete, pack, takeTests, unpack } from '../release-e2e-lists.mjs';
+import { buildList, fetchLists, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
 const OLD = 'a'.repeat(40);
@@ -251,16 +251,21 @@ function history() {
   const offMain = commit('not on main');
   return { repo, live, candidate, repaired, offMain };
 }
-const take = (h, commit, versions = {}) => {
-  const out = join(mkdtempSync(join(tmpdir(), 'taken-')), 'tests');
-  return { out, go: () => takeTests({ repo: h.repo, commit, live: h.live, candidate: h.candidate, out, ...versions }) };
-};
+// The step's own shell is run here, as it is on the runner.
+function take(h, commit, { live = h.live, candidate = h.candidate } = {}) {
+  const step = releaseJob().split('- name: Take the tests of the named main commit')[1].split('      - name:')[0];
+  const script = step.split('run: |\n')[1].split('\n').map((l) => l.slice(10)).join('\n');
+  const root = mkdtempSync(join(tmpdir(), 'taken-'));
+  symlinkSync(h.repo, join(root, 'tools'));
+  const got = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: root, TESTS: commit, LIVE: live, CANDIDATE: candidate } });
+  return { status: got.status, said: got.stdout + got.stderr, out: join(root, 'tests') };
+}
 
 test('the tests and sample data of a named main commit are taken, never app code', () => {
   const h = history();
   for (const commit of [h.candidate, h.repaired]) {
-    const { out, go } = take(h, commit);
-    go();
+    const { status, said, out } = take(h, commit);
+    assert.equal(status, 0, said);
     for (const f of PICKED) assert.equal(readFileSync(join(out, f), 'utf8'), commit === h.repaired ? 'repaired' : 'candidate');
     assert.equal(existsSync(join(out, 'web/app')), false);
   }
@@ -269,19 +274,20 @@ test('the tests and sample data of a named main commit are taken, never app code
 test('a named tests commit that is short, unknown, off main or older than a version is refused', () => {
   const h = history();
   const refused = [
-    [h.repaired.slice(0, 12), /full 40-character sha/],
-    ['main', /full 40-character sha/],
-    ['c'.repeat(40), /not on main/],
-    [h.offMain, /not on main/],
-    [h.live, /older than the candidate/],
+    [h.repaired.slice(0, 12), {}, /full 40-character sha/],
+    ['main', {}, /full 40-character sha/],
+    ['c'.repeat(40), {}, /is not on main/],
+    [h.offMain, {}, /is not on main/],
+    [h.live, {}, new RegExp(`older than ${h.candidate}`)],
+    [h.candidate, { live: h.repaired }, new RegExp(`older than ${h.repaired}`)],
+    [h.repaired, { live: h.offMain }, new RegExp(`older than ${h.offMain}`)],
   ];
-  for (const [commit, why] of refused) {
-    const { out, go } = take(h, commit);
-    assert.throws(go, why);
+  for (const [commit, versions, why] of refused) {
+    const { status, said, out } = take(h, commit, versions);
+    assert.equal(status, 1, `${commit}: ${said}`);
+    assert.match(said, why);
     assert.equal(existsSync(out), false);
   }
-  assert.throws(take(h, h.candidate, { live: h.repaired }).go, /older than the live/);
-  assert.throws(take(h, h.repaired, { live: h.offMain }).go, /older than the live/);
 });
 
 test('the named tests commit is written into the list and both lists must name the same one', () => {
@@ -307,7 +313,7 @@ test('the named tests commit is written into the list and both lists must name t
 test('the release browser job takes the named tests before either version is built; without the input it takes none', () => {
   const job = releaseJob();
   assert.match(releaseWorkflow(), /tests_commit:[\s\S]{0,300}default: ''/);
-  const taken = job.indexOf('release-e2e-lists.mjs take-tests');
+  const taken = job.indexOf('- name: Take the tests of the named main commit');
   assert.ok(taken > 0 && taken < job.indexOf('- name: Checkout the version to test'));
   assert.match(job, /name: Take the tests of the named main commit\n(\s+#.*\n)?\s+if: inputs\.tests_commit != ''/);
   for (const path of ['$data/web/tests/e2e', '$data/scripts/ci/release-e2e/seed.dump', '$data/scripts/tests/refresh-sample-dates.sql']) assert.ok(job.includes(path), path);

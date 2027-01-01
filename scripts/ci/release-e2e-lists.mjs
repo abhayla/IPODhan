@@ -3,16 +3,14 @@
 // {sha, listed, declared_skipped, results:[{size, name, status}]}, plus tests_from when a main commit was named. `listed` comes from `playwright test --list`, not
 // from the run's own report, so a run that stopped early shows tests that never ran instead of a shorter list.
 //
-//   take-tests --repo <checkout> --commit <sha> --live <sha> --candidate <sha> --out <dir>
-//     the browser tests and sample data of one named main commit, for both versions (test.yml input tests_commit).
 //   convert --listing <list.json> --run <report.json> --sha <sha> --out <file> [--tests-from <sha>]
 //   pack <side> <file>                     prints the list into the job log (artifacts cannot be downloaded from cloud)
 //   fetch --run <run id> --candidate <sha> --live <sha> --out <dir> [--tests-from <sha>]
 //     writes <dir>/live.json, <dir>/candidate.json and <dir>/candidate-full-run.log (the full_run_log the repeat rule
 //     for unstable tests reads, release-repeat-runs.mjs). Reads each job's whole log: `gh run view --log` cuts it.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -22,26 +20,6 @@ const REPO = 'abhayla/IPODhan';
 const WORKFLOW = '.github/workflows/test.yml';
 const SHA = /^[0-9a-f]{40}$/;
 const RAN = new Set(['passed', 'failed', 'flaky']);
-// All a named tests commit may give a version: test files and sample data, never app code.
-const TEST_PATHS = ['web/tests/e2e', 'scripts/ci/release-e2e/seed.dump', 'scripts/tests/refresh-sample-dates.sql'];
-
-/** Write the test paths of `commit` under `out`, or throw: it must be on main and hold both versions. */
-export function takeTests({ repo, commit, live, candidate, out }) {
-  for (const [name, sha] of Object.entries({ commit, live, candidate })) {
-    if (!SHA.test(sha)) throw new Error(`${name} needs a full 40-character sha, got '${sha}'`);
-  }
-  const holds = (older, newer) => spawnSync('git', ['-C', repo, 'merge-base', '--is-ancestor', older, newer]).status === 0;
-  if (!holds(commit, 'refs/remotes/origin/main')) throw new Error(`tests commit ${commit} is not on main`);
-  for (const [side, sha] of Object.entries({ candidate, live })) {
-    if (!holds(sha, commit)) throw new Error(`tests commit ${commit} is older than the ${side} version ${sha} (or does not contain it)`);
-  }
-  mkdirSync(out, { recursive: true });
-  const tar = join(out, 'tests.tar');
-  execFileSync('git', ['-C', repo, 'archive', '--output', resolve(tar), commit, '--', ...TEST_PATHS]);
-  execFileSync('tar', ['-xf', tar, '-C', out]);
-  rmSync(tar);
-}
-
 function testsOf(report) {
   const out = new Map();
   const walk = (suite, titles) => {
@@ -175,10 +153,7 @@ function main([command, ...rest]) {
   };
   const optional = (name) => (rest.includes(`--${name}`) ? rest[rest.indexOf(`--${name}`) + 1] : '');
   const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
-  if (command === 'take-tests') {
-    takeTests({ repo: arg('repo'), commit: arg('commit'), live: arg('live'), candidate: arg('candidate'), out: arg('out') });
-    console.log(`browser tests and sample data of ${arg('commit')} taken for both versions`);
-  } else if (command === 'convert') {
+  if (command === 'convert') {
     const list = buildList({ run: json(arg('run')), listing: json(arg('listing')), sha: arg('sha'), testsFrom: optional('tests-from') });
     writeFileSync(arg('out'), JSON.stringify(list));
     const count = (status) => list.results.filter((r) => r.status === status).length;
@@ -189,7 +164,7 @@ function main([command, ...rest]) {
     console.log(pack(rest[0], json(rest[1])));
   } else if (command === 'fetch') {
     fetchLists({ runId: arg('run'), candidate: arg('candidate'), live: arg('live'), out: arg('out'), testsFrom: optional('tests-from') });
-  } else throw new Error('usage: release-e2e-lists.mjs take-tests|convert|pack|fetch');
+  } else throw new Error('usage: release-e2e-lists.mjs convert|pack|fetch');
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

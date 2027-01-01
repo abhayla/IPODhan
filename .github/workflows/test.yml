@@ -102,7 +102,19 @@ jobs:
         env:
           LIVE: ${{ inputs.live }}
           CANDIDATE: ${{ inputs.candidate }}
-        run: node tools/scripts/ci/release-e2e-lists.mjs take-tests --repo tools --commit "$TESTS" --live "$LIVE" --candidate "$CANDIDATE" --out "$RUNNER_TEMP/tests"
+        run: |
+          set -euo pipefail
+          refuse() { echo "::error::$1"; exit 1; }
+          for sha in "$TESTS" "$LIVE" "$CANDIDATE"; do
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || refuse "tests_commit, live and candidate each need a full 40-character sha, got '$sha'"
+          done
+          git -C tools merge-base --is-ancestor "$TESTS" refs/remotes/origin/main || refuse "tests commit $TESTS is not on main"
+          for sha in "$CANDIDATE" "$LIVE"; do
+            git -C tools merge-base --is-ancestor "$sha" "$TESTS" || refuse "tests commit $TESTS is older than $sha, or does not contain it"
+          done
+          mkdir -p "$RUNNER_TEMP/tests"
+          git -C tools archive "$TESTS" -- web/tests/e2e scripts/ci/release-e2e/seed.dump scripts/tests/refresh-sample-dates.sql \
+            | tar -x -C "$RUNNER_TEMP/tests"
 
       - name: Checkout the version to test
         uses: actions/checkout@v4
