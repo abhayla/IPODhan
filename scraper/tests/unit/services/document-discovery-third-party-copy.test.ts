@@ -211,3 +211,91 @@ describe('official links in the Chittorgarh page data (verifier)', () => {
     expect(found.map(([t]) => t)).toContain('DRHP');
   });
 });
+
+/** Row E-nexa-documents-missing: a page-data field name is not proof of a file's type; its cover title must agree. */
+describe('a link found only in the page data is typed by the file cover', () => {
+  const FILE = 'https://nsearchives.nseindia.com/emerge/corporates/content/Registration_Utazzo_22-09-2026';
+  const cover = (title: string) => OWN_COVER.replace('\nPROSPECTUS\n', `\n${title}\n`);
+
+  /** One STORED member, as the exchanges' own zipped offer documents arrive. */
+  function zipOf(name: string, content: Buffer): Buffer {
+    const n = Buffer.from(name, 'latin1');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt32LE(content.length, 18);
+    local.writeUInt32LE(content.length, 22);
+    local.writeUInt16LE(n.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt32LE(content.length, 20);
+    central.writeUInt32LE(content.length, 24);
+    central.writeUInt16LE(n.length, 28);
+    const head = Buffer.concat([local, n, content]);
+    const dir = Buffer.concat([central, n]);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(1, 8);
+    end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(dir.length, 12);
+    end.writeUInt32LE(head.length, 16);
+    return Buffer.concat([head, dir, end]);
+  }
+
+  async function walk(field: string, title: string | null, ext: 'pdf' | 'zip' = 'pdf') {
+    const url = `${FILE}.${ext}`;
+    const body = ext === 'zip' ? zipOf('Utazzo.pdf', pdf()) : pdf();
+    const fetcher: HttpFetcher = async (u) => {
+      if (u === PAGE) return res(`<script>{"${field}":"${url}"}</script>`, 'text/html', u);
+      if (u === url) return res(body, ext === 'zip' ? 'application/zip' : 'application/pdf', u);
+      return { status: 404, contentType: 'text/html', body: Buffer.from('x'), url: u };
+    };
+    const rows: string[] = [];
+    const runner = new DocumentDiscoveryRunner({
+      fetcher,
+      store: new InMemoryDocumentFetchStateStore(),
+      documents: {
+        async upsertDocument(d: { type: string }) {
+          rows.push(d.type);
+          return { id: 'doc-' + rows.length };
+        },
+        async findByIPO() {
+          return [];
+        },
+      } as never,
+      counter: new NetworkCounter(),
+      now: () => new Date('2026-12-26T06:00:00Z'),
+      storeDir,
+      sleep: async () => undefined,
+      extractCoverText: async () => (title === null ? { usable: false } : { usable: true, text: cover(title) }),
+    });
+    const result = await runner.runIpo(IPO, [] as never);
+    return { rows, result };
+  }
+
+  it.each([
+    ['prospectus_rhp', 'DRAFT RED HERRING PROSPECTUS'],
+    ['final_prospectus', 'DRAFT RED HERRING PROSPECTUS'],
+    ['final_prospectus', 'RED HERRING PROSPECTUS'],
+    ['prospectus_drhp', 'PROSPECTUS'],
+  ])('stores nothing from %s when the cover says %s, and logs why', async (field, title) => {
+    const { rows, result } = await walk(field, title);
+    expect(rows).toEqual([]);
+    expect(log(result)).toContain('rejected:page_data_cover_title_differs');
+  }, 60_000);
+
+  it('stores nothing from a file with an unreadable cover', async () => {
+    const { rows } = await walk('prospectus_rhp', null);
+    expect(rows).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ['prospectus_drhp', 'DRAFT RED HERRING PROSPECTUS', 'DRHP', 'pdf'],
+    ['prospectus_rhp', 'RED HERRING PROSPECTUS', 'RHP', 'pdf'],
+    ['final_prospectus', 'PROSPECTUS', 'PROSPECTUS', 'pdf'],
+    ['prospectus_rhp', 'RED HERRING PROSPECTUS', 'RHP', 'zip'],
+    ['final_prospectus', 'PROSPECTUS', 'PROSPECTUS', 'zip'],
+  ] as const)('stores %s with the cover %s as %s (%s)', async (field, title, type, ext) => {
+    const { rows } = await walk(field, title, ext);
+    expect(rows).toEqual([type]);
+  }, 60_000);
+});

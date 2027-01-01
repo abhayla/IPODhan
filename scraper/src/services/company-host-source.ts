@@ -576,6 +576,8 @@ export interface CompanyHostLink {
   url: string;
   text: string;
   docType: DocumentType;
+  /** Typed by a page-data field name alone: the file's cover title must say the same before it is stored. */
+  typedByPageField?: true;
 }
 
 /** Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary. */
@@ -883,7 +885,7 @@ function pageDataDocumentLinks(html: string): CompanyHostLink[] {
       continue;
     }
     if (!/\.(pdf|zip)(\?|#|$)/i.test(url) || isAbridgedFile(url)) continue;
-    out.push({ url, text: fileNameFromUrl(url), docType: PAGE_DATA_FIELDS[m[1].toLowerCase()] });
+    out.push({ url, text: fileNameFromUrl(url), docType: PAGE_DATA_FIELDS[m[1].toLowerCase()], typedByPageField: true });
   }
   return out;
 }
