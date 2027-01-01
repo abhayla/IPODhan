@@ -23,6 +23,9 @@ import {
   type HoldRow,
 } from '@/lib/repositories/admin-queue-repository';
 import { validateIPOData } from '@ipodhan/shared/utils/ipo-field-checks';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
+import { FAILED_VALIDATION } from '@/lib/admin/queue/queue-order';
+import { onTimetableWatch, timetableItems } from '@/lib/admin/queue/timetable-flags';
 import { isoDay } from '@ipodhan/shared/utils/company-identity-fold';
 import { ruleFilterFor, RULE_FILTER_LABELS, type RuleFilter } from '@/lib/admin/queue/conflict-rule-filter';
 import { familyFor, loadComparisonFamilies } from '@/lib/admin/queue/comparison-families';
@@ -168,8 +171,7 @@ export function missingItems(plans: PlanRow[], holds: HoldRow[]): QueueItem[] {
   return items;
 }
 
-/** OD-62's code for a value read but refused by its shape check. */
-export const FAILED_VALIDATION = 'FAILED_VALIDATION';
+export { FAILED_VALIDATION };
 
 /** Same numeric coercion the admin write applies before validateIPOData (admin-field-write.ts ipoFieldCheckFailure). */
 const NUMERIC_CHECK_FIELDS = ['lotSize', 'priceRangeMin', 'priceRangeMax'];
@@ -293,9 +295,16 @@ export function conflictSource(repo: AdminQueueRepository): QueueSource {
   };
 }
 
-/** Population (c): stored `ipos` values the shared field check refuses. */
+/** Population (c): stored values the shared field checks refuse or flag, one item per field. */
+async function loadFlagged(rows: AdminQueueStoredRowsRepository, iposRows: Array<Record<string, unknown>>): Promise<QueueItem[]> {
+  const today = istDayIso();
+  const watched = iposRows.filter((r) => onTimetableWatch(r, today)).map((r) => String(r.id));
+  const [details, reference] = await Promise.all([rows.storedRows('ipo_details', watched), rows.timetableReference()]);
+  return mergeFieldItems([...flaggedItems(iposRows), ...timetableItems(iposRows, details, reference.limits, reference.holidays, today)]);
+}
+
 export function flaggedValueSource(rows: AdminQueueStoredRowsRepository): QueueSource {
-  return { name: 'flagged', load: async (slug) => flaggedItems(await rows.listIposRows(slug)) };
+  return { name: 'flagged', load: async (slug) => loadFlagged(rows, await rows.listIposRows(slug)) };
 }
 
 /** Population (b): ipo_field_plan rows with no value, minus admin-held fields. */
@@ -433,7 +442,7 @@ export class AdminQueueService {
       });
       if (rule !== null) classified.push([c.id, rule]);
     }
-    const flagged = flaggedItems(iposRows);
+    const flagged = await loadFlagged(this.rows, iposRows);
     const publicFields = Object.entries(PUBLIC_PAGE_FIELDS).flatMap(([t, fs]) => fs.map((f) => `${t}.${f}`));
     return {
       inputs: {
@@ -442,7 +451,7 @@ export class AdminQueueService {
         classified,
         heldKeys: holds.map((h) => holdKey(h.ipo_id, h.table_name, h.field_name)),
         publicFields,
-        flagged: flagged.map((f) => [f.ipo.id, f.fieldName]),
+        flagged: flagged.map((f) => [f.ipo.id, f.fieldName, f.tableName]),
       },
       flagged,
       ipos: iposRows.map(ipoOfRow),

@@ -2902,11 +2902,14 @@ export class DataConsolidationService {
       // audit-trail cleanup, never allowed to fail the consolidation itself.
       if (FEATURE_FLAGS.ENABLE_CONFLICT_DETECTION && !this.currentShadowMode) {
         try {
+          // Only the two dates that drive no status hold: their row stays until the differing source agrees.
+          const keepsRow = tableName === 'ipos' && (fieldName === 'allotmentDate' || fieldName === 'listingDate');
           await this.dataConflictsRepository.autoResolveConverged(
             ipoId,
             tableName,
             rowKey,
-            fieldName
+            fieldName,
+            ...(keepsRow ? ([incomingSource] as const) : ([] as const))
           );
         } catch (error) {
           console.error(

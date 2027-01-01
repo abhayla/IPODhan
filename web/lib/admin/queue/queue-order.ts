@@ -105,6 +105,9 @@ export type QueueEntry =
 export const DISAGREEMENT_REASON = 'disagreement';
 
 /** The IPO-page editor link (convention fixed by the supervisor; A3 honours it). */
+/** OD-62's code for a value read but refused or flagged by its check. */
+export const FAILED_VALIDATION = 'FAILED_VALIDATION';
+
 export function editorHref(slug: string, tableName: string, fieldName: string, rowKey: string): string {
   const base = `/ipos/${encodeURIComponent(slug)}?edit=${encodeURIComponent(`${tableName}.${fieldName}`)}`;
   return rowKey === '' ? base : `${base}&row=${encodeURIComponent(rowKey)}`;

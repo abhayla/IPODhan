@@ -39,7 +39,7 @@ export interface QueueSqlInputs {
   /** Fields the public IPO page shows: `table.camelField`. */
   publicFields: string[];
   /** Stored ipos values the shared field check refuses: [ipo id, camelField]. */
-  flagged: Array<[string, string]>;
+  flagged: Array<[string, string, string]>;
 }
 
 export type QueueSqlReason = { cat: string } | { reasonCode: string | null } | { failedValidation: true };
@@ -120,7 +120,7 @@ const IPO_ITEM_ORDER = sql`cat_rank, field_name COLLATE "C", table_name COLLATE 
 function queueCte(inp: QueueSqlInputs): SQL {
   return sql`
     WITH cls AS (SELECT e->>0 AS id, e->>1 AS cat FROM jsonb_array_elements(${JSON.stringify(inp.classified)}::jsonb) e),
-    fl AS (SELECT e->>0 AS ipo_id, e->>1 AS field_name FROM jsonb_array_elements(${JSON.stringify(inp.flagged)}::jsonb) e),
+    fl AS (SELECT e->>0 AS ipo_id, e->>1 AS field_name, e->>2 AS table_name FROM jsonb_array_elements(${JSON.stringify(inp.flagged)}::jsonb) e),
     held AS (SELECT split_part(k, '|', 1) AS ipo_id, split_part(k, '|', 2) AS hold_table, split_part(k, '|', 3) AS field_name
                FROM unnest(${textArray(inp.heldKeys)}) k),
     conf AS (
@@ -150,15 +150,15 @@ function queueCte(inp: QueueSqlInputs): SQL {
              slug, company_name, status, open_date, close_date, listing_date FROM conf
       UNION ALL
       SELECT 'plan:' || plk.pid, plk.ipo_id, plk.table_name, plk.field_name, plk.row_key, 'missing', plk.reason_code,
-             (plk.table_name = 'ipos' AND plk.row_key = ''
-              AND EXISTS (SELECT 1 FROM fl WHERE fl.ipo_id = plk.ipo_id AND fl.field_name = plk.field_name)),
+             (plk.row_key = ''
+              AND EXISTS (SELECT 1 FROM fl WHERE fl.ipo_id = plk.ipo_id AND fl.table_name = plk.table_name AND fl.field_name = plk.field_name)),
              plk.slug, plk.company_name, plk.status, plk.open_date, plk.close_date, plk.listing_date
         FROM plk
       UNION ALL
-      SELECT 'flag:' || fl.ipo_id || ':' || fl.field_name, fl.ipo_id, 'ipos', fl.field_name, '', 'flagged', NULL, false,
+      SELECT 'flag:' || fl.ipo_id || ':' || fl.field_name, fl.ipo_id, fl.table_name, fl.field_name, '', 'flagged', NULL, false,
              i.slug, i.company_name, i.status::text, i.open_date, i.close_date, i.listing_date
         FROM fl JOIN ipos i ON i.id::text = fl.ipo_id
-       WHERE NOT EXISTS (SELECT 1 FROM plk WHERE plk.ipo_id = fl.ipo_id AND plk.table_name = 'ipos'
+       WHERE NOT EXISTS (SELECT 1 FROM plk WHERE plk.ipo_id = fl.ipo_id AND plk.table_name = fl.table_name
                            AND plk.row_key = '' AND plk.field_name = fl.field_name)),
     q AS (
       SELECT it.id, it.ipo_id, it.table_name, it.field_name, it.row_key, it.cat, it.reason_code, it.has_flag,

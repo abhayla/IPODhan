@@ -18,6 +18,7 @@ export interface IpoFieldInput {
   closeDate?: string | null;
   allotmentDate?: string | null;
   refundDate?: string | null;
+  creditDate?: string | null;
   listingDate?: string | null;
   priceMin?: number | null;
   priceMax?: number | null;
@@ -39,7 +40,26 @@ export interface FieldRuleContext {
   limits: readonly RegulatoryLimitRow[];
   /** Today's IST calendar date, read from the clock by the caller. */
   today: string;
+  /** Non-trading days, so the T+N flags never fire on a holiday. Absent: allotment, refund and credit lateness is not judged. */
+  holidays?: TimetableHolidays;
 }
+
+export interface TimetableHolidays {
+  /** Exchange holidays: a date can never be due earlier than the days counted with these. */
+  exchange: ReadonlySet<string>;
+  /** Exchange and settlement holidays: the latest a date can fall due. */
+  all: ReadonlySet<string>;
+  years: ReadonlySet<number>;
+}
+
+const workingDaysAfter = (from: string, n: number, off: ReadonlySet<string>): string => {
+  let day = from;
+  for (let left = n; left > 0; ) {
+    day = addWeekdays(day, 1);
+    if (!off.has(day)) left -= 1;
+  }
+  return day;
+};
 
 export function validateFieldRules(input: IpoFieldInput, ctx: FieldRuleContext): FieldRuleIssue[] {
   const issues: FieldRuleIssue[] = [];
@@ -48,7 +68,7 @@ export function validateFieldRules(input: IpoFieldInput, ctx: FieldRuleContext):
   const dates: Record<string, string | null> = {};
   for (const [field, raw] of Object.entries({
     open_date: input.openDate, close_date: input.closeDate, allotment_date: input.allotmentDate,
-    refund_date: input.refundDate, listing_date: input.listingDate,
+    refund_date: input.refundDate, credit_date: input.creditDate, listing_date: input.listingDate,
   })) {
     dates[field] = null;
     if (raw == null) continue;
@@ -56,7 +76,7 @@ export function validateFieldRules(input: IpoFieldInput, ctx: FieldRuleContext):
     if ('iso' in p) dates[field] = p.iso;
     else add(p.code, field, 'REJECT', `${field}: "${raw}" is not a clear calendar date`);
   }
-  const { open_date: open, close_date: close, allotment_date: allot, refund_date: refund, listing_date: listing } = dates;
+  const { open_date: open, close_date: close, allotment_date: allot, refund_date: refund, credit_date: credit, listing_date: listing } = dates;
   const limit = (key: string, onDate: string | null) => activeLimit(ctx.limits, key, ctx.segment, onDate ?? ctx.today);
   const num = (row: RegulatoryLimitRow, key: string) => row.value[key] as number;
   const sev = (row: RegulatoryLimitRow): RuleSeverity => (row.verified ? 'REJECT' : 'FLAG');
@@ -76,14 +96,29 @@ export function validateFieldRules(input: IpoFieldInput, ctx: FieldRuleContext):
   }
   if (close && allot && allot < close) add('ALLOTMENT_BEFORE_CLOSE', 'allotment_date', 'REJECT', `allotment ${allot} is before close ${close}`);
   if (allot && refund && refund < allot) add('REFUND_BEFORE_ALLOTMENT', 'refund_date', 'REJECT', `refund ${refund} is before allotment ${allot}`);
+  const cycle = close ? limit(K.listingTimeline, open ?? close) : null;
+  // A year the holiday list does not cover would flag every holiday as lateness, so it is not judged.
+  const calendar = close && ctx.holidays?.years.has(Number(close.slice(0, 4))) && ctx.holidays.years.has(Number(addWeekdays(close, 8).slice(0, 4))) ? ctx.holidays : null;
   if (close && listing) {
-    const cycle = limit(K.listingTimeline, open ?? close);
     if (listing <= close) add('LISTING_BEFORE_CLOSE', 'listing_date', 'REJECT', `listing ${listing} is not after close ${close}`);
-    else if (cycle) {
+    else if (cycle && (calendar || !ctx.holidays)) {
       // The circular says listing happens within T+N, so a different day is a flag, never a reject.
       const n = num(cycle, 'listing_t_plus_working_days');
-      const expected = addWeekdays(close, n);
-      if (listing !== expected) add('LISTING_NOT_TN', 'listing_date', 'FLAG', `listing ${listing} is not T+${n} (${expected}); a holiday may explain it (${cycle.source})`);
+      const earliest = calendar ? workingDaysAfter(close, n, calendar.exchange) : addWeekdays(close, n);
+      const latest = calendar ? workingDaysAfter(close, n, calendar.all) : earliest;
+      if (listing < earliest || listing > latest) add('LISTING_NOT_TN', 'listing_date', 'FLAG', `listing ${listing} is not T+${n} (${earliest}) after close ${close} (${cycle.source})`);
+    }
+  }
+  if (close && cycle && calendar) {
+    for (const [code, field, value, key] of [
+      ['ALLOTMENT_NOT_TN', 'allotment_date', allot, 'allotment_basis_t_plus'],
+      ['REFUND_NOT_TN', 'refund_date', refund, 'unblock_and_credit_t_plus'],
+      ['CREDIT_NOT_TN', 'credit_date', credit, 'unblock_and_credit_t_plus'],
+    ] as const) {
+      const n = cycle.value[key];
+      if (!value || typeof n !== 'number') continue;
+      const due = workingDaysAfter(close, n, calendar.all);
+      if (value > due) add(code, field, 'FLAG', `${field} ${value} is later than T+${n} (${due}) after close ${close} (${cycle.source})`);
     }
   }
 
