@@ -31,6 +31,7 @@ import { exchangeHasNoValue, isOrderedField, rankOrderMode, type OrderWinner } f
 import { judgeByOwnersOrder } from './rank-order-live.js';
 import { exchangeRevisionProvenFor } from '@ipodhan/shared/repositories';
 import { refusesLiveIdentityChange } from './live-same-ipo-rules.js';
+import { exchangeMayRevise } from './exchange-revision.js';
 import { valuesEqualForWrite } from './write-value-equality.js';
 import {
   allowsSameSourceRefresh,
@@ -423,7 +424,7 @@ function isExchangePostponement(fieldName: string, existingSource: ScraperSource
   );
 }
 
-/** W11-02: lists a document may only replace with at least as many entries. */
+/** W11-02: lists a document or exchange may only replace with at least as many entries. */
 const DOCUMENT_LIST_FIELDS: ReadonlySet<string> = new Set(['leadManagers', 'objectives']);
 
 function distinctEntries(list: unknown[]): number {
@@ -1769,7 +1770,12 @@ export class DataConsolidationService {
               }))
           : [];
 
-      const documentRefreshOpen = input.source === 'DRHP' && (await this.readDocumentRefreshWindow(input));
+      const documentRefreshOpen = input.source === 'DRHP' && (await this.readRefreshWindow(input));
+      // 11.1: an exchange is granted nothing new unless this record is proven to be the IPO.
+      const exchangeRefreshOpen =
+        EXCHANGE_SOURCES.has(input.source) &&
+        exchangeRevisionProvenFor(input.ipoId) &&
+        (await this.readRefreshWindow(input));
 
       // OD-66: a field the caller declared as CONTEXT is not this write's
       // claim, so it is never resolved, never re-stamped with this source's
@@ -1908,6 +1914,15 @@ export class DataConsolidationService {
             existingDocRef: storedDocRef(fieldName),
             incomingDocRef,
             documentRefreshOpen,
+            exchangeRefreshOpen:
+              exchangeRefreshOpen &&
+              exchangeMayRevise({
+                fieldName,
+                source: input.source,
+                incomingValue,
+                record: input.incomingData,
+                stored: input.existingData,
+              }),
             incomingRecord: input.incomingData,
             // T-328: threaded so resolveConflict can HOLD a disputed
             // HIGH_VALUE field rather than assert one side while the IPO is
@@ -2145,10 +2160,10 @@ export class DataConsolidationService {
   }
 
   /**
-   * W11-02: may a later offer document replace its own value on every field of this IPO? The status and
+   * 11.1: may a document or exchange replace its own value on every field of this IPO? The status and
    * listing date come from the IPO row: a child-table write carries only its own row. Unreadable = no.
    */
-  private async readDocumentRefreshWindow(input: ConsolidateIPODataInput): Promise<boolean> {
+  private async readRefreshWindow(input: ConsolidateIPODataInput): Promise<boolean> {
     let row: any = input.existingData;
     const exec = this.fieldSourcesRepository?.db;
     if (input.tableName !== 'ipos' && typeof exec?.execute === 'function') {
@@ -2156,7 +2171,7 @@ export class DataConsolidationService {
         const res: any = await exec.execute(sql`SELECT status, listing_date AS "listingDate" FROM ipos WHERE id = ${input.ipoId}::uuid`);
         row = (res?.rows ?? res ?? [])[0];
       } catch (error) {
-        logger.warn({ ipoId: input.ipoId, error: error instanceof Error ? error.message : String(error) }, 'IPO status unreadable - documents refresh only their granted fields');
+        logger.warn({ ipoId: input.ipoId, error: error instanceof Error ? error.message : String(error) }, 'IPO status unreadable - only granted fields refresh');
         return false;
       }
     }
@@ -2240,6 +2255,8 @@ export class DataConsolidationService {
     ipoStatus?: string;
     /** W11-02: the IPO is inside the window where a later document replaces its own value on any field. */
     documentRefreshOpen?: boolean;
+    /** 11.1: this exchange record is proven and may replace its own value of this field. */
+    exchangeRefreshOpen?: boolean;
     /** This write's own fields, without the held values `incomingDates` falls back to. */
     incomingRecord?: Record<string, any>;
     heldDates?: HeldDateSet;
@@ -3070,6 +3087,7 @@ export class DataConsolidationService {
       incomingDocRef: params.incomingDocRef,
       ipoStatus: params.ipoStatus,
       documentRefreshOpen: params.documentRefreshOpen,
+      exchangeRefreshOpen: params.exchangeRefreshOpen,
       incomingRecord: params.incomingRecord,
       heldDates: params.heldDates,
       incomingDates: params.incomingDates,
@@ -3607,6 +3625,7 @@ export class DataConsolidationService {
     ipoStatus?: string;
     /** W11-02: see `consolidateField`'s params of the same names. */
     documentRefreshOpen?: boolean;
+    exchangeRefreshOpen?: boolean;
     incomingRecord?: Record<string, any>;
     // W-160 round 2: the held (stored) and incoming (this cycle's full
     // payload) date triples, computed once per `consolidateIPOData` call.
@@ -4013,6 +4032,7 @@ export class DataConsolidationService {
     } else if (
       existingSource === incomingSource &&
       ((incomingSource === 'DRHP' && params.documentRefreshOpen === true) ||
+        params.exchangeRefreshOpen === true ||
         allowsSameSourceRefresh(fieldName, incomingSource, tableName, ipoType) ||
         // OD-180: a website's own final money total replaces its early one until the IPO lists.
         allowsWebsiteSelfCorrection(fieldName, incomingSource, ipoStatus))
@@ -4030,7 +4050,7 @@ export class DataConsolidationService {
         ? incomingDocumentOutranksStored(existingDocRef, incomingDocRef, fieldName, tableName)
         : null;
 
-      if (bothDocuments && isShorterList(fieldName, incomingValue, existingValue)) {
+      if ((bothDocuments || params.exchangeRefreshOpen === true) && isShorterList(fieldName, incomingValue, existingValue)) {
         // W11-02: a list that lost firms is a worse read, not a newer fact. Listed for the admin.
         chosenSource = existingSource;
         chosenValue = existingValue;
