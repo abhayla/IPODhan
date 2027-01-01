@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -17,6 +17,7 @@ import {
   summarize, withheldRows,
   SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, liveOnTest, snapshotScope, toJudge,
 } from '../lib/release-values.mjs';
+import { afterLive, liveChanges, parseStoredSources, pickSample, renderSample, sourceOf } from '../lib/release-sample.mjs';
 
 const socialWorth = {
   ipo: { status: 'LISTED', priceRangeMax: 179, closeDate: '2026-12-16' },
@@ -543,4 +544,135 @@ test('B1 again: two links of one document type are both watched, one lost or rep
   assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/wrong.pdf'), ad('https://a/2.pdf')] }), ['document[PRICE_BAND_AD].urls']);
   assert.deepEqual(listedKeys({ ...two, documents: [ad('https://a/2.pdf'), ad('https://a/1.pdf')] }), []);
   assert.deepEqual(failKeys(two, { ...two, documents: [] }), ['document[PRICE_BAND_AD].urls']);
+});
+
+// ---------------------------------------------------------------- five sample values after a release (14.12)
+
+const ipoPage = (segment, listingExchanges, lotSize, extra = {}) => ({
+  ipo: { segment, listingExchanges, lotSize, faceValue: 10, status: 'OPEN', ...extra }, financialData: {},
+});
+const live = {
+  before: { main: ipoPage('MAINBOARD', ['NSE', 'BSE'], 100), nsme: ipoPage('SME', ['NSE'], 1000), bsme: ipoPage('SME', ['BSE'], 1200) },
+  after: {
+    main: ipoPage('MAINBOARD', ['NSE', 'BSE'], 110, { registrar: 'KFin' }),
+    nsme: ipoPage('SME', ['NSE'], 1600, { registrar: 'Bigshare' }),
+    bsme: ipoPage('SME', ['BSE'], 2000, { registrar: 'Maashitla' }),
+  },
+};
+const shown = Object.entries(live.after).flatMap(([slug, d]) => ['lotSize', 'registrar'].map((f) => ({ slug, key: `ipo.${f}`, after: d.ipo[f] })));
+const stored = (source, receipts = []) => ({ sources: { 'ipos.lotSize': source, 'ipos.registrar': source }, receipts });
+const byExchange = { main: stored({ source: 'NSE' }), nsme: stored({ source: 'NSE' }), bsme: stored({ source: 'BSE' }) };
+
+test('after a live deploy five changed values are written with old, new, source and page link, spread over types and fields', () => {
+  const changes = liveChanges(live.before, live.after, shown);
+  assert.equal(changes.length, 6);
+  const sample = pickSample(changes, byExchange);
+  assert.deepEqual(sample.picked.map((p) => `${p.type} ${p.slug} ${p.key}`), [
+    'mainboard main ipo.lotSize', 'NSE SME nsme ipo.registrar', 'BSE SME bsme ipo.lotSize', 'mainboard main ipo.registrar', 'NSE SME nsme ipo.lotSize',
+  ]);
+  // The same input in another order gives the same five: a rule, not chance.
+  assert.deepEqual(pickSample([...changes].reverse(), byExchange).picked, sample.picked);
+  const text = renderSample(sample);
+  assert.match(text, /\| mainboard \| main \| ipo\.lotSize \| 100 \| 110 \| exchange NSE \| https:\/\/ipodhan\.com\/ipos\/main \|/);
+  assert.match(text, /\(blank\) \| Bigshare/);
+});
+
+test('a document value names the document and page from the stored receipt of that same document and value', () => {
+  const prov = {
+    sources: { 'ipos.lotSize': { source: 'DRHP', docType: 'RHP', sha: 'aae13041ffff' } },
+    receipts: [
+      { table_name: 'ipos', field_name: 'lotSize', row_key: '', type: 'DRHP', sha: 'bbbbbbbb', value: '110', page: 3 },
+      { table_name: 'ipos', field_name: 'lotSize', row_key: '', type: 'RHP', sha: 'aae13041', value: '110', page: 12 },
+    ],
+  };
+  assert.equal(sourceOf({ key: 'ipo.lotSize', after: 110 }, prov), 'RHP page 12');
+  assert.equal(sourceOf({ key: 'ipo.lotSize', after: 999 }, prov), null, 'a receipt of another value proves no page');
+});
+
+test('a value without a stored document page or exchange is listed as source not recorded, never sampled', () => {
+  const noPage = { sources: { 'ipos.lotSize': { source: 'DRHP', sha: 'aae13041' } }, receipts: [{ table_name: 'ipos', field_name: 'lotSize', row_key: '', type: 'RHP', sha: 'aae13041', value: '110', page: null }] };
+  const sample = pickSample(liveChanges(live.before, live.after, shown), { main: noPage, nsme: stored({ source: 'CHITTORGARH' }), bsme: stored({ source: 'BSE' }) });
+  assert.deepEqual(sample.picked.map((p) => p.slug), ['bsme', 'bsme']);
+  assert.equal(sample.unrecorded.length, 4);
+  const text = renderSample(sample);
+  assert.match(text, /Only 2 changed values have a recorded source \(6 changed\)/);
+  assert.match(text, /## Source not recorded \(4\)/);
+  assert.match(text, /main ipo\.lotSize: 100 -> 110/);
+});
+
+test('no changed value says so and invents nothing; fewer than five says how many', () => {
+  const same = liveChanges(live.before, live.before, shown);
+  assert.match(renderSample(pickSample(same, byExchange)), /no value changed/);
+  assert.doesNotMatch(renderSample(pickSample(same, byExchange)), /ipodhan\.com\/ipos/);
+  const two = liveChanges(live.before, live.after, shown.filter((s) => s.slug === 'main'));
+  assert.match(renderSample(pickSample(two, byExchange)), /Only 2 values changed/);
+});
+
+test('only what the test site showed under this version counts; ordinary live movement is not a release change', () => {
+  assert.deepEqual(liveChanges(live.before, live.after, [{ slug: 'main', key: 'ipo.lotSize', after: 999 }]), []);
+  assert.deepEqual(liveChanges(live.before, live.after, [{ slug: 'main', key: 'ipo.lotSize', after: '110' }]).map((c) => [c.slug, c.before, c.after]), [['main', 100, 110]]);
+});
+
+test('the stored sources are read from the provenance job log', () => {
+  const log = [
+    '2026-12-31T06:04:25.4Z ===== main =====',
+    '2026-12-31T06:04:26.1Z   receipt {"type":"RHP","sha":"aae13041","table_name":"ipos","field_name":"lotSize","row_key":"","value":"110","page":12}',
+    '2026-12-31T06:04:26.5Z   ipos.lotSize source=DRHP conf=100 at=x prev=null prev_source=null verdict=OK by=FILING_PERSISTER ocr=null lineage={"docType": "RHP", "sourceSha": "aae13041ffff"} witnesses=null',
+    '2026-12-31T06:04:26.6Z   ipos.registrar source=BSE conf=100 at=x prev=null prev_source=null verdict=OK by=SYSTEM ocr=null lineage=null witnesses=null',
+  ].join('\n');
+  const got = parseStoredSources(log);
+  assert.equal(sourceOf({ key: 'ipo.lotSize', after: 110 }, got.main), 'RHP page 12');
+  assert.equal(sourceOf({ key: 'ipo.registrar', after: 'x' }, got.main), 'exchange BSE');
+});
+
+function releaseDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'after-live-'));
+  mkdirSync(join(dir, 'values'));
+  writeFileSync(join(dir, 'checks.json'), JSON.stringify({ candidate: 'c'.repeat(40), prodSha: 'a'.repeat(40) }));
+  writeFileSync(join(dir, 'values/prod.json'), JSON.stringify(live.before));
+  writeFileSync(join(dir, 'values/release-values.json'), JSON.stringify({ rows: [], deploy: { rows: shown } }));
+  return dir;
+}
+const deps = (conclusion, over = {}) => ({
+  served: async () => 'cccccccccccc',
+  pageCheck: async () => ({ conclusion, url: 'https://github.com/run/1' }),
+  snapshot: async () => live.after,
+  readSources: async (slugs) => Object.fromEntries(slugs.map((s) => [s, byExchange[s]])),
+  ...over,
+});
+
+test('a failing page check after the deploy says go back, with the way-back version, and still writes the values', async () => {
+  const dir = releaseDir();
+  const got = await afterLive(dir, deps('failure'));
+  assert.equal(got.exit, 1);
+  assert.match(got.text, /GO BACK to a{12}/);
+  assert.match(got.text, /exchange BSE/);
+  assert.equal(readFileSync(join(dir, 'after-live.md'), 'utf8'), got.text);
+});
+
+test('a passed page check says nothing about going back; one that did not run is not a pass', async () => {
+  const pass = await afterLive(releaseDir(), deps('success'));
+  assert.equal(pass.exit, 0);
+  assert.doesNotMatch(pass.text, /GO BACK/);
+  const none = await afterLive(releaseDir(), deps(null));
+  assert.equal(none.exit, 2);
+  assert.match(none.text, /Page check NOT RUN/);
+  assert.doesNotMatch(none.text, /GO BACK/);
+});
+
+test('after-live refuses while the live site serves another version, and a sample that cannot be built does not hide the page verdict', async () => {
+  await assert.rejects(afterLive(releaseDir(), deps('success', { served: async () => 'aaaaaaa' })), /not live/);
+  const got = await afterLive(releaseDir(), deps('failure', { readSources: async () => { throw new Error('queue busy'); } }));
+  assert.equal(got.exit, 1);
+  assert.match(got.text, /GO BACK/);
+  assert.match(got.text, /five values NOT WRITTEN: queue busy/);
+});
+
+test('the release script judges the pages by the browser step only, and reads stored sources 8 IPOs at a time', async () => {
+  const { afterLiveDeps } = await import('../ci/release-brief.mjs');
+  const asked = [];
+  const deps = afterLiveDeps('unused', { free: async () => {}, start: async (...a) => { asked.push(a); throw new Error('stop'); } });
+  await assert.rejects(deps.readSources(Array.from({ length: 9 }, (_, i) => `ipo-${i}`)), /stop/);
+  assert.equal(asked[0][0], 'provenance-readings.yml');
+  assert.deepEqual([asked[0][2].slot, asked[0][2].slugs.split(',').length, asked[0][2].tables], ['prod', 8, 'all']);
 });
