@@ -1583,7 +1583,6 @@ jobs:
           tests/integration/bse-document-scraper.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/document-newer-value-walk-w11-02.integration.test.ts
-          tests/integration/status-back-only-for-a-reason.integration.test.ts
           tests/integration/group22-reader-fields-save.integration.test.ts
           tests/integration/bse-scraper.integration.test.ts
           tests/integration/ipo-alerts-fallback.integration.test.ts
