@@ -168,7 +168,7 @@ import { validateSubscriptionData } from './utils/validators.js';
 import { DataConflictsRepository } from '@ipodhan/shared/repositories';
 import { scraperLogs, scraperSteps, ipos, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { readWakeTrigger } from './scheduler/wake-trigger.js';
-import { sweepFailedJobs, jobFailureDigestLines } from './services/job-failure-alerts.js';
+import { sweepFailedJobs, jobFailureDigest } from './services/job-failure-alerts.js';
 import { startJobRun, endJobRun, noteJobSkipped, noteJobFailure, recordJobRun } from './services/job-run-record.js';
 import { lt, inArray, count, eq } from 'drizzle-orm';
 import { filterPatchUnderHold } from '@ipodhan/shared/services/field-hold';
@@ -2912,7 +2912,7 @@ async function triggerAdminDigest(): Promise<StepResult> {
   const r = await runAdminDigest({
     loadCarried: carried.get,
     saveCarried: carried.set,
-    loadJobFailureLines: jobFailureDigestLines,
+    loadJobFailureLines: (since, until) => jobFailureDigest(since, undefined, until),
     loadSmePart: reportSmeCategoryProblems, // requirement 1.30
     loadHoldingLines: (now) => refusedHoldingDigestLines(now, () => loadHoldingCandidates(db)),
     lastSentAt: lastSent.get,
