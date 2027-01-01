@@ -50,9 +50,10 @@ cause (the recorded reason or the page's own words; else "no reason recorded"), 
 the night no longer reads that page (an IPO that leaves the list while still current, by the dates on its last
 reading, is named as missing). Dates are IST. A page not read, a page with no last reading and a night with no earlier result are named
 as **not compared**, never as nothing lost. The job log line is `GONE_BLANK_JSON`; the table is in the run summary. A
-changed value is not listed. The comparison inside a release is separate.
+changed value is not listed, nor is the "Recently listed in" table (its rows roll over) or a reservation limit
+replaced by the printed split. The comparison inside a release is separate.
 
-**Who reads it.** A new loss is added to `result.json` (`newRows` id `E-npc-gone-blank-<slug>`, one per IPO, and
+**Who reads it.** A new loss is added to `result.json` (`newRows` id `E-npc-gone-blank-<slug>-<yyyymmdd>`, one per IPO and day, and
 `problems`), so the 07:30 IST routine writes its tracker row and reports the run, which is red. A scheduled night marks
 it reported; the next night does not raise it again. Not raised: a value the page withholds as "Not announced yet",
 "Not applicable to this IPO" or "The offer document's own figures do not agree" (listed in the table only). To prove the

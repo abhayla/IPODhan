@@ -71,6 +71,12 @@ def on_purpose(ipo, key):
     words = str(cell[1] or '').strip() if cell else note_words(ipo, key)
     return ipo.get('reasons', {}).get(key) in ON_PURPOSE or words in ON_PURPOSE.values()
 
+def replaced(key, printed):
+    """Not a loss: the "Recently listed in" table holds the five newest other IPOs, so its rows roll over; the
+    reservation limits give way to the real split once the page prints it."""
+    if key.startswith('ind.'): return True
+    return key.startswith('rsvlimit.') and any(k.startswith('rsv.') for k in printed)
+
 def gone_blank(previous, tonight, unread, today):
     """tonight: {slug: {type, cells (page_compare), printed (the score's record), reasons,
     document_not_read}} for every page read, all of them compared (no closing-date window: Mother Agri lost a value
@@ -84,7 +90,7 @@ def gone_blank(previous, tonight, unread, today):
             fresh.append(slug); continue
         compared.append(slug)
         for key, (was, since, reported) in sorted(before[slug].items()):
-            if key not in ipo['printed']:
+            if key not in ipo['printed'] and not replaced(key, ipo['printed']):
                 gone.append(dict(slug=slug, type=ipo['type'], cell=key, was=was, since=since or today.isoformat(),
                                  cause=cause(ipo, key), moved=on_purpose(ipo, key), reported=reported))
     not_read = sorted(set(unread))
@@ -100,7 +106,7 @@ def ist_words(iso):
     return f'{d.day} {d:%b %Y} IST'
 
 def report(out, result, today, mark):
-    """Put the new losses into the night's result: one row per IPO, ids and titles the 07:30 routine writes to the
+    """Put the new losses into the night's result: one row per IPO and day (so a later loss gets its own text), ids and titles the 07:30 routine writes to the
     tracker, and a problem line that makes the run red. A loss stays new until a scheduled night has reported it
     (mark), and on that same day, so a manual run never uses the alert up. Returns the lines to print."""
     day = today.isoformat()
@@ -116,7 +122,7 @@ def report(out, result, today, mark):
     for (slug, test), found in sorted(items.items()):
         more = f'; and {len(found) - 5} more' if len(found) > 5 else ''
         title = ('TEST (planted, do not file): ' if test else '') + f'{slug}: value gone blank: ' + '; '.join(w for _, w in found[:5]) + more
-        result['newRows'].append(dict(id=f'E-npc-{"TEST-" if test else ""}gone-blank-{slug}', field='gone-blank', title=title,
+        result['newRows'].append(dict(id=f'E-npc-{"TEST-" if test else ""}gone-blank-{slug}-{today:%Y%m%d}', field='gone-blank', title=title,
                                       cause='a value shown at the last nightly reading is blank', ipos=[slug],
                                       newIpos=[slug], allIpos=[slug], count=1))
         result['problems'].append(title)

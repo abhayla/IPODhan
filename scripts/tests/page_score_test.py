@@ -401,7 +401,7 @@ class GoneBlankAlert(unittest.TestCase):
 
     def test_a_planted_lost_value_is_one_alert_with_ipo_field_value_and_ist_date(self):
         result, lines = self.run_report(G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY))
-        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-gone-blank-{MA}'])
+        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-gone-blank-{MA}-20270101'])
         title = result['newRows'][0]['title']
         for words in (MA, 'fin.total_income.FY2024', '87.81', '1 Jan 2027 IST'):
             self.assertIn(words, title)
@@ -433,7 +433,7 @@ class GoneBlankAlert(unittest.TestCase):
         self.assertEqual([x['slug'] for x in first['missing']], ['left-ipo'])
         self.assertIn('left-ipo', '\n'.join(G.section(first)))
         result, _ = self.run_report(first)
-        self.assertEqual([r['id'] for r in result['newRows']], ['E-npc-gone-blank-left-ipo'])
+        self.assertEqual([r['id'] for r in result['newRows']], ['E-npc-gone-blank-left-ipo-20270101'])
         second = G.gone_blank(dict(values={}, goneBlank=first), {}, [], TODAY + dt.timedelta(days=1))
         self.assertEqual([x['slug'] for x in second['missing']], ['left-ipo'])
         self.assertEqual(self.run_report(second, TODAY + dt.timedelta(days=1))[1], [])
@@ -461,11 +461,21 @@ class GoneBlankAlert(unittest.TestCase):
         self.assertIn('Not confirmed yet', out['gone'][0]['cause'])
         self.assertTrue(self.run_report(out)[1])
 
+    def test_a_table_the_page_replaces_or_rolls_over_is_not_a_loss(self):
+        before = last()
+        before['values'][MA]['cells'].update({'rsvlimit.retail': ['right_document', 'At least 35%'],
+                                              'ind.some-other-ipo.now': ['right_document', '110']})
+        now = reading(SHOWN)
+        # no split printed yet: a limit that vanishes is a loss; the five-row "Recently listed" table never is
+        self.assertEqual([x['cell'] for x in G.gone_blank(before, {MA: now}, [], TODAY)['gone']], ['rsvlimit.retail'])
+        now['printed']['rsv.retail.pct'] = ['right_document', '35%']
+        self.assertEqual(G.gone_blank(before, {MA: now}, [], TODAY)['gone'], [])
+
     def test_a_planted_value_is_marked_as_a_test(self):
         previous = last()
         self.assertEqual(G.plant(previous, [MA]), MA)
         result, _ = self.run_report(G.gone_blank(previous, {MA: reading(SHOWN)}, [], TODAY))
-        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-TEST-gone-blank-{MA}'])
+        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-TEST-gone-blank-{MA}-20270101'])
         self.assertTrue(result['newRows'][0]['title'].startswith('TEST (planted, do not file)'))
 
 if __name__ == '__main__':

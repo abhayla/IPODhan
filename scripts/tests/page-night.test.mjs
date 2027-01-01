@@ -221,7 +221,7 @@ test('a lost value reaches the RESULT_JSON line and turns the run red; no loss d
   const red = goneReport([lost]);
   assert.equal(red.status, 1);
   assert.equal(red.result.ok, false);
-  assert.deepEqual(red.result.newRows.map((r) => r.id), ['E-npc-gone-blank-mother-agri-food-ltd']);
+  assert.deepEqual(red.result.newRows.map((r) => r.id), [`E-npc-gone-blank-mother-agri-food-ltd-${red.score.goneBlank.gone[0].reported.replaceAll('-', '')}`]);
   assert.match(red.result.newRows[0].title, /fin\.total_income\.FY2024 was "87\.81", blank since 1 Jan 2027 IST/);
   assert.match(red.score.goneBlank.gone[0].reported, /^\d{4}-\d{2}-\d{2}$/);
   const quiet = goneReport([]);
