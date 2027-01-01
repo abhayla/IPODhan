@@ -40,6 +40,7 @@ import { matchBySpacing, type StoredIssue } from './chittorgarh-name-lookup.js';
 // fields are camelCase.
 import { columnToCamelCase } from '@ipodhan/shared/utils/duplicate-ipo-merge';
 import { logger } from '../utils/logger.js';
+import { impossibleTimetableDate } from './chittorgarh-issue-structure-plan.js';
 
 // ipos.sector (#394/#343/#73, spec field 13 rank 2): read from the IPO's DETAIL
 // page (the list row's verifierUrl), one GET per IPO per cycle, mapped through the
@@ -353,6 +354,16 @@ export function buildChittorgarhFetcher(
       if ('refused' in read) return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: ${read.refused}` };
       // A year the page has moved past is a "never", so the field stops being asked from this source (1.16).
       if ('absent' in read) return { outcome: isYearOlderThanChittorgarhTable(html, camelFieldName) ? 'NOT_PRINTED' : 'NOT_AVAILABLE_YET' };
+      if (key === 'ipo_details.initiationOfRefundsDate' || key === 'ipo_details.creditOfSharesDate') {
+        const column = camelFieldName as 'initiationOfRefundsDate' | 'creditOfSharesDate';
+        let why: string | null;
+        try {
+          why = impossibleTimetableDate(column, read.value, (await deps.ipoRepository.findById(ipoId)) ?? {});
+        } catch (error) {
+          return { outcome: 'CHECK_FAILED', reason: error instanceof Error ? error.message : String(error), transient: true };
+        }
+        if (why !== null) return { outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: ${why}` };
+      }
       // A provenance note (e.g. OD-167 "RoNW used for ROE") travels as the answer's cause.
       return { outcome: 'SUPPLIED', value: read.value, ...(read.note ? { cause: read.note } : {}) };
     }

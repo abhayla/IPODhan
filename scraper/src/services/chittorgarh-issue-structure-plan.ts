@@ -10,6 +10,7 @@
  * page stops printing it, and a number a document was refused is never written. A page on another offer total than
  * our document's keeps only the counts our own filing prints on their row (OD-306).
  */
+import { newFieldForDoorKey } from '@ipodhan/shared/write-path';
 import { pickCompanyWebsite, type CgIssueStructure, type CgReservationRow } from '../scrapers/chittorgarh-detail-issue-structure.js';
 import type { CgSeller, CgSellers } from '../scrapers/chittorgarh-detail-sellers.js';
 import { planSellersFill, type StoredSellerRow } from './chittorgarh-sellers-plan.js';
@@ -32,8 +33,24 @@ export interface StoredReservationRow {
   maxAllottees: number | null;
 }
 
+/**
+ * Why a refund or credit date read from Chittorgarh cannot be right (on or before the close date, or before
+ * allotment), else null. Both readers of the page refuse it with the new-field switch off too, so it never
+ * replaces a good stored date (E-late-chittorgarh-date). The rest of the date order stays with the switch (D50).
+ */
+export function impossibleTimetableDate(
+  column: 'initiationOfRefundsDate' | 'creditOfSharesDate',
+  value: unknown,
+  ipo: { closeDate?: string | null; allotmentDate?: string | null }
+): string | null {
+  if (typeof value !== 'string') return null;
+  const bounds = { closeDate: ipo.closeDate ?? null, allotmentDate: ipo.allotmentDate ?? null };
+  const found = newFieldForDoorKey(column)!.check(value, bounds);
+  return found.length ? found.map((issue) => issue.message).join('; ') : null;
+}
+
 export interface StoredStructure {
-  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null; closeDate?: string | null };
+  ipos: { objectives: Objective[] | null; companyName: string; companyWebsite: string | null; closeDate?: string | null; allotmentDate?: string | null };
   details: Record<string, unknown> | null;
   /** The valuation row the IPO page reads (PROSPECTUS first), if any. */
   valuation: ({ pricingEvent: string } & Record<string, unknown>) | null;

@@ -24,7 +24,7 @@ import { sql } from 'drizzle-orm';
 import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { ADMIN_ONLY_CONFLICT_REASONS, WRITER_BOOKKEEPING_FIELDS } from '@ipodhan/shared/utils/conflict-reasons';
 import { logger } from '../utils/logger.js';
-import { SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
+import { CLOSE_DATE_NOTICE_ACTION, SYMBOL_JOIN_REFUSED_ACTION } from '@ipodhan/shared/repositories/ipo-repository';
 import { RELAUNCH_CLEARED_AUDIT_ACTION, type RelaunchClearSummary } from '@ipodhan/shared/services/relaunch-admin-clear';
 import { sendOwnerAlert, type OwnerAlertResult } from './owner-notify.js';
 import { redisClaims } from './live-slot-miss-monitor.js';
@@ -37,7 +37,7 @@ const DAY_MS = 86_400_000;
 
 export type AdminInstantType = 'od106-exchange-replaced' | 'new-disagreement' | 'newer-document-disagrees';
 /** Digest-only event types (never instant): a relaunch clearing admin values (OD-120, §9.2 item 27). */
-export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed' | 'admin-value-overwritten';
+export type AdminEventType = AdminInstantType | 'relaunch-cleared' | 'listing-price-unconfirmed' | 'symbol-join-refused' | 'close-date-other-name' | 'sme-category-blank' | 'sme-category-not-proven' | 'sme-nii-market-maker' | 'job-failed' | 'admin-value-overwritten';
 
 export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'od106-exchange-replaced': 'Exchange replaced an admin date',
@@ -46,6 +46,7 @@ export const ADMIN_EVENT_LABELS: Record<AdminEventType, string> = {
   'relaunch-cleared': 'Relaunch cleared admin values',
   'listing-price-unconfirmed': 'Listing price not confirmed after 2 trading days',
   'symbol-join-refused': 'A record with this symbol was not joined, check for a second page',
+  'close-date-other-name': 'A record under another name carried another closing date, check the date',
   'sme-category-blank': 'Category subscription blank with no reason',
   'sme-category-not-proven': 'Category blank on purpose, not proven',
   'sme-nii-market-maker': "NII still counts the market maker's shares",
@@ -65,6 +66,7 @@ export const DIGEST_AUDIT_ACTIONS: Readonly<Record<string, AdminEventType>> = {
   'Exchange Override': 'od106-exchange-replaced',
   [RELAUNCH_CLEARED_AUDIT_ACTION]: 'relaunch-cleared',
   [SYMBOL_JOIN_REFUSED_ACTION]: 'symbol-join-refused',
+  [CLOSE_DATE_NOTICE_ACTION]: 'close-date-other-name',
 };
 
 /** UPCOMING or OPEN: the only statuses that get an instant alert (OD-112). */
@@ -887,6 +889,14 @@ export function dbQueueCountsLoader(db: Db) {
   };
 }
 
+/** What the digest line names for an audit row: the incoming record, with the two dates where a date is in question. */
+function auditRecordLabel(r: Record<string, unknown>): string | undefined {
+  const name = (r.record_name as string | null) ?? undefined;
+  if (r.action_type === SYMBOL_JOIN_REFUSED_ACTION) return name;
+  if (r.action_type === CLOSE_DATE_NOTICE_ACTION) return `${name}: ${String(r.new_value)}, the page had ${String(r.old_value)}`;
+  return undefined;
+}
+
 /** admin-relevant audit rows since `since` (bound as an ISO string: audit_logs.timestamp is naive UTC). */
 export function dbAuditEventsLoader(db: Db) {
   return async (since: Date): Promise<RecordedAdminEvent[]> => {
@@ -909,7 +919,7 @@ export function dbAuditEventsLoader(db: Db) {
       detail: `${String(r.old_value ?? '')} -> ${String(r.new_value ?? '')}`,
       companyName: (r.company_name as string | null) ?? undefined,
       auditId: String(r.audit_id),
-      record: r.action_type === SYMBOL_JOIN_REFUSED_ACTION ? ((r.record_name as string | null) ?? undefined) : undefined,
+      record: auditRecordLabel(r),
     }));
   };
 }

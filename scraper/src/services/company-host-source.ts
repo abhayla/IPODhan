@@ -576,6 +576,8 @@ export interface CompanyHostLink {
   url: string;
   text: string;
   docType: DocumentType;
+  /** Typed by a page-data field name alone: the file's own title must say it is a draft before it is stored. */
+  typedByPageField?: true;
 }
 
 /**
@@ -861,6 +863,77 @@ export function isStorableFromCompanyPage(
   }
 }
 
+/** Only a zip bundle may keep "abridged" in its name; the zip-member reader then drops the summary. */
+function isAbridgedFile(url: string): boolean {
+  const fileName = fileNameFromUrl(url);
+  return isAbridgedSummaryName(fileName) || (!/\.zip(\?|#|$)/i.test(url) && /abridged/i.test(fileName));
+}
+
+/**
+ * Some drafts are linked only in the page's embedded data, never as an anchor (Nexa Defence's NSE DRHP).
+ * Only the DRHP field is read: the RHP and final prospectus fields have named the wrong file.
+ */
+function pageDataDraftLinks(html: string): CompanyHostLink[] {
+  const out: CompanyHostLink[] = [];
+  const field = /\\*"prospectus_drhp\\*"\s*:\s*\\*"(https?:(?:[^"\\]|\\+u[0-9a-f]{4}|\\+\/)+)\\*"/gi;
+  for (const m of html.matchAll(field)) {
+    const raw = m[1]
+      .replace(/\\+u([0-9a-f]{4})/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+      .replace(/\\+\//g, '/');
+    let url: string;
+    try {
+      url = new URL(raw).toString();
+    } catch {
+      continue;
+    }
+    if (!/\.(pdf|zip)(\?|#|$)/i.test(url) || isAbridgedFile(url)) continue;
+    out.push({ url, text: fileNameFromUrl(url), docType: 'DRHP', typedByPageField: true });
+  }
+  return out;
+}
+
+/** Titles compared with every non-letter removed, so a split or letter-spaced title still reads. */
+const DRAFT_TITLE = /^(updated)?draft(redherring)?prospectus(i{1,3}|iv)?(dated.*)?$/;
+const OTHER_OFFER_TITLE = /^(redherring)?prospectus(dated.*)?$/;
+const NOT_THE_FILING = /^(addendum|corrigendum|annualreport|publicannouncement)/;
+/** A line after one of these words carries on a sentence (or a split title); it opens no title of its own. */
+const SENTENCE_GOES_ON = /\b(the|this|our|its|a|an|to|of|in|and)\s*$/i;
+const TITLE_GOES_ON = /\b(draft|red|herring|abridged)\s*$/i;
+const TITLE_MAX_LINES = 3;
+
+/**
+ * True when page 1 says the file is a draft (DRHP or draft prospectus). The whole page is read because the
+ * text layer's order is not the printed order: a cover title has come out after 100 lines of the same page.
+ * Any doubt is "no": an RHP or final prospectus title, or a page that calls ITSELF one of those.
+ */
+export function pageDataDraftCoverIs(coverText: string): boolean {
+  const page = String(coverText ?? '').replace(/\([^()]*\)/g, ' ');
+  const lines = page.split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+  const compact = (text: string): string => text.toLowerCase().replace(/[^a-z]/g, '');
+  let draftTitle = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (NOT_THE_FILING.test(compact(lines[i]))) return false;
+    const before = lines[i - 1] ?? '';
+    if (SENTENCE_GOES_ON.test(before)) continue;
+    for (let n = 1; n <= TITLE_MAX_LINES && i + n <= lines.length; n++) {
+      // A sentence's last words end in a stop; a title never does.
+      if (/[.,;]$/.test(lines[i + n - 1])) break;
+      const joined = compact(lines.slice(i, i + n).join(''));
+      if (DRAFT_TITLE.test(joined)) {
+        draftTitle = true;
+        i += n - 1;
+        break;
+      }
+      if (OTHER_OFFER_TITLE.test(joined) && !TITLE_GOES_ON.test(before)) return false;
+    }
+  }
+  if (!draftTitle) return false;
+  const all = compact(page);
+  const callsItselfDraft = all.match(/this(updated)?draft(redherring)?prospectus/g)?.length ?? 0;
+  const callsItselfOther = all.match(/this(redherring)?prospectus/g)?.length ?? 0;
+  return callsItselfOther === 0 || callsItselfDraft > callsItselfOther;
+}
+
 /**
  * Read the document links a Chittorgarh IPO page displays, and return only those
  * that (a) point at an exchange or SEBI and (b) we have not already tried.
@@ -877,7 +950,15 @@ export function extractVerifierLinks(
   registrarHosts: ReadonlySet<string> = new Set()
 ): CompanyHostLink[] {
   const tried = new Set(alreadyTried);
-  return parseCompanyHostLinks(html, pageUrl).filter(
+  const anchors = parseCompanyHostLinks(html, pageUrl).filter(
     (link) => isTrustedDocumentHost(link.url, registrarHosts) && !tried.has(link.url)
   );
+  // Anchors win where both name one address. Page data gives exchange and SEBI links only, no registrar host.
+  const seen = new Set([...tried, ...anchors.map((a) => a.url)]);
+  const fromData = pageDataDraftLinks(html).filter((link) => {
+    if (seen.has(link.url) || !isTrustedDocumentHost(link.url)) return false;
+    seen.add(link.url);
+    return true;
+  });
+  return [...anchors, ...fromData];
 }
