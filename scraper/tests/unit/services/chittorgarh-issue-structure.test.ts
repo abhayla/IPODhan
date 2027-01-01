@@ -214,18 +214,13 @@ describe('runIssueStructureFillJob', () => {
     };
     afterEach(() => { delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS; });
 
-    it('refuses nothing while the switch is off', async () => {
-      const { refused, details } = await run('2099-01-01');
-      expect(refused).toEqual([]);
-      expect(details.initiationOfRefundsDate).toBeDefined();
-    });
-
-    it('the existing date-order rule sees both dates (shown by enforce mode)', async () => {
-      process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+    it.each(['off', 'enforce'])('refuses a page date on or before the close date, switch %s (E-late-chittorgarh-date)', async (mode) => {
+      if (mode === 'enforce') process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
       const { refused, details } = await run('2099-01-01');
       expect(refused.join(' ')).toContain('initiationOfRefundsDate');
       expect(refused.join(' ')).toContain('creditOfSharesDate');
-      expect(details.initiationOfRefundsDate).toBeUndefined();
+      expect(details).not.toHaveProperty('initiationOfRefundsDate');
+      expect(details).not.toHaveProperty('creditOfSharesDate');
     });
 
     it('keeps right dates, after close', async () => {
@@ -233,6 +228,43 @@ describe('runIssueStructureFillJob', () => {
       const { refused, details } = await run('2000-01-01');
       expect(refused).toEqual([]);
       expect(details.initiationOfRefundsDate).toBeDefined();
+    });
+  });
+
+  // The stored dates are this job's own, so the page would replace them.
+  describe.each(['off', 'enforce'])('a later page date against a good stored one, switch %s', (mode) => {
+    afterEach(() => { delete process.env.WRITE_GATE_ENFORCE_NEW_FIELDS; });
+    const run = async (ipos: { closeDate: string; allotmentDate: string | null }) => {
+      if (mode === 'enforce') process.env.WRITE_GATE_ENFORCE_NEW_FIELDS = 'enforce';
+      const apply = vi.fn(async (..._args: Parameters<StructureFillDeps['apply']>) => [] as string[]);
+      const held = { initiationOfRefundsDate: '2099-02-01', creditOfSharesDate: '2099-02-01' };
+      const stored: StoredStructure = { ...empty(), ipos: { ...empty().ipos, ...ipos }, details: held };
+      const last: LastWritten = (_t, column) => (held as Record<string, string>)[column];
+      const s = await runIssueStructureFillJob(deps(KWICK, {
+        loadStored: async () => ({ stored, last, anchor: { stored: null, lastWritten: undefined, priceMin: null, priceMax: null, openDate: null } }),
+        apply,
+      }));
+      return { refused: s.refused.map((r) => r.reason).join(' '), details: apply.mock.calls[0][1].ipo_details as Record<string, unknown> };
+    };
+
+    it('leaves the stored date when the page date is before the close date', async () => {
+      const { refused, details } = await run({ closeDate: '2099-01-01', allotmentDate: null });
+      expect(details).not.toHaveProperty('initiationOfRefundsDate');
+      expect(details).not.toHaveProperty('creditOfSharesDate');
+      expect(refused).toContain('is not after close 2099-01-01');
+    });
+
+    it('leaves the stored date when the page date is before the allotment date', async () => {
+      const { refused, details } = await run({ closeDate: '2000-01-01', allotmentDate: '2099-01-01' });
+      expect(details).not.toHaveProperty('initiationOfRefundsDate');
+      expect(refused).toContain('is before allotment 2099-01-01');
+    });
+
+    it('still saves a real later correction', async () => {
+      const { details } = await run({ closeDate: '2000-01-01', allotmentDate: '2000-01-03' });
+      expect(details.initiationOfRefundsDate).toMatch(/^20\d\d-/);
+      expect(details.initiationOfRefundsDate).not.toBe('2099-02-01');
+      expect(details.creditOfSharesDate).not.toBe('2099-02-01');
     });
   });
 
