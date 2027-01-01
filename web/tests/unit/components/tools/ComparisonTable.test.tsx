@@ -266,3 +266,17 @@ describe('ComparisonTable Component', () => {
     expect(table).toBeInTheDocument();
   });
 });
+
+describe('reading time beside subscription (requirement 10.10)', () => {
+  const live = { ...mockComparisonData[0], subscription: { ...mockComparisonData[0].subscription, total: 2.5, asAt: '2027-01-07T11:30:00.000Z' } };
+
+  it('states the time in the phone card and the desktop total row', () => {
+    render(<ComparisonTable comparisonData={[live]} />);
+    expect(screen.getAllByText('As at 5:00 PM, 7 Jan')).toHaveLength(2);
+  });
+
+  it('claims no time for a final figure', () => {
+    render(<ComparisonTable comparisonData={[{ ...live, subscription: { ...live.subscription, asAt: null } }]} />);
+    expect(screen.queryByText(/As at/)).not.toBeInTheDocument();
+  });
+});

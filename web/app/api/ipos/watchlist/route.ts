@@ -5,6 +5,7 @@ import { IPORepository } from '@/lib/repositories/ipo-repository';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
 import { searchRateLimiter } from '@/lib/middleware/rate-limiter';
 import { parseWatchlist, WATCHLIST_MAX } from '@/lib/watchlist/watchlist-storage';
+import { subscriptionReadingAsAt } from '@/lib/services/live-metrics-service';
 import { loadListingNotConfirmedIds, markListingNotConfirmed } from '@/lib/services/listing-not-confirmed-rows';
 
 /**
@@ -24,8 +25,9 @@ export async function GET(request: NextRequest) {
     const repository = new IPORepository(db, getRedisClient());
     const rows = await Promise.all(slugs.map((slug) => repository.findBySlug(slug)));
     const found = rows.filter((ipo): ipo is NonNullable<typeof ipo> => Boolean(ipo) && isRealIPO(ipo!.offeringType));
-    const data = markListingNotConfirmed(found, await loadListingNotConfirmedIds(db))
-      .map((ipo) => ({
+    const marked = markListingNotConfirmed(found, await loadListingNotConfirmedIds(db));
+    const data = await Promise.all(
+      marked.map(async (ipo) => ({
         slug: ipo.slug,
         companyName: ipo.companyName,
         status: ipo.status,
@@ -34,7 +36,11 @@ export async function GET(request: NextRequest) {
         listingDate: ipo.listingDate,
         ...('listingNotConfirmed' in ipo && { listingNotConfirmed: true }),
         totalSubscription: ipo.subscriptions?.[0]?.totalSubscription != null ? Number(ipo.subscriptions[0].totalSubscription) : null,
-      }));
+        // Only an open card prints the figure.
+        totalSubscriptionAsAt:
+          ipo.status === 'OPEN' ? await subscriptionReadingAsAt(ipo.id, ipo.subscriptions?.[0], ipo.closeDate) : null,
+      }))
+    );
     return NextResponse.json(
       { success: true, data },
       { headers: { 'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=120' } },

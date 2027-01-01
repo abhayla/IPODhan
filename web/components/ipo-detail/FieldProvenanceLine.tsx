@@ -43,8 +43,10 @@ export function FieldProvenanceLine({ provenance }: FieldProvenanceLineProps) {
 }
 
 export interface LiveFigureAsAtProps {
-  /** Reader-facing name of the figure, e.g. "Subscription". */
-  label: string;
+  /** Reader-facing name of the figure, e.g. "Subscription". Not printed in the compact form. */
+  label?: string;
+  /** Short form for a table cell or card, under a figure already named by its heading. */
+  compact?: boolean;
   /** The source's own observation time of the figure; null/invalid renders nothing. */
   at: Date | string | null | undefined;
 }
@@ -54,10 +56,13 @@ export interface LiveFigureAsAtProps {
  * "Subscription as at 10:30 PM, 22 Sep". The time is the source's observation
  * time (subscriptions.timestamp, W-38), never the time we fetched it.
  */
-export function LiveFigureAsAt({ label, at }: LiveFigureAsAtProps) {
+export function LiveFigureAsAt({ label, at, compact }: LiveFigureAsAtProps) {
   if (!at) return null;
   const when = at instanceof Date ? at : new Date(at);
   if (Number.isNaN(when.getTime())) return null;
+  if (compact) {
+    return <span className="block whitespace-nowrap text-xs font-normal text-gray-600">As at {figureTimeIst(when)}</span>;
+  }
   return (
     <p className="mt-1 text-xs text-gray-600">
       {label} as at {figureTimeIst(when)}

@@ -102,3 +102,15 @@ describe('a value read from the draft says so', () => {
     expect(container.textContent).toBe('From the draft offer document');
   });
 });
+
+describe('LiveFigureAsAt compact form (requirement 10.10, table cells and cards)', () => {
+  it('prints only the reading time, in IST', () => {
+    const { container } = render(<LiveFigureAsAt compact at="2027-01-07T11:30:00.000Z" />);
+    expect(container.textContent).toBe('As at 5:00 PM, 7 Jan');
+  });
+
+  it('claims no time when there is none', () => {
+    const { container } = render(<LiveFigureAsAt compact at={null} />);
+    expect(container.innerHTML).toBe('');
+  });
+});

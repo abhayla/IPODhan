@@ -27,6 +27,8 @@ export interface IPOComparison {
     nii: number | null;
     retail: number | null;
     total: number | null;
+    /** Reading time while the figures can still change. */
+    asAt?: string | null;
   };
   financials: {
     peRatio: number | null;
