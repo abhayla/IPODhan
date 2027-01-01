@@ -28,6 +28,7 @@ import {
 import type { HomeIPOTableData } from '@/lib/services/home-ipo-service';
 import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { IpoStatusChip, StatusDot, StatusSrLabel } from '@/components/listing/ipo-status';
+import { LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
 import { SubscriptionBar } from '@/components/shared/SubscriptionBar';
 import { MonogramChip } from '@/components/shared/MonogramChip';
 import { IPOTableSkeleton } from './IPOTableSkeleton';
@@ -63,8 +64,13 @@ function formatDate(dateString: string | null): string {
 }
 
 /** Subscription heat-bar + multiple (x). Null → em dash. */
-function subscriptionCell(sub: number | null) {
-  return <SubscriptionBar value={sub} />;
+function subscriptionCell(sub: number | null, asAt: string | null | undefined) {
+  return (
+    <>
+      <SubscriptionBar value={sub} />
+      {sub !== null && <LiveFigureAsAt compact at={asAt} />}
+    </>
+  );
 }
 
 // ==================== COMPONENT ====================
@@ -183,7 +189,7 @@ export function IPOListTable({
                   {formatPriceBand(ipo.priceMin, ipo.issuePrice)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-right">
-                  {subscriptionCell(ipo.totalSubscription)}
+                  {subscriptionCell(ipo.totalSubscription, ipo.totalSubscriptionAsAt)}
                 </TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{formatDate(ipo.openDate)}</TableCell>
                 <TableCell className="whitespace-nowrap tabular-nums">{formatDate(ipo.closeDate)}</TableCell>
