@@ -7,7 +7,35 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { HUB_SECTIONS, expectHubTiles, openHeaderMenu } from './support/mainboard-hub';
+import type { Page } from '@playwright/test';
+
+/** Server-rendered controls ignore clicks until React has attached to them. */
+async function waitForHydration(page: Page, selector: string) {
+  await page.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps'));
+  }, selector);
+}
+
+const HUB_SECTIONS = ['upcoming', 'open', 'closed', 'listed'] as const;
+
+/** The six tiles above the tables, each with a value. */
+async function expectHubTiles(page: Page) {
+  const labels = ['Total IPOs', 'Open now', 'Upcoming', /^Listed \d{4}$/, 'Avg listing gain', 'Raised (₹ Cr)'];
+  for (const label of labels) {
+    const name = page.locator('main div.text-xs.truncate', {
+      hasText: typeof label === 'string' ? new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) : label,
+    });
+    await expect(name).toBeVisible();
+    await expect(name.locator('xpath=following-sibling::div')).toHaveText(/\d|—/);
+  }
+}
+
+async function openHeaderMenu(page: Page, label: string) {
+  await waitForHydration(page, 'header nav button');
+  await page.getByRole('button', { name: label }).hover();
+  await expect(page.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'true');
+}
 
 test.describe('Mainboard Landing Page E2E Tests', () => {
   test.beforeEach(async ({ page }) => {
