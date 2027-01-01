@@ -63,12 +63,15 @@ test('a release is seen by a person’s run, a release branch or a hand hold, ne
   assert.match(running([run({ event: 'push', head_branch: 'release/prod-2027-01-02', path: '.github/workflows/pr-gate.yml' })]), /release\/prod/);
   const hold = { number: 9, created_at: '2027-01-02T20:00:00Z', body: 'until: 2027-01-02T23:00:00Z\nheld for a release' };
   assert.match(running([], [hold]), /issue #9/);
-  assert.equal(running([], [{ ...hold, body: `${hold.body}\nauto-sha: ${'a'.repeat(40)}` }]), null);
+  // An automatic hold is a candidate on the test site until live contains it.
+  const auto = { ...hold, body: `${hold.body}\nauto-sha: ${'a'.repeat(40)}` };
+  assert.match(running([], [auto]), /issue #9/);
+  assert.equal(releaseRunning({ holds: [auto], runs: [], ownRunId: '1', now: NOW, inLive: () => true }), null);
 });
 
-test('the night starts only between 02:30 and 07:30 IST', () => {
+test('the night starts only between 02:30 and 06:30 IST', () => {
   const at = (utc) => inNightWindow(Date.parse(`2027-01-02T${utc}:00Z`));
-  assert.deepEqual([at('20:59'), at('21:00'), at('21:40'), at('02:00'), at('02:01'), at('08:30')], [false, true, true, true, false, false]);
+  assert.deepEqual([at('20:59'), at('21:00'), at('21:40'), at('01:00'), at('01:01'), at('08:30')], [false, true, true, true, false, false]);
 });
 
 test('one issue: created when red, rewritten only when the points change, closed by a clean night', () => {
@@ -104,6 +107,7 @@ test('when a release starts, only the runs the night started are cancelled', asy
     if (opts) return posts.push(path);
     if (path.startsWith('issues?')) return [];
     if (path.startsWith('actions/runs?')) return { workflow_runs: released ? [run({ id: 99 })] : [] };
+    if (path.startsWith('commits/')) return { sha: 'h' };
     if (path.startsWith('actions/workflows/ci.yml/runs')) {
       listed += 1;
       // The list before the dispatch is empty; after it, a person's run and the night's own appear.
@@ -149,4 +153,28 @@ test('a red night, and a night check that crashes, name the point in one line an
   const crashed = await drive({ run: async () => { throw new Error('boom'); } });
   assert.match(crashed.lines[0], /The night check itself could not run/);
   assert.equal(crashed.lines.length, 1);
+});
+
+test('a night with no result cancels its own run, so the staleness watch does not count it', async () => {
+  const lines = [];
+  const posts = [];
+  await main({ GH_TOKEN: 't', GITHUB_RUN_ID: '12', GITHUB_EVENT_NAME: 'schedule' }, {
+    night: idle, now: Date.parse('2027-01-02T08:30:00Z'), wait: async () => {}, log: (l) => lines.push(l),
+    call: async (path) => posts.push(path),
+  });
+  assert.deepEqual(posts, ['actions/runs/12/cancel']);
+  assert.match(lines[0], /skipped/);
+});
+
+test('main moved since the checkout: nothing is started', async () => {
+  const posts = [];
+  const call = async (path, opts) => {
+    if (opts) return posts.push(path);
+    if (path.startsWith('commits/')) return { sha: 'newer' };
+    if (path.startsWith('actions/workflows/')) return { workflow_runs: [] };
+    return path.startsWith('issues?') ? [] : { workflow_runs: [] };
+  };
+  const night = runner({ call, env: {}, wait: async () => {} });
+  await assert.rejects(night.start('ci.yml', 'main', {}, 'h'), /main moved to newer/);
+  assert.deepEqual(posts, []);
 });

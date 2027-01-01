@@ -193,14 +193,14 @@ jobs:
     name: Night release check
     if: github.event_name == 'schedule' || inputs.night
     runs-on: ubuntu-24.04
-    timeout-minutes: 200
+    timeout-minutes: 240 # above the script's own waits added up
     concurrency:
       group: night-release-check
       cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: read
-      actions: write # starts and cancels its own CI, pre-flight and browser runs
+      actions: write # starts and cancels its own CI, pre-flight and browser runs, and itself on a night with no result
       issues: write # the one finding
     steps:
       - uses: actions/checkout@v4

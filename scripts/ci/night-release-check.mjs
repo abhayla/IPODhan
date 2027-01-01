@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { activeHold, autoSha, HOLD_LABEL } from '../deploy/staging-due.mjs';
 import { api, packResult, queueBusy } from './release-brief.mjs';
+import { isAncestor } from './release-overlap.mjs';
 import { fetchLists, incomplete } from './release-e2e-lists.mjs';
 
 export const LABEL = 'night-check';
@@ -39,9 +40,12 @@ const NO_INPUT_AT_NIGHT = new Set([
   'Code tests on production and the candidate (D178)', 'Changes without a review record',
 ]);
 
-/** A release shows on GitHub as a hand hold, a run on a release branch, or a run a person started. */
-export function releaseRunning({ holds, runs, ownRunId, now }) {
-  const held = activeHold(holds.filter((i) => !autoSha(i)), now);
+/**
+ * A release shows on GitHub as a hold on the test site, a run on a release branch, or a run a person started. An
+ * automatic hold is a release candidate on the test site, and is over once live contains it.
+ */
+export function releaseRunning({ holds, runs, ownRunId, now, inLive = () => false }) {
+  const held = activeHold(holds.filter((i) => !autoSha(i) || !inLive(autoSha(i))), now);
   if (held) return held;
   const watched = /\/(release-brief|release-preflight|deploy-linux|test|ci|reference-diff-guard|audit-readings|scraper-run-now)\.yml$/;
   const run = runs.find((r) => String(r.id) !== String(ownRunId) && (r.head_branch?.startsWith('release/')
@@ -50,11 +54,11 @@ export function releaseRunning({ holds, runs, ownRunId, now }) {
   return run ? `${run.path?.split('/').pop()} is running on ${run.head_branch}: ${run.html_url}` : null;
 }
 
-/** 02:30 to 07:30 IST: after the 00:00 and 02:00 runs, before the 08:00 ones. GitHub starts a schedule late. */
+/** 02:30 to 06:30 IST: after the 00:00 and 02:00 runs, and early enough to end before the 08:00 ones. */
 export function inNightWindow(now) {
   const d = new Date(now + 330 * 60_000);
   const minute = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return minute >= 150 && minute <= 450;
+  return minute >= 150 && minute <= 390;
 }
 
 const some = (list) => `${list.slice(0, 3).join('; ')}${list.length > 3 ? ` (and ${list.length - 3} more)` : ''}`;
@@ -125,16 +129,18 @@ export async function report(findings, { call = api, runUrl }) {
 
 // ---- the run ----
 
-class GaveWay extends Error {}
+class Stopped extends Error {}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const git = (...args) => spawnSync('git', args, { encoding: 'utf8' }).stdout.trim();
 
-export function runner({ call = api, env = process.env, wait = sleep, clock = Date.now }) {
+export function runner({ call = api, env = process.env, wait = sleep, clock = Date.now, live = servedSha, contains = isAncestor }) {
   const busyRuns = async () => (await Promise.all(BUSY.map(async (s) => (await call(`actions/runs?status=${s}&per_page=100`)).workflow_runs))).flat();
-  const release = async () => releaseRunning({
-    holds: await call(`issues?state=open&labels=${HOLD_LABEL}&per_page=30`), runs: await busyRuns(), ownRunId: env.GITHUB_RUN_ID, now: clock(),
-  });
+  const release = async () => {
+    const holds = await call(`issues?state=open&labels=${HOLD_LABEL}&per_page=30`);
+    const served = holds.some(autoSha) ? await live() : null;
+    return releaseRunning({ holds, runs: await busyRuns(), ownRunId: env.GITHUB_RUN_ID, now: clock(), inLive: (sha) => contains(sha, served) });
+  };
   const started = [];
 
   async function cancelStarted() {
@@ -151,13 +157,16 @@ export function runner({ call = api, env = process.env, wait = sleep, clock = Da
     const why = await release();
     if (!why) return;
     await cancelStarted();
-    throw new GaveWay(why);
+    throw new Stopped(why);
   }
 
   async function start(workflow, ref, inputs, sha) {
     const list = async () => (await call(`actions/workflows/${workflow}/runs?event=workflow_dispatch&per_page=20`)).workflow_runs;
     const before = new Set((await list()).map((r) => r.id));
     await giveWay();
+    // A run of a newer main would not be of the version these checks read.
+    const at = (await call(`commits/${encodeURIComponent(ref)}`)).sha;
+    if (workflow !== 'test.yml' && at !== sha) throw new Stopped(`${ref} moved to ${String(at).slice(0, 12)} since the checkout`);
     await call(`actions/workflows/${workflow}/dispatches`, { method: 'POST', body: { ref, inputs } });
     for (let i = 0; i < 40; i += 1) {
       await wait(6000);
@@ -167,6 +176,7 @@ export function runner({ call = api, env = process.env, wait = sleep, clock = Da
         started.push(run.id);
         return run.id;
       }
+      await giveWay();
     }
     throw new Error(`${workflow}: the run started at ${String(ref)} never appeared for ${sha.slice(0, 12)}`);
   }
@@ -214,6 +224,8 @@ async function check(night, { env = process.env } = {}) {
   const ref = env.GITHUB_REF_NAME || 'main';
   const out = mkdtempSync(join(tmpdir(), 'night-'));
   const skipped = [];
+  // With nothing waiting on main there is no pull request to scan, which the release script reads as a failure.
+  if (head === live) skipped.push('Secret scan');
   const ids = [await night.start('ci.yml', ref, {}, head)];
   if (await night.serverFree()) ids.push(await night.start('release-preflight.yml', ref, { slot: 'prod' }, head));
   else skipped.push(PREFLIGHT);
@@ -232,15 +244,21 @@ async function check(night, { env = process.env } = {}) {
   const file = join(out, 'brief', 'checks.json');
   if (!existsSync(file)) findings.push({ name: 'The release script could not build the brief', cause: `exit ${brief.status}: ${String(brief.stderr).trim().slice(-400)}` });
   else findings.push(...briefFindings(JSON.parse(readFileSync(file, 'utf8')).checks, { skipped }));
-  const note = skipped.length ? ', pre-flight skipped because the server queue stayed busy' : '';
+  const note = skipped.includes(PREFLIGHT) ? ', pre-flight skipped because the server queue stayed busy' : '';
   return { findings, what: `${head.slice(0, 12)} against live ${live.slice(0, 12)}${note}` };
 }
 
-export async function main(env = process.env, { night = runner({ env }), run = check, call = api, log = console.log, now = Date.now() } = {}) {
+export async function main(env = process.env, { night = runner({ env }), run = check, call = api, log = console.log, now = Date.now(), wait = sleep } = {}) {
   if (!env.GH_TOKEN) throw new Error('GH_TOKEN is needed');
-  if (env.GITHUB_EVENT_NAME === 'schedule' && !inNightWindow(now)) {
-    log('Night release check: skipped, GitHub started it outside 02:30 to 07:30 IST');
+  // A night without a result ends the run as cancelled, so the staleness watch never counts it as a check.
+  const noResult = async (line) => {
+    log(line);
+    await call(`actions/runs/${env.GITHUB_RUN_ID}/cancel`, { method: 'POST' });
+    await wait(60_000);
     return 0;
+  };
+  if (env.GITHUB_EVENT_NAME === 'schedule' && !inNightWindow(now)) {
+    return noResult('Night release check: skipped, GitHub started it outside 02:30 to 06:30 IST');
   }
   const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
   let result;
@@ -249,9 +267,8 @@ export async function main(env = process.env, { night = runner({ env }), run = c
     result = await run(night, { env });
     await night.giveWay(); // what a release changed under the checks is not a fault of theirs
   } catch (err) {
-    if (err instanceof GaveWay) {
-      log(`Night release check: stopped for a release (${err.message})`);
-      return 0;
+    if (err instanceof Stopped) {
+      return noResult(`Night release check: stopped without a result (${err.message})`);
     }
     await night.cancelStarted();
     result = { findings: [{ name: 'The night check itself could not run', cause: `${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ''}`.slice(0, 400) }], what: 'not finished' };
