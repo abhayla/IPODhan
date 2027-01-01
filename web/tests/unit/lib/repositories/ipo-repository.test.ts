@@ -670,7 +670,8 @@ describe('IPORepository', () => {
       expect(mockRedis.get).toHaveBeenCalled();
       expect(result.data).toHaveLength(1);
       expect(result.data[0].year).toBe(2024);
-      expect(mockDb.select).not.toHaveBeenCalled();
+      // The list itself comes from the cache; the one read is the current quotes (10.7), never cached with it.
+      expect(mockDb.select).toHaveBeenCalledTimes(1);
     });
 
     it('should query database on cache miss with year filter', async () => {
