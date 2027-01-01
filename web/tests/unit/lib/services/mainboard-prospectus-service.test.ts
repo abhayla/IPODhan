@@ -39,24 +39,33 @@ const ipoRow = {
 };
 
 let capturedAndConditions: unknown[] | undefined;
-let queryRows: typeof ipoRow[] = [ipoRow];
+let queryRows: Array<{ ipo: (typeof ipoRow)['ipo']; document: (typeof ipoRow)['document'] | null }> = [ipoRow];
 
-vi.mock('@/lib/db', () => {
-  const chain = {
-    select: vi.fn(() => chain),
-    from: vi.fn(() => chain),
-    leftJoin: vi.fn(() => chain),
-    where: vi.fn(() => chain),
-    orderBy: vi.fn(() => chain),
-    limit: vi.fn(() => chain),
-    offset: vi.fn(() => Promise.resolve(queryRows)),
-  };
-  return {
-    db: chain,
-    ipos: { segment: 'segment', companyName: 'companyName', offeringType: 'offeringType', listingExchanges: 'listingExchanges' },
-    documents: { id: 'id', ipoId: 'ipoId', type: 'type', title: 'title', url: 'url', fileSize: 'fileSize', uploadedAt: 'uploadedAt' },
-  };
-});
+// The service makes three queries (count, page of IPOs, their documents); the selected fields say which.
+vi.mock('@/lib/db', () => ({
+  db: {
+    select: vi.fn((fields: Record<string, unknown>) => {
+      const result = () => {
+        if ('total' in fields) return [{ total: queryRows.length }];
+        if ('ipoId' in fields) {
+          return queryRows.flatMap((r) => (r.document ? [{ ...r.document, ipoId: r.ipo.id }] : []));
+        }
+        return queryRows.map((r) => r.ipo);
+      };
+      const chain = {
+        from: () => chain,
+        where: () => chain,
+        orderBy: () => chain,
+        limit: () => chain,
+        offset: () => chain,
+        then: (resolve: (rows: unknown) => unknown) => Promise.resolve(result()).then(resolve),
+      };
+      return chain;
+    }),
+  },
+  ipos: { id: 'id', segment: 'segment', companyName: 'companyName', offeringType: 'offeringType', listingExchanges: 'listingExchanges' },
+  documents: { id: 'id', ipoId: 'ipoId', type: 'type', title: 'title', url: 'url', fileSize: 'fileSize', uploadedAt: 'uploadedAt', isActive: 'isActive' },
+}));
 
 // The service builds its filter as `where(and(...conditions))` — capture the
 // conditions array passed into `and()` (not `where()`, which only ever
@@ -66,7 +75,7 @@ vi.mock('drizzle-orm', async () => {
   return {
     ...actual,
     and: vi.fn((...conditions: unknown[]) => {
-      capturedAndConditions = conditions;
+      capturedAndConditions ??= conditions; // the first and() is the IPO filter
       return actual.and(...(conditions as Parameters<typeof actual.and>));
     }),
   };
