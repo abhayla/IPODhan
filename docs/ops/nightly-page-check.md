@@ -44,10 +44,10 @@ Read the advert before correcting anything: OCR can drop digits.
 
 ## Gone blank (requirement 14.9)
 
-Every value shown at the last nightly reading is looked for again, table cells one by one, on each open, upcoming and
-closed-within-7-days IPO page. One now blank is listed with the value it had, the night it was first missed and its
+Every value shown at the last nightly reading is looked for again, table cells one by one, on every IPO page the
+night reads (open, upcoming, closed or listed in the last 30 days). One now blank is listed with the value it had, the night it was first missed and its
 cause (the recorded reason or the page's own words; else "no reason recorded"), and stays listed until it is back or
-the IPO leaves that window. A page not read, a page with no last reading and a night with no earlier result are named
+the night no longer reads that page. A page not read, a page with no last reading and a night with no earlier result are named
 as **not compared**, never as nothing lost. The job log line is `GONE_BLANK_JSON`; the table is in the run summary. A
 changed value is not listed. The comparison inside a release is separate.
 
