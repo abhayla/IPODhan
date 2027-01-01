@@ -382,6 +382,8 @@ export interface AdminDigestDeps {
   saveCarried?(events: RecordedAdminEvent[]): Promise<void>;
   /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
   loadJobFailureLines?(since: Date): Promise<string[]>;
+  /** Requirement 2A.5: holdings not compared because their page is refused. Standing state, read fresh. */
+  loadHoldingLines?(now: Date): Promise<string[]>;
   /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
   loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
@@ -715,17 +717,18 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
   const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
   const jobPart = fitJobPart(jobLines);
+  const holdingLines = deps.loadHoldingLines ? await deps.loadHoldingLines(now) : [];
   // Requirement 8.2: writes over admin values have their own part, so the IPO list's limits never hide them.
   const isOverwrite = (e: RecordedAdminEvent): boolean => e.type === 'admin-value-overwritten';
   const overwrites = [...carried.filter(isOverwrite), ...events.filter(isOverwrite)];
   const overwritePart = fitOverwritePart(overwrites, (slug) => editorLink(slug));
-  const room = DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - [...jobPart.lines, ...overwritePart.lines].join('\n').length;
+  const room = DIGEST_MAX_BODY_CHARS - DIGEST_FIXED_CHARS - [...jobPart.lines, ...holdingLines, ...overwritePart.lines].join('\n').length;
   const smePart = deps.loadSmePart ? await deps.loadSmePart(now) : null;
   // The SME heading, its failure line and its closing line are printed whatever room is left.
   const smeFixed = smePart ? fitSmePart(smePart, 0).lines.join('\n').length + DIGEST_REST_LINE_CHARS : 0;
   const earlier = fitCarried(carried.filter((e) => !isRefusal(e) && !isOverwrite(e)), room - smeFixed - DIGEST_REST_LINE_CHARS);
   const sme = fitSmePart(smePart, room - earlier.lines.join('\n').length);
-  const top = [...jobPart.lines, ...overwritePart.lines, ...earlier.lines, ...sme.lines];
+  const top = [...jobPart.lines, ...holdingLines, ...overwritePart.lines, ...earlier.lines, ...sme.lines];
   const before = top.join('\n');
   const digest = buildAdminDigest(counts, events.filter((e) => !isOverwrite(e)), {
     env,

@@ -8,6 +8,7 @@ import { makeNamedPageCheck, makePageJudge } from './page-link-gate.js';
 import { pageIdOfLink } from './chittorgarh-page-link-plan.js';
 import { sqlRows } from './identity-db.js';
 import { noteJobRemark } from './job-run-record.js';
+import { istDayIso } from '@ipodhan/shared/utils/ist-day';
 import { sql } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
@@ -52,6 +53,8 @@ export interface HoldingCandidate {
   companyName: string;
   verifierUrl: string | null;
   openDate: string | null;
+  closeDate: string | null;
+  status: string;
   columns: Record<HoldingColumn, StoredHolding>;
 }
 
@@ -325,6 +328,73 @@ export function holdingCheckStepResult(summary: {
   return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };
 }
 
+/** 2A.5: how long after its close an IPO stays named in the digest (D177). */
+const REFUSAL_LINE_DAYS_AFTER_CLOSE = 7;
+/** The names' share of the digest message; the rest are counted. */
+const REFUSAL_LINE_NAME_CHARS = 1150;
+
+const refusedOnStoredValue = (c: HoldingCandidate): boolean =>
+  pendingHoldingColumns(c).some((column) => {
+    const refusal = (c.columns[column].lineage as { holdingRefusal?: HoldingRefusal } | null)?.holdingRefusal;
+    return !isProven(c, column) && refusal !== undefined && Number(refusal.value) === Number(c.columns[column].value);
+  });
+
+/**
+ * 2A.5: the 09:00 digest's line for current IPOs whose holding could not be compared because the page is refused.
+ * Read from the stored state each day, never from a "told" mark: an alarm that was not delivered cannot lose a name.
+ */
+export async function refusedHoldingDigestLines(now: Date, load: () => Promise<HoldingCandidate[]>): Promise<string[]> {
+  try {
+    const since = istDayIso(new Date(now.getTime() - REFUSAL_LINE_DAYS_AFTER_CLOSE * 86_400_000));
+    const names = (await load())
+      .filter((c) => c.status === 'OPEN' || c.status === 'UPCOMING' || (c.closeDate !== null && c.closeDate >= since))
+      .filter(refusedOnStoredValue)
+      .map((c) => c.slug);
+    if (names.length === 0) return [];
+    let shown = 0;
+    let used = 0;
+    while (shown < names.length && used + names[shown].length + 2 <= REFUSAL_LINE_NAME_CHARS) used += names[shown++].length + 2;
+    const rest = names.length > shown ? ` and ${names.length - shown} more` : '';
+    return [`Promoter holding not compared, Chittorgarh page refused (${names.length}): ${names.slice(0, shown).join(', ')}${rest}`];
+  } catch (err) {
+    return [`Refused promoter holdings could not be read: ${err instanceof Error ? err.message : String(err)}`];
+  }
+}
+
+/** Every stored holding of a visible IPO with its provenance, current IPOs first. */
+export async function loadHoldingCandidates(db: NodePgDatabase<typeof schema>): Promise<HoldingCandidate[]> {
+  const rows = (
+    await db.execute(sql`
+      select i.id::text as "ipoId", i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
+             i.open_date::text as "openDate", i.close_date::text as "closeDate", i.status::text as status,
+             f.promoter_holding_pre_issue::text as pre, f.promoter_holding_post_issue::text as post,
+             a.source::text as "preSource", a.data_lineage as "preLineage",
+             b.source::text as "postSource", b.data_lineage as "postLineage"
+        from financial_data f
+        join ipos i on i.id = f.ipo_id
+        left join field_sources a on a.ipo_id = i.id and a.table_name = 'financial_data'
+             and coalesce(a.row_key, '') = '' and a.field_name = 'promoterHoldingPreIssue'
+        left join field_sources b on b.ipo_id = i.id and b.table_name = 'financial_data'
+             and coalesce(b.row_key, '') = '' and b.field_name = 'promoterHoldingPostIssue'
+       where i.hidden_at is null
+         and (f.promoter_holding_pre_issue is not null or f.promoter_holding_post_issue is not null)
+       order by (i.status::text in ('OPEN','UPCOMING','CLOSED')) desc, i.open_date desc nulls last`)
+  ).rows as Array<Record<string, string | null> & { preLineage: unknown; postLineage: unknown }>;
+  return rows.map((r) => ({
+    ipoId: String(r.ipoId),
+    slug: String(r.slug),
+    companyName: String(r.companyName),
+    verifierUrl: r.verifierUrl,
+    openDate: r.openDate,
+    closeDate: r.closeDate,
+    status: String(r.status),
+    columns: {
+      promoterHoldingPreIssue: { value: r.pre, source: r.preSource, lineage: r.preLineage },
+      promoterHoldingPostIssue: { value: r.post, source: r.postSource, lineage: r.postLineage },
+    },
+  }));
+}
+
 const LIST_URL = 'https://webnodejs.chittorgarh.com/cloud/report/data-read/118';
 
 /** Live wiring: database, provenance, cache and Chittorgarh. The decisions are above. */
@@ -378,36 +448,7 @@ export function makePromoterHoldingCheckDeps(args: {
   };
 
   return {
-    async loadCandidates() {
-      const rows = (
-        await db.execute(sql`
-          select i.id::text as "ipoId", i.slug, i.company_name as "companyName", i.verifier_url as "verifierUrl",
-                 i.open_date::text as "openDate",
-                 f.promoter_holding_pre_issue::text as pre, f.promoter_holding_post_issue::text as post,
-                 a.source::text as "preSource", a.data_lineage as "preLineage",
-                 b.source::text as "postSource", b.data_lineage as "postLineage"
-            from financial_data f
-            join ipos i on i.id = f.ipo_id
-            left join field_sources a on a.ipo_id = i.id and a.table_name = 'financial_data'
-                 and coalesce(a.row_key, '') = '' and a.field_name = 'promoterHoldingPreIssue'
-            left join field_sources b on b.ipo_id = i.id and b.table_name = 'financial_data'
-                 and coalesce(b.row_key, '') = '' and b.field_name = 'promoterHoldingPostIssue'
-           where i.hidden_at is null
-             and (f.promoter_holding_pre_issue is not null or f.promoter_holding_post_issue is not null)
-           order by (i.status::text in ('OPEN','UPCOMING','CLOSED')) desc, i.open_date desc nulls last`)
-      ).rows as Array<Record<string, string | null> & { preLineage: unknown; postLineage: unknown }>;
-      return rows.map((r) => ({
-        ipoId: String(r.ipoId),
-        slug: String(r.slug),
-        companyName: String(r.companyName),
-        verifierUrl: r.verifierUrl,
-        openDate: r.openDate,
-        columns: {
-          promoterHoldingPreIssue: { value: r.pre, source: r.preSource, lineage: r.preLineage },
-          promoterHoldingPostIssue: { value: r.post, source: r.postSource, lineage: r.postLineage },
-        },
-      }));
-    },
+    loadCandidates: () => loadHoldingCandidates(db),
     // Redis is best effort: unreadable means try again.
     triedRecently: async (ipoId) => redis.get(memo(ipoId)).then((v) => v !== null, () => false),
     markTried: async (ipoId) => {

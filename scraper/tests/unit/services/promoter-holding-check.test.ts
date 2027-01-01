@@ -16,7 +16,7 @@ vi.mock('../../../src/services/job-run-record.js', () => ({ noteJobRemark: vi.fn
 
 const held = (value: string | null, lineage: unknown = {}, source = 'DRHP'): StoredHolding => ({ value, source, lineage });
 const candidate = (pre: StoredHolding, post: StoredHolding, slug = 'x'): HoldingCandidate => ({
-  ipoId: slug, slug, companyName: 'X Limited', verifierUrl: 'https://www.chittorgarh.com/ipo/x/1/', openDate: '2026-12-01',
+  ipoId: slug, slug, companyName: 'X Limited', verifierUrl: 'https://www.chittorgarh.com/ipo/x/1/', openDate: '2026-12-01', closeDate: '2026-12-03', status: 'CLOSED',
   columns: { promoterHoldingPreIssue: pre, promoterHoldingPostIssue: post },
 });
 const page = (pre?: number, post?: number) => ({
