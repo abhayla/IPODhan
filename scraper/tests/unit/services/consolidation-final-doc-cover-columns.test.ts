@@ -59,8 +59,14 @@ async function consolidate(fieldName: string, stored: unknown, incoming: unknown
 describe('consolidation: the RHP value over the DRHP value in a cover column (A13)', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('registrar is replaced even when the stored provenance names no document (lohia-corp)', async () => {
-    expect(await consolidate('registrar', DRAFT, FINAL, null)).toBe(FINAL);
+  // W11-02 / D19: a stored value whose document is unknown cannot be ordered, so it is kept and listed.
+  it('registrar is kept when the stored provenance names no document', async () => {
+    expect(await consolidate('registrar', DRAFT, FINAL, null)).toBe(DRAFT);
+    expect(conflicts.upsertConflict).toHaveBeenCalled();
+  });
+
+  it('the RHP registrar replaces the one the DRHP stored (lohia-corp)', async () => {
+    expect(await consolidate('registrar', DRAFT, FINAL, { docType: 'DRHP', documentId: '7c5561ff' })).toBe(FINAL);
   });
 
   it('the RHP ISIN replaces the ISIN the DRHP stored (E-isin-draft-kept)', async () => {

@@ -105,7 +105,7 @@ import {
   crossCheckNseStatuses,
   findSameIpoTwoRows, checkIpoTitleInName, findCompanyTwoLiveRows, findNameBoundLiveRows, findUndecidedIdentityHolds, readIdentityTables,
   evaluateSourceKeyConflicts,
-  findSettledFieldRewrites, SETTLED_FIELD_COLUMNS, policyWriterOnFromEnv, settledCurrentValueSql,
+  findSettledFieldRewrites, SETTLED_FIELD_COLUMNS, policyWriterOnFromEnv, settledCurrentValueSql, DOCUMENT_REWRITE_COLUMNS_SQL,
   findClosedIpoDoneWithoutWalk,
   checkPublishedWithoutProvenance, classifyRowKeyProbeError, checkLiveRowWithoutProvenance,
   checkStatusClosedBeforeCloseDate,
@@ -2988,6 +2988,7 @@ async function checkSettledFieldRewrites() {
               fs.field_name AS "fieldName", fs.source::text AS source,
               fs.previous_source::text AS "previousSource", fs.previous_value AS "previousValue",
               fs.updated_at::text AS "updatedAt",
+              ${DOCUMENT_REWRITE_COLUMNS_SQL},
               ${settledCurrentValueSql()} AS "currentValue"
          FROM field_sources fs JOIN ipos i ON i.id = fs.ipo_id AND i.hidden_at IS NULL
         WHERE fs.table_name = 'ipos' AND fs.row_key = ''
