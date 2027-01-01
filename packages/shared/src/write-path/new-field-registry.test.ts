@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { getTableColumns, getTableName, is } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
 import { describe, expect, it } from 'vitest';
+import { shareCountsGiveIssueSize } from './new-field-checks';
 import * as schema from '../db/schema';
 import { NEW_FIELDS } from './new-field-registry';
 import { fieldGroupOf, rankTiers } from './rank-rules/rank-rule-lookup';
@@ -104,5 +105,26 @@ describe('new page field coverage (D51-D55)', () => {
   it('lists a later column or table that no field owns', () => {
     const later = 'ALTER TABLE "ipo_details" ADD COLUMN "promoter_names" text;\nCREATE TABLE "ipo_awards" (\n\t"award" text\n);\nALTER TABLE "ipos" ADD COLUMN IF NOT EXISTS "motto" text;\nCREATE TABLE IF NOT EXISTS "ipo_fans" (\n\t"fan" text\n);';
     expect(unowned(columnsAddedBy(later)).sort()).toEqual(['ipo_awards.award', 'ipo_details.promoter_names', 'ipo_fans.fan', 'ipos.motto']);
+  });
+});
+
+describe('4.4: do the share counts give the rupee issue size', () => {
+  // Public page figures, 1 Jan 2027.
+  it('fits a size printed in rounded crores (Transline) and one lower by an employee discount (Shriram)', () => {
+    expect(shareCountsGiveIssueSize(16_191_500, 0, { priceMax: 265, lotSize: 56, issueSizeInr: 4_290_700_000 })).toBe(true);
+    expect(shareCountsGiveIssueSize(26_400_000, 100_000, { priceMax: 57, lotSize: 260, issueSizeInr: 1_504_300_000 })).toBe(true);
+    expect(shareCountsGiveIssueSize(2_601_600, 0, { priceMax: 81, lotSize: 1600, issueSizeInr: 210_700_000 })).toBe(true);
+  });
+
+  it('does not fit a resized issue, in either direction, or a gap no discount explains', () => {
+    const ctx = { priceMax: 57, lotSize: 260, issueSizeInr: 1_504_300_000 };
+    expect(shareCountsGiveIssueSize(33_000_000, 100_000, ctx)).toBe(false);
+    expect(shareCountsGiveIssueSize(22_000_000, 100_000, ctx)).toBe(false);
+    expect(shareCountsGiveIssueSize(26_400_000, 0, ctx)).toBe(false);
+  });
+
+  it('says nothing without a price or a size', () => {
+    expect(shareCountsGiveIssueSize(1000, 0, { priceMax: null, issueSizeInr: 1 })).toBeNull();
+    expect(shareCountsGiveIssueSize(1000, 0, { priceMax: 1, issueSizeInr: null })).toBeNull();
   });
 });

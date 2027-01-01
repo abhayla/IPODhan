@@ -201,6 +201,28 @@ export const checkSharesPostIssue: NewFieldCheck = (post: number, ctx) =>
     ? [reject('shares_post_issue', 'POST_NOT_PRE_PLUS_FRESH', `post ${post} is not pre ${ctx.sharesPreIssue} + fresh ${ctx.freshShares}`)]
     : [];
 
+/** A size printed in crores to two decimals is up to this far from shares x price. */
+const PRINTED_SIZE_ROUNDING_INR = 50_000;
+/** An employee discount lowers the rupee size by at most this part of the employee portion at the upper band. */
+const MAX_EMPLOYEE_DISCOUNT = 0.1;
+
+/**
+ * 4.4: can the counts of one offer table be the ones behind the rupee issue size? It decides whether the
+ * table's category and market maker counts are saved at all, so a gap the printed rounding or an employee
+ * discount explains still fits; the total count itself stays on D56's one lot (checkIssueSizeShares).
+ * Null when the price or the size is not known.
+ */
+export function shareCountsGiveIssueSize(
+  total: number,
+  employeeShares: number,
+  ctx: Pick<NewFieldContext, 'priceMax' | 'issueSizeInr' | 'lotSize'>
+): boolean | null {
+  if (!ctx.priceMax || !ctx.issueSizeInr) return null;
+  const slack = Math.max((ctx.lotSize ?? 0) * ctx.priceMax, PRINTED_SIZE_ROUNDING_INR);
+  const gap = total * ctx.priceMax - ctx.issueSizeInr;
+  return gap >= -slack && gap <= employeeShares * ctx.priceMax * MAX_EMPLOYEE_DISCOUNT + slack;
+}
+
 // D56: shares x upper band is the rupee issue size, within one lot. A percentage allowance lets a wrong
 // count through on a large issue (0.5% of a large book is lakhs of shares), so a size rounded or
 // discounted by more than a lot leaves the count blank (R-GROUP9-1 W1).

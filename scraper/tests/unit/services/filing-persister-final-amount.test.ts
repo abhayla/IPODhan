@@ -244,10 +244,12 @@ describe('filing-persister: share counts after close come from one document as a
     offer_shares_total: 1000, rsv_qib: 500, rsv_nii: 150, rsv_bnii: 100, rsv_snii: 50, rsv_retail: 350,
   };
   const NO_COUNTS = { qibSharesOffered: null, niiSharesOffered: null, retailSharesOffered: null };
+  /** 1000 shares at the upper band of 175: the size these counts belong to (4.4). */
+  const SIZE_OF_COUNTS = '175000.00';
 
   it('a kept QIB count withholds the other counts and keeps the rest of the reservation write', async () => {
     const { details, reservation } = await run({
-      values: COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 499 }, records: { 'ipo_details.qibSharesOffered': CG },
+      values: COUNTS, issueSize: SIZE_OF_COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 499 }, records: { 'ipo_details.qibSharesOffered': CG },
     });
     for (const column of Object.keys(NO_COUNTS)) expect(details).not.toHaveProperty(column);
     expect(reservation).toHaveBeenCalledTimes(1);
@@ -259,10 +261,16 @@ describe('filing-persister: share counts after close come from one document as a
 
   it('counts that agree with the final ones are written with every category', async () => {
     const { details, reservation } = await run({
-      values: COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 500 }, records: { 'ipo_details.qibSharesOffered': CG },
+      values: COUNTS, issueSize: SIZE_OF_COUNTS, stored: { ...NO_COUNTS, qibSharesOffered: 500 }, records: { 'ipo_details.qibSharesOffered': CG },
     });
     expect(details.niiSharesOffered).toBe(150);
     expect((reservation.mock.calls[0]?.[1] as unknown[]).length).toBe(5);
+  });
+
+  it('counts that add up but do not give the issue size replace no stored category or offered count (4.4)', async () => {
+    const { details, reservation } = await run({ values: COUNTS, stored: NO_COUNTS, records: {} });
+    for (const column of Object.keys(NO_COUNTS)) expect(details).not.toHaveProperty(column);
+    expect(reservation).not.toHaveBeenCalled();
   });
 });
 
