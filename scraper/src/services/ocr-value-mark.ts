@@ -377,7 +377,8 @@ export function ocrPostIssueSharesProven(args: PostIssueShareProof): boolean {
 /** One text-layer receipt for a field, with the document that wrote it. */
 export interface TextReceipt {
   value: string;
-  document: RuleDocumentRef;
+  /** `id` for the plan-row rule, `documentId` (the same id) for the document-order rule. */
+  document: RuleDocumentRef & { documentId: string };
 }
 
 /**

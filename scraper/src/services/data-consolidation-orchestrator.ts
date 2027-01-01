@@ -16,6 +16,7 @@
  * 8. Release lock
  */
 
+import { readDocumentFilingDates } from './document-filing-dates.js';
 import { websiteCloseBeforeStoredOpen } from './website-status-guard.js';
 import { refusesOneDayWindow, reportRefusedWindow, withoutRefusedWindow } from './one-day-exchange-window.js';
 import { recordDeferredFailures, logUndeliveredFailures } from './new-ipo-failure-records.js';
@@ -247,7 +248,8 @@ export class DataConsolidationOrchestrator {
     onlyFields?: string[],
     // OD-144: see ConsolidateIPODataInput.planRankWinnerFields. Only the field-plan walk passes it.
     // `evidence` (D36): quote and page per claimed field, which the repository's write check reads.
-    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined> }
+    // `incomingLineage` (W11-02): the document the claim was read from, filed on its provenance.
+    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined>; incomingLineage?: Record<string, unknown> }
   ): Promise<ConsolidatedUpsertResult> {
     const startTime = Date.now();
     // T-478 round 3 (item 3): OFS-aware slug (see computeIpoIdentitySlug's
@@ -465,6 +467,12 @@ export class DataConsolidationOrchestrator {
           existingData: existingIPO ? this.mapIPOToRecord(existingIPO) : undefined,
           confidence,
           planRankWinnerFields: options?.planRankWinnerFields,
+          ...(options?.incomingLineage
+            ? {
+                incomingLineage: options.incomingLineage,
+                documentFilingDates: (ids: string[]) => readDocumentFilingDates((this.ipoRepository as unknown as { db: never }).db, ids),
+              }
+            : {}),
           // OD-131: the repository can still refuse a field inside the write, so provenance waits for it.
           deferProvenance: true,
         });

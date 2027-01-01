@@ -546,7 +546,7 @@ export interface FieldPlanWalkOrchestrator {
     confidence?: number,
     preResolvedIPO?: any,
     onlyFields?: string[],
-    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined> }
+    options?: { planRankWinnerFields?: readonly string[]; evidence?: Record<string, FieldEvidence | undefined>; incomingLineage?: Record<string, unknown> }
   ): Promise<any>;
   consolidatedUpsertChildRows(
     ipoId: string,
@@ -2455,6 +2455,12 @@ function checkConsolidatorAgreed(
  * SUPPLIED against 7 rows on staging whose value the consolidator did not
  * actually accept.
  */
+/** W11-02: the document a DOC answer was read from, recorded on the provenance so a later document can be ordered against it. */
+function documentLineage(writerSource: string, answer: Extract<FieldFetcherAnswer, { outcome: 'SUPPLIED' }>): Record<string, unknown> | undefined {
+  if (writerSource !== 'DRHP' || !answer.documentId || !answer.documentType) return undefined;
+  return { method: 'FIELD_PLAN_WALK', docType: answer.documentType, documentId: answer.documentId, sourceSha: answer.sha256 ?? null, page: answer.page ?? null };
+}
+
 /** D48: the write runs inside a scope holding the fetcher's URL and the time it answered. */
 function runWrite(
   ipoId: string,
@@ -2498,6 +2504,7 @@ async function runWriteInner(
     // read back as "LOST to a higher-priority source" against the REAL orchestrator (surfaced by
     // this slice's own real-data proof, docs/design/s3b2-verdict-writer-plan.md).
     const writerSource = mapManifestSourceToScraperSource(source);
+    const lineage = documentLineage(writerSource, answer);
     if (SINGLETON_IPO_TABLES.has(plan.tableName)) {
       // D52 / OD-262: the same document-only refusal the child-table door applies.
       if (writerSource === 'CHITTORGARH' && isDocumentOnlyField('ipos', camelFieldName)) {
@@ -2523,7 +2530,7 @@ async function runWriteInner(
         // slug / resolveIpoRow ONLY, never a claim this write is making —
         // consolidate exactly the one field this write actually supplied.
         [camelFieldName],
-        ipoWriteOptions
+        lineage ? { ...ipoWriteOptions, incomingLineage: lineage } : ipoWriteOptions
       );
       if (r?.skipped) return { happened: false, skipReason: r.skipReason ?? 'SKIPPED' };
       // #1229: the orchestrator's merged-record date rule refused this value
@@ -2567,7 +2574,7 @@ async function runWriteInner(
     const r = await deps.orchestrator.consolidatedUpsertChildRows(
       ipoId,
       plan.tableName as any,
-      [{ rowKey: plan.rowKey, data: { [camelFieldName]: answer.value } }],
+      [{ rowKey: plan.rowKey, data: { [camelFieldName]: answer.value }, ...(lineage ? { lineage } : {}) }],
       writerSource as any,
       answer.documentType,
       undefined,
