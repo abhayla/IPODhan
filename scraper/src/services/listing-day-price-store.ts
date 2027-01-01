@@ -164,7 +164,7 @@ export function listingDayQuoteWriter(redis: Redis) {
   };
 }
 
-/** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row. */
+/** Writes the open (as the listing price), high, low, close and gain; fills a blank ISIN from the same file row when proven. */
 export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Date(), alerts?: ListingPriceAlertDeps) {
   const alertDeps = alerts ?? { send: sendOwnerAlert, ...redisClaims(redis as never) };
   const dropCaches = async (c: ListingDayCandidate): Promise<void> => {
@@ -248,7 +248,7 @@ export function listingDayWriter(redis: Redis, readAt: () => Date = () => new Da
     });
     await confirm('listingPrice', price.open, c.storedListingPrice, c.openSource, saved?.listingPrice);
     await confirm('listingClosePrice', price.close, c.storedClose, c.closeSource, saved?.listingClosePrice);
-    if (!c.isin) {
+    if (!c.isin && price.isinProven) {
       await db.transaction(async (tx) => {
         // Blank at write time, and one ISIN belongs to one IPO row (as the identity key fill).
         const free = sqlRows(await tx.execute(sql`

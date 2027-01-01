@@ -9,14 +9,14 @@ import { createNoopRedisClient } from '../../scripts/lib/repair-tool';
 let db: Awaited<ReturnType<typeof getTestDb>>;
 const q = async (query: ReturnType<typeof sql>) => ((await db.execute(query)) as { rows: Array<Record<string, any>> }).rows;
 const cleanup = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'ld1-%'`);
-const price = { kind: 'price' as const, exchange: 'BSE' as const, url: 'https://example.test/bse.csv', isin: 'INE0JVH01012', open: 65, high: 68.25, low: 61.75, close: 68.25, issuePrice: 70, gainPercent: -7.14 };
+const price = { kind: 'price' as const, isinProven: true, exchange: 'BSE' as const, url: 'https://example.test/bse.csv', isin: 'INE0JVH01012', open: 65, high: 68.25, low: 61.75, close: 68.25, issuePrice: 70, gainPercent: -7.14 };
 const row = async (slug: string) => (await loadListingDayRows()).find((r) => r.slug === slug)!;
 
 describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading day', () => {
   beforeAll(async () => {
     db = await getTestDb();
     await cleanup();
-    for (const slug of ['ld1-moved', 'ld1-admin', 'ld1-locked', 'ld1-price-held']) {
+    for (const slug of ['ld1-moved', 'ld1-admin', 'ld1-locked', 'ld1-price-held', 'ld1-unproven']) {
       await q(sql`INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date, listing_date, isin, scraper_locked)
         VALUES (${slug}, ${slug}, 'LISTED', 'IPO', '2026-01-22', '2026-01-28', '2026-02-01', NULL, ${slug === 'ld1-locked'})`);
     }
@@ -48,6 +48,15 @@ describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading 
     expect(String(after.prev)).toContain('2026-02-01');
   });
 
+  it('saves the price but never an ISIN read by an unchecked shortened name', async () => {
+    const c = await row('ld1-unproven');
+    await listingDayWriter(createNoopRedisClient() as never)(c, { ...price, isin: 'INE0H1W01021', isinProven: false });
+    const [after] = await q(sql`SELECT i.isin, p.listing_price::float8 AS price FROM ipos i JOIN listing_performance p ON p.ipo_id = i.id WHERE i.slug = 'ld1-unproven'`);
+    expect(after).toEqual({ isin: null, price: 65 });
+    await listingDayWriter(createNoopRedisClient() as never)(c, { ...price, isin: 'INE0H1W01021' });
+    expect((await row('ld1-unproven')).isin).toBe('INE0H1W01021');
+  });
+
   it('a lock placed after the read stops the whole write', async () => {
     const c = await row('ld1-locked');
     await listingDayWriter(createNoopRedisClient() as never)({ ...c, listingDate: '2026-02-02', movedFrom: c.listingDate }, price);
@@ -69,7 +78,7 @@ describe.skipIf(!process.env.DATABASE_URL)('listing date from the first trading 
 /** Row W1-10 (D216): the daily file confirms, or replaces, a price read earlier in the day. */
 describe.skipIf(!process.env.DATABASE_URL)('daily file confirmation on real Postgres', () => {
   // The NSE row of Harit Industries, 24 Dec 2026.
-  const nse = { kind: 'price' as const, exchange: 'NSE' as const, url: 'https://example.test/nse.csv', isin: 'INE1OFO01027', open: 114, high: 114, low: 108.3, close: 109.5, issuePrice: 120, gainPercent: -5 };
+  const nse = { kind: 'price' as const, isinProven: true, exchange: 'NSE' as const, url: 'https://example.test/nse.csv', isin: 'INE1OFO01027', open: 114, high: 114, low: 108.3, close: 109.5, issuePrice: 120, gainPercent: -5 };
   const clear = () => q(sql`DELETE FROM ipos WHERE slug LIKE 'w110-%'`);
   const stamps = async (slug: string) => q(sql`SELECT s.field_name AS field, s.source::text AS source, s.previous_value AS prev, s.data_lineage->>'tool' AS tool
     FROM field_sources s JOIN ipos i ON i.id = s.ipo_id WHERE i.slug = ${slug} AND s.table_name = 'listing_performance' ORDER BY s.field_name`);
