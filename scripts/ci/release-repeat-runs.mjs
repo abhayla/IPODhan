@@ -21,7 +21,7 @@ const keyOf = (project, file, titles) => `${SIZE_OF[project] ?? project} | ${fil
 const stripAnsi = (text) => text.replace(ANSI, '');
 
 // Attachment headers, file paths and rules differ from run to run and say nothing about what broke.
-const NOT_REPORT = /^(attachment #\d|Error Context:|Usage:|npx playwright show-trace|test-results\/\S+$|[─-]{8,}$|\[WebServer\])/;
+const NOT_REPORT = /^(attachment #\d|Error Context:|Usage:|npx playwright show-trace|test-results\/\S+$|[─-]{8,}$)/;
 // Values that are different in every run by nature. Any other value, so another "Received", is another way.
 const PER_RUN = [
   [/\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi, '<id>'],
@@ -31,24 +31,38 @@ const PER_RUN = [
   [/\b\d\d:\d\d:\d\d(?:\.\d+)?\b/g, '<time>'],
   [/\b1[6-9]\d{11}\b/g, '<time>'],
 ];
+// What was asserted and what was found are never masked: a time that is hours off is the fault itself.
+const VALUE_LINE = /^(Expected|Received)\b|unexpected value "/;
+// Against a bound ("Expected: < 3000") the number found is a measurement and differs on every run.
+const BOUND = /^Expected:\s+[<>]=?\s/;
 // In a call log, how often a step repeats, how long it waited and whether a navigation was still on the way are
 // timing. The steps themselves are kept, each once and in one order.
-const TIMING_STEP = /^(- )?(waiting \d+ms|waiting for" .*" navigation to finish|navigated to ")/;
+// A navigation step is timing only when the report shows that address anyway; another address is what broke.
+const WAIT_STEP = /^- waiting \d+ms/;
+const NAVIGATION_STEP = /^- (?:waiting for" (.*)" navigation to finish|navigated to "(.*)")/;
 
 /** The whole text of one attempt, without what changes by itself. `exact` also keeps the positions in the files. */
 function reportText(lines, exact) {
   const out = [];
   let steps = null;
+  const shown = new Set(lines.flatMap((l) => [...l.matchAll(/(?:^Received[^:]*:\s+|unexpected value )"(.*)"$/g)].map((m) => m[1])));
+  const bounded = lines.some((l) => BOUND.test(l));
+  const timing = (step) => {
+    const to = NAVIGATION_STEP.exec(step);
+    return WAIT_STEP.test(step) || (to !== null && shown.has(to[1] ?? to[2]));
+  };
   const closeLog = () => {
     if (steps) out.push(...[...steps].sort());
     steps = null;
   };
   for (const raw of lines) {
     if (NOT_REPORT.test(raw)) continue;
-    let line = PER_RUN.reduce((text, [from, to]) => text.replace(from, to), raw);
+    let line = VALUE_LINE.test(raw) ? raw : PER_RUN.reduce((text, [from, to]) => text.replace(from, to), raw);
+    line = line.replace(/\.nth\(\d+\)/g, '.nth()');
+    if (bounded && /^Received\b/.test(line)) line = line.replace(/-?\d+(\.\d+)?/g, '<measured>');
     if (steps && /^(- |\d+ × )/.test(line)) {
       line = line.replace(/^(- )?(\d+ × )?(- )?/, '- ');
-      if (!TIMING_STEP.test(line)) steps.add(line);
+      if (!timing(line)) steps.add(line);
       continue;
     }
     closeLog();
@@ -71,8 +85,8 @@ function readFailures(lines) {
   const attempt = (key) => ({ key, error: null, locator: null, source: null, root: null, position: null, text: [] });
   let current = null;
   for (const line of lines) {
-    // The runner's progress lines and closing notes follow a report and are no part of it.
-    if (/^\[\d+\/\d+\] |^\s+Slow test/.test(line)) block = null;
+    // Every line of a report is indented. Progress, console output of any test and closing notes are no part of it.
+    if (/^\S|^\s+Slow test/.test(line)) block = null;
     const header = /^\s+\d+\) \[/.test(line) ? TITLE.exec(line) : null;
     if (header) {
       block = { ...attempt(keyOf(header[1], header[2], header[3])), retries: [] };

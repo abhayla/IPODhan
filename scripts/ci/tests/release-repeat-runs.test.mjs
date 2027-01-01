@@ -141,7 +141,7 @@ test('what differs from run to run by nature does not make a report unique', () 
         `${n} × locator resolved to <div id=":r${n}:" data-id="7f3a9c1e-0b2d-4c5e-9f10-a1b2c3d4e5f${n}">`,
         '- unexpected value "3"',
         `- waiting ${n}00ms`,
-        ...(n % 2 ? ['- waiting for" http://x/" navigation to finish...', '- navigated to "http://x/"'] : []),
+        ...(n % 2 ? ['- waiting for" 3" navigation to finish...', '- navigated to "3"'] : []),
       ],
       after: `    at 2027-01-0${n}T10:1${n}:00.000Z stamp 17672000000${n}0\n`,
     });
@@ -188,4 +188,38 @@ test('real reports: a clearly higher total share still stops, and the way that r
   const r = judge({ prod: mixed(21, 17), cand: mixed(28, 29), full: [real(DASH, 9, true)] });
   assert.match(r.problems.join('\n'), /the new version is clearly worse: production 38 of 100 failed, candidate 57 of 100/);
   assert.match(r.problems.join('\n'), /one way of failing is clearly worse: production 17 of 100, candidate 29 of 100 .*dashboard/);
+});
+
+// Review 20270101-R-PR2627-1.
+test('a navigation to an address the report does not otherwise show is another way (P2627-1)', () => {
+  const lands = (url) => (root) => `    Error: locator.click: Test timeout of 30000ms exceeded.
+    Call log:
+      - waiting for locator('a')
+      - navigated to "${url}"
+
+        at ${root}/tests/e2e/p.spec.ts:12:26
+`;
+  const r = judge({ prod: times(17, lands('http://x/ipos')), cand: times(13, lands('http://x/ipos')), full: [lands('http://x/login?error=500')] });
+  assert.equal(r.accepted.size, 0);
+  assert.match(r.problems.join('\n'), /seen only on the new version: .*login\?error=500/);
+});
+
+test("console output that follows a report is no part of it (P2627-2)", () => {
+  const noisy = (root) => `${assertion()(root)}\n[chromium] › tests/e2e/other.spec.ts:3:1 › Other › logs\nAfter reload: Apex Food\n\nChecking navigation menu...`;
+  const r = judge({ prod: times(17, assertion()), cand: times(13, assertion()), full: [noisy] });
+  assert.deepEqual(r.problems, []);
+});
+
+test('a loop index is not another way, a time in Expected or Received is (P2627-3, -4)', () => {
+  const nth = (i) => assertion({ log: [`- waiting for locator('li').nth(${i})`] });
+  assert.deepEqual(judge({ prod: times(17, nth(1)), cand: times(13, nth(2)), full: [nth(3)] }).problems, []);
+  otherWay([...times(12, assertion()), assertion({ received: '2027-01-01T05:30:00Z' })]);
+  const at = (t) => assertion({ received: t });
+  const shifted = judge({ prod: times(17, at('2027-01-01T00:00:00Z')), cand: times(13, at('2027-01-01T05:30:00Z')), full: [at('2027-01-01T00:00:00Z')] });
+  assert.equal(shifted.accepted.size, 0);
+});
+
+test('a measured number against a bound is not another way (P2627-5)', () => {
+  const slow = (ms) => (root) => assertion({ received: `  ${ms}`, log: [] })(root).replace('Expected: 10', 'Expected: < 3000');
+  assert.deepEqual(judge({ prod: [slow(3100), slow(3200)], cand: [slow(3300), slow(3400)], full: [slow(5000)] }).problems, []);
 });
