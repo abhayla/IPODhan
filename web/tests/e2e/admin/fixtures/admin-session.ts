@@ -8,12 +8,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { BrowserContext } from '@playwright/test';
 import { createUtcPool } from '../../../../../scripts/lib/pg-utc.mjs';
+import { hashPassword } from '../../../../lib/admin-accounts/password-hash';
 
 export const ADMIN_SESSION_COOKIE = 'ipodhan_admin_session';
 const E2E_ADMIN_EMAIL = 'e2e-admin-session@ipodhan.test';
 const BASE_URL = process.env.E2E_BASE_URL ?? 'http://localhost:3000';
 
-function connectionString(): string {
+export function adminTestDatabaseUrl(): string {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('admin-session fixture: DATABASE_URL is not set');
   const dbName = new URL(url).pathname.replace(/^\//, '');
@@ -24,7 +25,7 @@ function connectionString(): string {
 }
 
 export async function createAdminSessionToken(): Promise<string> {
-  const client = createUtcPool({ connectionString: connectionString(), max: 1 });
+  const client = createUtcPool({ connectionString: adminTestDatabaseUrl(), max: 1 });
   try {
     const user = await client.query<{ id: string }>(
       `INSERT INTO admin_users (name, email, phone, password_hash, is_owner)
@@ -52,4 +53,30 @@ export async function signInAsAdmin(context: BrowserContext): Promise<void> {
   await context.addCookies([
     { name: ADMIN_SESSION_COOKIE, value: token, url: BASE_URL, httpOnly: true, sameSite: 'Lax' },
   ]);
+}
+
+export interface LoginAccount {
+  email: string;
+  password: string;
+}
+
+/**
+ * An owner account that can sign in through the login form. The password is made up for this run and
+ * exists only in the TEST database. A fresh address per call keeps the per-email sign-in limit from
+ * failing a rerun.
+ */
+export async function createLoginAccount(): Promise<LoginAccount> {
+  const email = `e2e-login-${randomBytes(6).toString('hex')}@ipodhan.test`;
+  const password = randomBytes(18).toString('base64url');
+  const client = createUtcPool({ connectionString: adminTestDatabaseUrl(), max: 1 });
+  try {
+    await client.query(
+      `INSERT INTO admin_users (name, email, phone, password_hash, is_owner)
+       VALUES ('E2E Login', $1, '+910000000002', $2, false)`,
+      [email, await hashPassword(password)]
+    );
+    return { email, password };
+  } finally {
+    await client.end();
+  }
 }

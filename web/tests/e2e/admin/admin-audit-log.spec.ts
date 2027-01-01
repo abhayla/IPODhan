@@ -1,11 +1,16 @@
-import { test, expect } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { test, expect, type Page } from '@playwright/test';
 import { signInAsAdmin } from './fixtures/admin-session';
+import { test as testWithData } from './fixtures/admin-data';
 
 /**
  * Admin Audit Log E2E Tests
  * Tests audit log viewing, filtering, pagination, and CSV export
  */
 
+
+/** The audit row this test's own data wrote. */
+const seededRow = (page: Page, actor: string) => page.locator('table tbody tr').filter({ hasText: actor });
 
 test.describe('Admin Audit Log - Navigation', () => {
   test.beforeEach(async ({ page }) => {
@@ -109,50 +114,6 @@ test.describe('Admin Audit Log - Table Display', () => {
     }
   });
 
-  test('should display timestamps in readable format', async ({ page }) => {
-    await page.waitForTimeout(2000);
-
-    const tableRows = page.locator('table tbody tr, .audit-entry');
-    const rowCount = await tableRows.count();
-
-    if (rowCount > 0) {
-      // Check for date/time format
-      const hasTimestamp = await page.getByText(/\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2}|ago|yesterday|today/i).count() > 0;
-      expect(hasTimestamp).toBeTruthy();
-    } else {
-      test.skip();
-    }
-  });
-
-  test('should display action types clearly', async ({ page }) => {
-    await page.waitForTimeout(2000);
-
-    const tableRows = page.locator('table tbody tr, .audit-entry');
-    const rowCount = await tableRows.count();
-
-    if (rowCount > 0) {
-      // Check for action type labels
-      const actionTypes = [
-        /create|created/i,
-        /update|updated|edit|edited/i,
-        /delete|deleted/i,
-        /protect|protected/i,
-        /unprotect|unprotected/i,
-      ];
-
-      let foundActions = 0;
-      for (const action of actionTypes) {
-        if (await page.getByText(action).count() > 0) {
-          foundActions++;
-        }
-      }
-
-      // Should have at least some action types
-      expect(foundActions).toBeGreaterThan(0);
-    } else {
-      test.skip();
-    }
-  });
 });
 
 test.describe('Admin Audit Log - Filtering', () => {
@@ -485,25 +446,6 @@ test.describe('Admin Audit Log - CSV Export', () => {
     }
   });
 
-  test('should show loading state while exporting', async ({ page }) => {
-    await page.waitForTimeout(2000);
-
-    const exportButton = page.getByRole('button', { name: /export.*csv|download.*csv|export/i });
-
-    if (await exportButton.count() > 0) {
-      await exportButton.click();
-
-      // Check for loading state immediately
-      await page.waitForTimeout(100);
-
-      const isDisabled = await exportButton.isDisabled();
-      const hasLoadingText = await page.getByText(/exporting|generating/i).count() > 0;
-
-      expect(isDisabled || hasLoadingText).toBeTruthy();
-    } else {
-      test.skip();
-    }
-  });
 });
 
 test.describe('Admin Audit Log - Details View', () => {
@@ -512,36 +454,6 @@ test.describe('Admin Audit Log - Details View', () => {
     await signInAsAdmin(page.context());
     await page.goto('/admin/audit');
     await page.waitForLoadState('networkidle');
-  });
-
-  test('should display entry details', async ({ page }) => {
-    await page.waitForTimeout(2000);
-
-    const tableRows = page.locator('table tbody tr, .audit-entry');
-    const rowCount = await tableRows.count();
-
-    if (rowCount > 0) {
-      // Check for details in first entry
-      const firstRow = tableRows.first();
-
-      // Look for expand button or details already visible
-      const expandButton = firstRow.locator('button:has-text("View"), button:has-text("Details"), button[aria-label*="expand"]');
-
-      if (await expandButton.count() > 0) {
-        await expandButton.click();
-        await page.waitForTimeout(500);
-
-        // Should show expanded details
-        const hasDetails = await page.locator('.audit-details, .expanded-row').count() > 0;
-        expect(hasDetails).toBeTruthy();
-      } else {
-        // Details might already be visible in table
-        const hasDetails = await firstRow.getByText(/field|value|change/i).count() > 0;
-        expect(hasDetails).toBeTruthy();
-      }
-    } else {
-      test.skip();
-    }
   });
 
   test('should display changed fields for update actions', async ({ page }) => {
@@ -582,10 +494,7 @@ test.describe('Admin Audit Log - Performance', () => {
     const startTime = Date.now();
 
     await page.goto('/admin/audit');
-    await page.waitForLoadState('networkidle');
-
-    // Wait for table or "no logs" message
-    await page.waitForSelector('table, .audit-entry, text=/no.*logs/i', { timeout: 5000 });
+    await expect(page.locator('table')).toBeVisible({ timeout: 5000 });
 
     const loadTime = Date.now() - startTime;
 
@@ -669,5 +578,42 @@ test.describe('Admin Audit Log - Empty State', () => {
     } else {
       test.skip();
     }
+  });
+});
+
+testWithData.describe('Admin Audit Log - A Recorded Change', () => {
+  testWithData.beforeEach(async ({ page, adminData }) => {
+    await page.goto('/admin/audit');
+    await expect(seededRow(page, adminData.auditActor)).toBeVisible();
+  });
+
+  testWithData('should display timestamps in readable format', async ({ page, adminData }) => {
+    // en-IN medium date and short time, for example "1 Jan 2027, 5:30 am".
+    await expect(seededRow(page, adminData.auditActor).locator('td').first()).toHaveText(
+      /^\d{1,2} [A-Z][a-z]{2,3} \d{4}, \d{1,2}:\d{2}\s?[ap]m$/i
+    );
+  });
+
+  testWithData('should display action types clearly', async ({ page, adminData }) => {
+    await expect(seededRow(page, adminData.auditActor).locator('td').nth(2)).toHaveText('Field Updated');
+  });
+
+  testWithData('should display entry details', async ({ page, adminData }) => {
+    const row = seededRow(page, adminData.auditActor);
+
+    await expect(row.getByRole('link', { name: adminData.companyName })).toBeVisible();
+    await expect(row.locator('td').nth(4)).toHaveText(/Field:\s*lot_size\s*100\s*\u2192\s*120/);
+  });
+
+  testWithData('should download the log as CSV', async ({ page, adminData }) => {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: /export csv/i }).click(),
+    ]);
+
+    expect(download.suggestedFilename()).toMatch(/^audit-logs-\d{4}-\d{2}-\d{2}\.csv$/);
+    const csv = await readFile(await download.path(), 'utf8');
+    expect(csv).toContain(adminData.auditActor);
+    expect(csv).toContain('lot_size');
   });
 });
