@@ -1580,6 +1580,7 @@ jobs:
           tests/integration/live-bundle-move.integration.test.ts
           tests/integration/live-same-ipo-proof.integration.test.ts
           tests/integration/live-name-rename.integration.test.ts
+          tests/integration/live-isin-alias.integration.test.ts
           tests/integration/bse-document-scraper.integration.test.ts
           tests/integration/filing-objectives-write.integration.test.ts
           tests/integration/document-newer-value-walk-w11-02.integration.test.ts
