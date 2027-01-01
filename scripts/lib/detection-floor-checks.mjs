@@ -1783,7 +1783,6 @@ export function documentOrderOfSettledField(fieldName) {
   return priceBandAdFields[`ipos.${SETTLED_FIELD_COLUMNS[fieldName]}`]?.documentType === 'PRICE_BAND_AD' ? 'PRICE' : 'POST_ISSUE';
 }
 
-const FILED_ORDER_FIELDS = new Set(['priceRangeMin', 'priceRangeMax', 'openDate', 'closeDate']);
 // A bid, allotment or listing date may only move when a receipt shows which document printed the old one.
 const NEEDS_PREVIOUS_RECEIPT = new Set(['openDate', 'closeDate', 'allotmentDate', 'listingDate']);
 
@@ -1808,10 +1807,7 @@ export function documentRewriteAllowed(row) {
   const previous = comparable(row.previousValue);
   const others = (row.receipts ?? []).filter((r) => r.documentId !== writing.documentId && comparable(r.value) === previous);
   if (others.length === 0 && NEEDS_PREVIOUS_RECEIPT.has(row.fieldName)) return false;
-  return others.every((r) => {
-      if (FILED_ORDER_FIELDS.has(row.fieldName) && r.filingDate && writing.filingDate && writing.filingDate < r.filingDate) return false;
-      return compareDocumentsForField(r, writing, documentOrderOfSettledField(row.fieldName)).outranks === true;
-  });
+  return others.every((r) => compareDocumentsForField(r, writing, documentOrderOfSettledField(row.fieldName)).outranks === true);
 }
 
 /** What `documentRewriteAllowed` needs beside the provenance row (`fs` = field_sources, `i` = ipos). */

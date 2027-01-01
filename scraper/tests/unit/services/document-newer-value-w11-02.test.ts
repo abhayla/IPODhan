@@ -230,13 +230,19 @@ describe('W11-02: what must stay refused', () => {
     }, 'bidDate');
   });
 
-  it("an old attempt's advert filed before the relaunch RHP does not move the band", async () => {
-    for (const status of ['OPEN', 'CLOSED']) {
-      await kept({
-        status, storedDoc: 'RHP', incomingDoc: 'PRICE_BAND_AD', filed: ['2026-12-15', '2026-11-01'],
-        stored: { priceRangeMin: 100, priceRangeMax: 120 }, incoming: { priceRangeMin: 80, priceRangeMax: 90 },
-      }, 'priceRangeMin');
-    }
+  const EARLIER_ADVERT: Case = {
+    storedDoc: 'RHP', incomingDoc: 'PRICE_BAND_AD', filed: ['2026-12-15', '2026-11-01'],
+    stored: { priceRangeMin: 100, priceRangeMax: 120 }, incoming: { priceRangeMin: 80, priceRangeMax: 90 },
+  };
+
+  it('an advert filed before the RHP does not move a live band', async () => {
+    await kept({ ...EARLIER_ADVERT, status: 'OPEN' }, 'priceRangeMin');
+  });
+
+  // 2B.5 ranks an advert above an RHP for price; the filing date orders only two documents of one rank.
+  it('once bidding is over the document type ranks an earlier-filed advert above the RHP', async () => {
+    const { value } = await run({ ...EARLIER_ADVERT, status: 'CLOSED' });
+    expect(value('priceRangeMin')).toBe(80);
   });
 
   it('one band end from a later document does not move a live band', async () => {

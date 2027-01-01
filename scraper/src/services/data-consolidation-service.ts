@@ -4035,7 +4035,7 @@ export class DataConsolidationService {
         chosenSource = existingSource;
         chosenValue = existingValue;
         resolutionReason = OUTCOME_CODE.SOURCE_CHANGED_OWN_VALUE;
-      } else if (byDocument === false || (bothDocuments && HIGH_VALUE_LIVE_FIELDS.has(fieldName) && filedEarlier(existingDocRef, incomingDocRef))) {
+      } else if (byDocument === false) {
         chosenSource = existingSource;
         chosenValue = existingValue;
         resolutionReason = OUTCOME_CODE.SAME_SOURCE_REFRESH_STORED_DOCUMENT_OUTRANKS;

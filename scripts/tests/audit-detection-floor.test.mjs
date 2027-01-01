@@ -3242,13 +3242,19 @@ test('s_settled_field_rewritten: PASSES a later offer document replacing its own
   ], WRITER_RANKING, false), []);
 });
 
+// W11-02: the document type ranks first; the filing date orders only two documents of one rank.
+test('s_settled_field_rewritten: a price band advert outranks an RHP filed after it', () => {
+  const row = documentRow({ slug: 'y', fieldName: 'priceRangeMin', docType: 'PRICE_BAND_AD', filingDate: '2026-09-01' });
+  assert.deepEqual(kinds(findSettledFieldRewrites([row], WRITER_RANKING, false)), []);
+});
+
 for (const [name, override] of [
   ['an older filing replacing a newer one', { docType: 'RHP', filingDate: '2026-09-01' }],
   ['an undated document of the same type', { docType: 'RHP', filingDate: null, receipts: [receipt('old', 'RHP', '10')] }],
   ['a document of unknown type', { docType: null }],
   ['a draft replacing a prospectus', { docType: 'DRHP', receipts: [receipt('old', 'PROSPECTUS', '10', '2026-09-10')] }],
   ['a prospectus moving the lot the RHP stated', { fieldName: 'lotSize' }],
-  ['a price band advert filed before the RHP', { fieldName: 'priceRangeMin', docType: 'PRICE_BAND_AD', filingDate: '2026-09-01' }],
+  ['a prospectus moving the band the RHP stated', { fieldName: 'priceRangeMin' }],
   ['a shorter lead-manager list', { fieldName: 'leadManagers', previousValue: '["Axis Capital Limited","ICICI Securities Limited"]', currentValue: '{"Axis Capital Limited"}', receipts: [] }],
   ['a date of an IPO listed 7 days', { status: 'LISTED', listingDate: '2026-09-16', fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02' }],
   ['an open date whose old value no receipt shows', { fieldName: 'openDate', previousValue: '2026-09-01', currentValue: '2026-09-02', receipts: [] }],
