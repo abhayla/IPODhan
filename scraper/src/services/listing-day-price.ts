@@ -56,7 +56,7 @@ export interface ListingDayIpo {
   cutNameShared?: boolean;
 }
 
-export type ListingDayNone = 'no-row' | 'not-first-day' | 'own-file-unread' | 'no-issue-price' | 'implausible-gain';
+export type ListingDayNone = 'no-row' | 'not-first-day' | 'own-file-unread' | 'no-issue-price' | 'implausible-gain' | 'cut-name-unproven';
 
 export type ListingDayDecision =
   | {
@@ -64,6 +64,8 @@ export type ListingDayDecision =
       open: number; high: number; low: number; close: number;
       /** Both null while no issue price is known: the gain stays blank rather than worked from a guess. */
       issuePrice: number | null; gainPercent: number | null;
+      /** False when only a shortened name, never checked against the band, gave the ISIN: it is not stored. */
+      isinProven: boolean;
     }
   | { kind: 'none'; reason: ListingDayNone };
 
@@ -174,20 +176,45 @@ function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
   return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
 }
 
-/** NSE's previous close (the issue price) against our band: the second proof a shortened name needs. */
-function isCutName(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
-  if (!readsAsShortened(ipo, row)) return false;
-  // Unread is unknown, never "no NSE row": the band cannot be checked yet, so a later run tries again.
-  if (files.NSE.state !== 'ok') return !listsOn(ipo, 'NSE');
-  const nse = findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows);
-  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
-  return !nse || !banded || issueFromPreviousClose(nse.prevClose, ipo) !== null;
+/** NSE's row for the security a BSE row names, on the listing day. */
+const nseRowOf = (ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): DailyRow | undefined =>
+  files.NSE.state === 'ok' ? findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows) : undefined;
+
+/**
+ * What a shortened name proves. Where the IPO lists on NSE, only NSE's previous close (the issue price) inside our band
+ * proves it: a missing NSE row, an unread NSE file or an unstored band leaves the value blank. A BSE-only IPO has no
+ * band check to run, so its price is used but the ISIN read from that row is not proven.
+ */
+function cutNameProof(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): 'band' | 'unchecked' | null {
+  if (!readsAsShortened(ipo, row)) return null;
+  const nse = nseRowOf(ipo, row, files);
+  if (nse) return issueFromPreviousClose(nse.prevClose, ipo) !== null ? 'band' : null;
+  return listsOn(ipo, 'NSE') ? null : 'unchecked';
 }
 
-/** A first-day BSE row reads as this IPO's shortened name, and NSE cannot yet say whether it is. */
-function cutNameAwaitsNse(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): boolean {
-  if (files.NSE.state === 'ok' || files.BSE.state !== 'ok' || !listsOn(ipo, 'NSE')) return false;
-  return files.BSE.rows.some((r) => r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsShortened(ipo, r));
+/**
+ * Another company, not an unproven one: the row's BSE code is not the one we store, or NSE's previous close for its
+ * security is outside our stored band.
+ */
+function isOtherCompany(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  if (ipo.bseScripCode && row.scripCode !== ipo.bseScripCode.trim()) return true;
+  const nse = nseRowOf(ipo, row, files);
+  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
+  return !!nse && banded && issueFromPreviousClose(nse.prevClose, ipo) === null;
+}
+
+/**
+ * A first-day BSE row reads as this IPO's shortened name and nothing proves or refutes it. Not "no-row": that would
+ * send the step looking for a later first day and could move a correct listing date.
+ */
+function unprovenCutName(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayNone | null {
+  if (files.BSE.state !== 'ok') return null;
+  const onNse = listsOn(ipo, 'NSE');
+  const seen = files.BSE.rows.some((r) =>
+    r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsShortened(ipo, r) &&
+    !isOtherCompany(ipo, r, files) && (onNse || cutNameProof(ipo, r, files) === null));
+  if (!seen) return null;
+  return onNse && files.NSE.state !== 'ok' ? 'own-file-unread' : 'cut-name-unproven';
 }
 
 /** Ids of the companies whose names read the same at BSE's width. */
@@ -200,34 +227,44 @@ export function sharedCutNames(companies: ReadonlyArray<{ id: string; companyNam
   return new Set([...byCut.values()].filter((ids) => ids.length > 1).flat());
 }
 
+interface ResolvedIsin {
+  isin: string;
+  proven: boolean;
+}
+
 /**
  * A listing no identity source has yet (row E-listing-price-open): its name AND the first trading day, together. Only
  * a security whose first day is this one is looked at, so a name alone never joins two records (OD-69).
  */
-function firstDayIsinByName(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): string {
-  if (!ipo.companyName || ipo.bseScripCode) return '';
-  const isins = new Set<string>();
+function firstDayIsinByName(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ResolvedIsin {
+  const none = { isin: '', proven: false };
+  if (!ipo.companyName || ipo.bseScripCode) return none;
+  const isins = new Map<string, boolean>();
   for (const file of [files.BSE, files.NSE]) {
     if (file.state !== 'ok') continue;
     for (const row of file.rows) {
       if (row.date !== ipo.listingDate || !isFirstDay(row, ipo.issuePrice)) continue;
-      const named = row.exchange === 'BSE' && isShortened(row) ? isCutName(ipo, row, files) : readsSame(ipo, row);
-      if (named) isins.add(row.isin);
+      const cut = row.exchange === 'BSE' && isShortened(row);
+      const proof = cut ? cutNameProof(ipo, row, files) : readsSame(ipo, row) ? 'name' : null;
+      if (proof) isins.set(row.isin, isins.get(row.isin) === true || proof !== 'unchecked');
     }
   }
-  return isins.size === 1 ? [...isins][0] : '';
+  if (isins.size !== 1) return none;
+  const [[isin, proven]] = [...isins];
+  return { isin, proven };
 }
 
 /** The ISIN to look for: stored, else read off the BSE scrip-code row, else a first-day NSE symbol row or name. */
-function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): string {
-  if (upper(ipo.isin)) return upper(ipo.isin);
+function resolveIsin(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ResolvedIsin {
+  const proven = (isin: string): ResolvedIsin => ({ isin, proven: true });
+  if (upper(ipo.isin)) return proven(upper(ipo.isin));
   if (files.BSE.state === 'ok') {
     const byCode = findRow(ipo, '', files.BSE.rows);
-    if (byCode) return byCode.isin;
+    if (byCode) return proven(byCode.isin);
   }
   if (files.NSE.state === 'ok' && upper(ipo.symbol)) {
     const bySymbol = files.NSE.rows.filter((r) => r.date === ipo.listingDate && upper(r.symbol) === upper(ipo.symbol) && isFirstDay(r, ipo.issuePrice));
-    if (bySymbol.length === 1) return bySymbol[0].isin;
+    if (bySymbol.length === 1) return proven(bySymbol[0].isin);
   }
   return firstDayIsinByName(ipo, files);
 }
@@ -261,9 +298,9 @@ export function holdsSecurity(rows: DailyRow[], keys: SecurityKeys): boolean {
 
 export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayDecision {
   const none = (reason: ListingDayNone): ListingDayDecision => ({ kind: 'none', reason });
-  const isin = resolveIsin(ipo, files);
-  // Not "no-row": that would send the step looking for a later first day and could move a correct listing date.
-  if (!isin && cutNameAwaitsNse(ipo, files)) return none('own-file-unread');
+  const { isin, proven: isinProven } = resolveIsin(ipo, files);
+  const unproven = isin ? null : unprovenCutName(ipo, files);
+  if (unproven) return none(unproven);
   const issue = statedIssuePrice(ipo, isin, files) ?? (ipo.issuePrice && ipo.issuePrice > 0 ? ipo.issuePrice : null);
   const [own, other] = exchangeOrder(ipo);
   // A failed or missing read of an exchange the IPO lists on is unknown, never "not traded there" (OD-145).
@@ -281,7 +318,7 @@ export function decideListingDay(ipo: ListingDayIpo, files: Record<Exchange, Dai
     if (issue !== null && gainPercent === null) return none('implausible-gain');
     return {
       kind: 'price', exchange, url: file.url, isin: row.isin,
-      open: row.open, high: row.high, low: row.low, close: row.close, issuePrice: issue, gainPercent,
+      open: row.open, high: row.high, low: row.low, close: row.close, issuePrice: issue, gainPercent, isinProven,
     };
   }
   return none(reason);

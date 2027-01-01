@@ -21,6 +21,8 @@ const sagar: ListingDayIpo = {
 };
 const bseOnly = { ...sagar, listingExchanges: ['BSE'] };
 const blank = { kind: 'none', reason: 'no-row' };
+/** A first-day row reads as ours and NSE's row or our band does not prove it. */
+const unprovenName = { kind: 'none', reason: 'cut-name-unproven' };
 
 async function step(over: Partial<ListingDayCandidate>, files: { BSE: DailyFileRead; NSE: DailyFileRead }) {
   const written: ListingDayPrice[] = [];
@@ -202,5 +204,143 @@ describe('every name BSE has shortened, by length', () => {
     const companyName = 'Juliet Speciality Chemical';
     const { BSE: bse } = files(`${companyName} Ltd`, '98.00');
     expect(decideListingDay({ ...sagar, companyName, symbol: null, listingExchanges: ['BSE'] }, { BSE: bse, NSE: nse })).toMatchObject({ kind: 'price' });
+  });
+});
+
+/** Row E-cut-name-no-nse-row: without the exchange's code or ISIN, a shortened name needs a band check that ran. */
+describe('a cut name when the read NSE file or our band cannot check it', () => {
+  const header = (csv: string) => csv.split('\n')[0];
+  const noRow = { BSE: ok('BSE', BSE), NSE: ok('NSE', header(NSE)) };
+  const noBand = { priceBandMin: null, priceBandMax: null };
+
+  it.each([
+    ['mainboard', ['NSE', 'BSE']],
+    ['NSE SME', ['NSE']],
+    ['exchanges not stored', null],
+  ])('%s, NSE file read with no row for the ISIN: blank', (_label, listingExchanges) => {
+    for (const symbol of ['SDE', null]) {
+      expect(decideListingDay({ ...sagar, listingExchanges, symbol }, noRow)).toEqual(unprovenName);
+    }
+  });
+  it.each([
+    ['mainboard', ['NSE', 'BSE']],
+    ['NSE SME', ['NSE']],
+  ])('%s, no price band stored: blank, even with NSE\'s row there', (_label, listingExchanges) => {
+    expect(decideListingDay({ ...sagar, ...noBand, listingExchanges, symbol: null }, { BSE: ok('BSE', BSE), NSE: ok('NSE', NSE.replace(',SDE,', ',OTHER,')) }))
+      .toEqual(unprovenName);
+  });
+  it('BSE SME keeps its price, but an ISIN read by a shortened name is not proven', () => {
+    expect(decideListingDay(bseOnly, noRow)).toMatchObject({ kind: 'price', open: 104.9, isinProven: false });
+    expect(decideListingDay({ ...bseOnly, ...noBand }, { BSE: ok('BSE', BSE), NSE: absent })).toMatchObject({ kind: 'price', isinProven: false });
+  });
+  it('a band check that passed, a stored ISIN or a BSE code proves the ISIN', () => {
+    expect(decideListingDay(sagar, both)).toMatchObject({ isinProven: true });
+    expect(decideListingDay({ ...bseOnly, isin: 'INE0H1W01021' }, noRow)).toMatchObject({ isinProven: true });
+    const code = both.BSE.state === 'ok' ? both.BSE.rows.find((r) => r.isin === 'INE0H1W01021')!.scripCode : '';
+    expect(decideListingDay({ ...bseOnly, bseScripCode: code }, noRow)).toMatchObject({ isinProven: true });
+  });
+  it('blank is tried again, and priced once NSE\'s row is there; the listing date is not moved', async () => {
+    const first = await step({}, noRow);
+    expect(first.written).toEqual([]);
+    expect(first.summary.moved).toEqual([]);
+    expect(first.summary.none['cut-name-unproven']).toEqual(['sagar']);
+    expect((await step({}, both)).written).toMatchObject([{ exchange: 'BSE', open: 104.9, isinProven: true }]);
+  });
+});
+
+/** Row E-cut-name-no-nse-row, F1 and F3: which blanks may send the step looking for a later first day. */
+describe('a blank cut name and the listing-date search', () => {
+  const header = (csv: string) => csv.split('\n')[0];
+  const noBand = { priceBandMin: null, priceBandMax: null };
+  const outside = { priceBandMin: 120, priceBandMax: 130 };
+  /** The stored day is the 29th; on it another company debuts under our cut name, with its own NSE row. Ours trades the 30th. */
+  async function fromWrongDay(listingExchanges: string[] | null, over: Partial<ListingDayCandidate>, them: { code?: string; nseRow?: boolean } = {}) {
+    const on29 = (csv: string, isinRow: string) => {
+      const names = header(csv).split(',');
+      const cells = isinRow.split(',');
+      cells[names.indexOf('TradDt')] = '2026-12-29';
+      cells[names.indexOf('ISIN')] = 'INE000THEM01';
+      cells[names.indexOf('TckrSymb')] = 'THEM';
+      if (them.code) cells[names.indexOf('FinInstrmId')] = them.code;
+      return cells;
+    };
+    const line = (csv: string) => csv.split('\n').find((l) => l.includes('INE0H1W01021'))!;
+    const theirBse = on29(BSE, line(BSE));
+    const theirNse = on29(NSE, line(NSE));
+    theirNse[header(NSE).split(',').indexOf('PrvsClsgPric')] = '300.00';
+    const theirs = { BSE: ok('BSE', `${header(BSE)}\n${theirBse.join(',')}`), NSE: ok('NSE', them.nseRow === false ? header(NSE) : `${header(NSE)}\n${theirNse.join(',')}`) };
+    /** Ours on the 30th under its whole name, which is what may move a date. */
+    const whole = (exchange: 'NSE' | 'BSE', csv: string) => {
+      const cells = line(csv).split(',');
+      cells[header(csv).split(',').indexOf('FinInstrmNm')] = 'SAGAR DEFENCE ENGINEERING LIMITED';
+      return ok(exchange, `${header(csv)}\n${cells.join(',')}`);
+    };
+    const ours = { BSE: whole('BSE', BSE), NSE: whole('NSE', NSE) };
+    const written: ListingDayPrice[] = [];
+    const summary = await runListingDayPrices([{
+      ...sagar, symbol: null, issuePrice: 98, listingExchanges, ...over, listingDate: '2026-12-29', closeDate: '2026-12-24', id: '1', slug: 'sagar',
+      companyName: 'Sagar Defence Engineering', offeringType: 'IPO', storedSource: null, storedListingPrice: null, storedOpen: null,
+    }], {
+      today: '2026-12-30',
+      fetchFile: async (exchange, day) => (day === '2026-12-30' ? ours[exchange] : day === '2026-12-29' ? theirs[exchange] : absent),
+      write: async (_c, price) => void written.push(price),
+    });
+    return { written, summary };
+  }
+
+  /**
+   * Every identity an IPO can have stored, against a look-alike debuting on the stored day (the 29th) under our cut name
+   * with ISIN INE000THEM01, BSE code 544001, symbol THEM and no NSE row. Ours trades the 30th. "moved": the look-alike
+   * is another company, the date is corrected. "theirs": the row is taken on the 29th. "held": nothing is written.
+   */
+  type Outcome = 'moved' | 'theirs' | 'held';
+  const ourCode = BSE.split('\n').find((l) => l.includes('INE0H1W01021'))!.split(',')[header(BSE).split(',').indexOf('FinInstrmId')];
+  const identities: Array<[string, Partial<ListingDayCandidate>, Outcome, Outcome]> = [
+    // stored identity, candidate, listed on NSE or not stored, BSE only
+    ['ISIN, the same', { isin: 'INE000THEM01' }, 'theirs', 'theirs'],
+    ['ISIN, a different one', { isin: 'INE0H1W01021' }, 'moved', 'moved'],
+    ['BSE code, the same', { bseScripCode: '544001' }, 'theirs', 'theirs'],
+    ['BSE code, a different one', { bseScripCode: ourCode }, 'moved', 'moved'],
+    ['NSE symbol, the same', { symbol: 'THEM' }, 'held', 'theirs'],
+    ['NSE symbol, a different one', { symbol: 'SDE' }, 'moved', 'moved'],
+    ['nothing', {}, 'held', 'theirs'],
+  ];
+  const venues: Array<[string, string[] | null]> = [['mainboard', ['NSE', 'BSE']], ['NSE SME', ['NSE']], ['exchanges not stored', null], ['BSE only', ['BSE']]];
+  const table = identities.flatMap(([label, stored, onNse, bseOnlyOutcome]) =>
+    venues.map(([venue, listingExchanges]) => [label, venue, stored, listingExchanges, venue === 'BSE only' ? bseOnlyOutcome : onNse] as const));
+
+  it.each(table)('stored %s, %s', async (_label, _venue, stored, listingExchanges, outcome) => {
+    const { written, summary } = await fromWrongDay(listingExchanges, stored, { code: '544001', nseRow: false });
+    expect(summary.moved).toEqual(outcome === 'moved' ? ['sagar 2026-12-29 -> 2026-12-30'] : []);
+    expect(written.map((w) => w.isin)).toEqual(outcome === 'held' ? [] : [outcome === 'moved' ? 'INE0H1W01021' : 'INE000THEM01']);
+  });
+
+  it.each([
+    ['mainboard', ['NSE', 'BSE']],
+    ['NSE SME', ['NSE']],
+    ['BSE only', ['BSE']],
+  ])('%s: a look-alike NSE shows outside our band is another company, so the wrong date is still corrected', async (_label, listingExchanges) => {
+    const { written, summary } = await fromWrongDay(listingExchanges, {});
+    expect(summary.moved).toEqual(['sagar 2026-12-29 -> 2026-12-30']);
+    expect(written).toMatchObject([{ isin: 'INE0H1W01021' }]);
+  });
+
+  it.each([
+    ['mainboard', ['NSE', 'BSE']],
+    ['NSE SME', ['NSE']],
+    ['BSE only', ['BSE']],
+    ['exchanges not stored', null],
+  ])('%s, NSE row there and no band stored: unproven, never a date search', (_label, listingExchanges) => {
+    const ipo = { ...sagar, symbol: null, issuePrice: 98, listingExchanges, ...noBand };
+    const noNseName = { BSE: ok('BSE', BSE), NSE: ok('NSE', NSE.replace(',SDE,', ',OTHER,')) };
+    expect(decideListingDay(ipo, noNseName)).toEqual(unprovenName);
+  });
+
+  it.each([
+    ['mainboard', ['NSE', 'BSE']],
+    ['NSE SME', ['NSE']],
+    ['BSE only', ['BSE']],
+  ])('%s, NSE row outside our band: "no-row" as before this row', (_label, listingExchanges) => {
+    expect(decideListingDay({ ...sagar, symbol: null, listingExchanges, ...outside }, both)).toEqual(blank);
   });
 });
