@@ -117,7 +117,7 @@ for (const ipo of mapped) {
   save(`pg/${ipo.slug}.txt`, text);
   saved.push({
     slug: ipo.slug, segment: ipo.segment, exchanges: detail.ipo?.listingExchanges ?? ipo.listingExchanges ?? [],
-    open: day(ipo.openDate), close: day(ipo.closeDate), status: ipo.status, issueType: detail.ipoDetails?.issueType ?? null,
+    open: day(ipo.openDate), issueType: detail.ipoDetails?.issueType ?? null,
   });
   const ours = readSitePage(text, today);
   unknownNoteWording(text).forEach((w) => unknownWording.add(w));

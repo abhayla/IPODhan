@@ -2,16 +2,9 @@
 The last reading is the previous page-score.json. Nothing to compare with is said, never counted as "nothing lost"."""
 import datetime as dt
 
-CLOSED_DAYS = 7   # D177: open, upcoming and closed within 7 days
 NO_WORDS = {'', '—', '-', '–', 'not available', 'not available yet'}
 
-def in_window(ipo, today):
-    """An IPO with neither a status nor a close date is compared: a missing fact never skips a page."""
-    close = str(ipo.get('close') or '')[:10]
-    if ipo.get('status') in ('OPEN', 'UPCOMING') or not close: return True
-    return close >= (today - dt.timedelta(days=CLOSED_DAYS)).isoformat()
-
-def last_reading(previous, today):
+def last_reading(previous):
     """{slug: {cell: [value shown, night it was first missed or None]}}. A value already listed as gone, and the
     reading of a page not reached since, are carried forward, so one missed report does not lose them."""
     before = previous.get('goneBlank', {})
@@ -31,14 +24,14 @@ def cause(ipo, key):
     return why + (f'; offer document not read tonight: {", ".join(unread)}' if unread else '')
 
 def gone_blank(previous, tonight, unread, today):
-    """tonight: {slug: {type, status, close, cells (page_compare), printed (the score's record), reasons,
-    document_not_read}} for every page read; unread: the slugs that could not be read."""
+    """tonight: {slug: {type, cells (page_compare), printed (the score's record), reasons,
+    document_not_read}} for every page read, all of them compared (no closing-date window: Mother Agri lost a value
+    22 days after it closed); unread: the slugs that could not be read."""
     why = ('no earlier result' if not previous else
            'the earlier result has no list of single values' if 'values' not in previous else None)
-    before = {} if why else last_reading(previous, today)
+    before = {} if why else last_reading(previous)
     gone, compared, fresh = [], [], []
     for slug, ipo in sorted(tonight.items()):
-        if not in_window(ipo, today): continue
         if slug not in before:
             fresh.append(slug); continue
         compared.append(slug)

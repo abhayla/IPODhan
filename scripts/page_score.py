@@ -331,7 +331,7 @@ def main():
             missing = any(w in day_file.failed for w in wanted)
         values[slug] = dict(type=kind, document=filing is not None, document_not_read=[d['type'] for d in not_read.get(slug, [])], price_file_missing=missing, cells=printed)
         codes = {k: checker.get(slug, {}).get(fields.get(field_type(k), {}).get('old_61_key'), {}).get('reason') for k in set(cells) | set(previous.get('values', {}).get(slug, {}).get('cells', {}))}
-        tonight[slug] = dict(type=kind, status=ipo.get('status'), close=ipo.get('close'), cells=cells, printed=printed,
+        tonight[slug] = dict(type=kind, cells=cells, printed=printed,
                              reasons={k: v for k, v in codes.items() if v}, document_not_read=values[slug]['document_not_read'])
         evidence[slug] = {k: dict(verdict=p[0], source=p[1], where=p[2], shown=cells[k][1]) for k, p in proofs.items()
                           if k in cells and cells[k][0] == 'unconfirmed' or k in cells and cells[k][0] == 'in_document'}

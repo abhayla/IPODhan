@@ -298,12 +298,12 @@ MA = 'mother-agri-food-ltd'
 TODAY = dt.date(2027, 1, 1)
 LOST = [f'fin.total_income.FY{y}' for y in (2024, 2025)]
 
-def reading(page, status='CLOSED', close='2026-12-28', kind='BSE SME', **extra):
+def reading(page, kind='BSE SME', **extra):
     """One IPO as tonight's run holds it: the real cells of the real page, and what the score records as printed."""
-    cells, absent = C.compare(MA, page, '', {'open': '2026-12-23'})
+    cells, absent = C.compare(MA, page, '', {'open': '2026-12-08'})
     printed = {}
     S.score_ipo(MA, cells, absent, {}, {}, FIELDS, record=printed)
-    return dict(dict(type=kind, status=status, close=close, cells=cells, printed=printed), **extra)
+    return dict(dict(type=kind, cells=cells, printed=printed), **extra)
 
 def last(page=SHOWN, slug=MA):
     return dict(values={slug: dict(cells=reading(page)['printed'])})
@@ -322,13 +322,8 @@ class GoneBlank(unittest.TestCase):
         self.assertNotEqual(changed, SHOWN)
         self.assertEqual(G.gone_blank(last(), {MA: reading(changed)}, [], TODAY)['gone'], [])
 
-    def test_an_ipo_that_left_the_window_is_not_flagged(self):
-        for status, close in (('CLOSED', '2026-12-24'), ('LISTED', '2026-12-20')):
-            out = G.gone_blank(last(), {MA: reading(BLANKED, status, close)}, [], TODAY)
-            self.assertEqual((out['gone'], out['compared']), ([], []), status)
+    def test_an_ipo_the_night_no_longer_reads_is_not_flagged(self):
         self.assertEqual(G.gone_blank(last(), {}, [], TODAY)['gone'], [])
-        for status, close in (('OPEN', '2027-01-04'), ('UPCOMING', ''), ('CLOSED', '2026-12-25'), ('LISTED', '2026-12-28')):
-            self.assertEqual(len(G.gone_blank(last(), {MA: reading(BLANKED, status, close)}, [], TODAY)['gone']), 2, status)
 
     def test_a_page_not_read_is_reported_and_its_last_reading_kept(self):
         out = G.gone_blank(last(), {}, [MA], TODAY)
@@ -381,7 +376,7 @@ class GoneBlank(unittest.TestCase):
             def put(name, value):
                 with open(f'{tmp}/{name}', 'w') as f: json.dump(value, f)
             today = dt.date.today().isoformat()
-            put('pages/ipos.json', [dict(slug=MA, segment='SME', exchanges=['BSE'], open='2026-12-23', status='CLOSED', close=today)])
+            put('pages/ipos.json', [dict(slug=MA, segment='SME', exchanges=['BSE'], open='2026-12-08')])
             put('checker.json', dict(results=[dict(slug=MA, fields={}), dict(slug='unreached', unread='HTTP 502')]))
             put('previous.json', last())
             run = subprocess.run([sys.executable, os.path.join(ROOT, 'page_score.py'), '--pages', f'{tmp}/pages', '--checker',
