@@ -17,8 +17,9 @@
  * source wrote (the lineage can still name the document, the source no longer is DRHP); a value one
  * of this IPO's OTHER documents also printed (an identical later value never re-stamps provenance,
  * OD-73, so the value is the IPO's own).
- * Not cleared, recorded as residue in field_extraction_failures: derived and per-FY columns
- * (ipos.issueSize, the listing-sentence columns, financial_data series). Child tables are not touched.
+ * ipos.issueSize and the other financial_data columns (per-FY series, ratios) are cleared when the stored value is
+ * exactly what this document printed; otherwise they and the listing-sentence columns are recorded as residue.
+ * Table rows (promoters, peers, statements, valuation and the rest) are cleared by foreign-document-table-clear.ts.
  * The daily run calls this through scheduler/jobs/foreign-document-job.ts (W11-01), one step at a time inside the wake.
  * Run the manual tool outside the scraper's wake: a writer that stores its provenance row in a later transaction
  * than its value could otherwise be read half-way (the same exposure clearRereadAnswers has).
@@ -26,7 +27,7 @@
 import { sql } from 'drizzle-orm';
 import { cinRegistration } from '@ipodhan/shared/utils/cin';
 import { lockAndReadFieldHolds, protectionTableName } from '@ipodhan/shared/services/field-hold';
-import { clearIpoColumnsForRereadAnswer } from './data-persister.js';
+import { clearForeignDocumentIssueSize, clearIpoColumnsForRereadAnswer } from './data-persister.js';
 import { getTableColumns } from 'drizzle-orm';
 import * as schema from '@ipodhan/shared/db/schema';
 import { FILING_CLEARABLE_COLUMNS, type ClearableTable } from './filing-clearable-columns.js';
@@ -35,6 +36,7 @@ import { readCins } from './document-identity-binding.js';
 import { coverNamesCompany, coverNameJudgeable } from './document-download-verifier.js';
 import { decideSharedBytesOwner, decideByValueEvidence, decideUncertainOwner, type EvidenceField, type SharedBytesVerdict } from './shared-bytes-owner.js';
 import type { RereadExecutor } from './reread-answer-clear.js';
+import { clearForeignDocumentTables } from './foreign-document-table-clear.js';
 
 export const FOREIGN_DOCUMENT_RULE_ID = 'FAILED_VALIDATION';
 
@@ -48,6 +50,16 @@ const REPAIRABLE: ReadonlyArray<{ tableName: ClearableTable; column: string; sql
   ...FILING_CLEARABLE_COLUMNS,
   ...WHOLE_DOCUMENT_COLUMNS.map((column) => ({ tableName: 'ipo_details' as const, column, sqlColumn: DETAILS_COLUMNS[column].name })),
 ];
+
+/** Columns worked out or merged across documents: cleared only when the stored value is exactly what the document printed. */
+const PRINTED_PROOF_COLUMNS: ReadonlyArray<{ tableName: 'ipos' | 'financial_data'; column: string; sqlColumn: string }> = (
+  [['ipos', schema.ipos], ['financial_data', schema.financialData]] as const
+).flatMap(([tableName, table]) =>
+  Object.entries(getTableColumns(table) as Record<string, { name: string; notNull: boolean }>)
+    .filter(([column, c]) => !c.notNull && (tableName === 'ipos' ? column === 'issueSize' : !['id', 'ipoId'].includes(column)))
+    .filter(([column]) => !REPAIRABLE.some((r) => r.tableName === tableName && r.column === column))
+    .map(([column, c]) => ({ tableName, column, sqlColumn: c.name }))
+);
 
 /** Key-sorted JSON, so jsonb text ({"a": 1}) and a receipt ({"a":1}) compare as one value. */
 function canonicalJson(v: unknown): string {
@@ -117,6 +129,8 @@ export interface ForeignDocumentRepairResult {
   notClearable: string[];
   /** Provenance names the document and the column is already empty. */
   alreadyEmpty: string[];
+  /** Table rows that may be the document's but cannot be proven so: left as they are. */
+  unproven: string[];
   receiptsDeleted: number;
   deactivated: boolean;
   reopenedPlanRows: number;
@@ -305,7 +319,7 @@ export async function repairForeignDocument(
 ): Promise<ForeignDocumentRepairResult> {
   const result: ForeignDocumentRepairResult = {
     documentId: doc.documentId, cleared: [], held: [], laterSource: [], ownDocumentAgrees: [], notClearable: [], alreadyEmpty: [],
-    receiptsDeleted: 0, deactivated: false, reopenedPlanRows: 0,
+    unproven: [], receiptsDeleted: 0, deactivated: false, reopenedPlanRows: 0,
   };
   const foreignIds = [...new Set([doc.documentId, ...(options.foreignDocumentIds ?? [])])];
   const cause =
@@ -337,10 +351,19 @@ export async function repairForeignDocument(
         result.laterSource.push(id);
         continue;
       }
-      const f = REPAIRABLE.find((c) => c.tableName === tableName && c.column === column);
+      let f: { tableName: string; column: string; sqlColumn: string } | undefined = REPAIRABLE.find((c) => c.tableName === tableName && c.column === column);
+      const printedProof = f ? undefined : PRINTED_PROOF_COLUMNS.find((c) => c.tableName === tableName && c.column === column);
+      if (printedProof) {
+        const key = tableName === 'ipos' ? sql`id` : sql`ipo_id`;
+        const stored = text(rowsOf(await tx.execute(sql`SELECT to_jsonb(${sql.identifier(printedProof.sqlColumn)}) #>> '{}' AS v FROM ${sql.identifier(tableName)} WHERE ${key} = ${doc.ipo.id}::uuid`))[0]?.v);
+        const printed = rowsOf(
+          await tx.execute(sql`SELECT value FROM document_field_receipts WHERE document_id = ${doc.documentId}::uuid AND table_name = ${tableName} AND row_key = '' AND field_name = ${column} AND value IS NOT NULL`)
+        );
+        if (stored === null || printed.some((p) => sameValue(String(p.value), stored))) f = printedProof;
+      }
       if (!f) {
         result.notClearable.push(id);
-        if (options.apply) await recordFailure(tx, tableName, column, null, `${cause} NOT cleared by the repair (derived or per-FY column): check this value by hand.`);
+        if (options.apply) await recordFailure(tx, tableName, column, null, `${cause} NOT cleared by the repair (cannot be proven from what the document printed): check this value by hand.`);
         continue;
       }
       const hold = f.tableName === 'ipos' ? ipoHold : (await lockAndReadFieldHolds(tx, [doc.ipo.id], protectionTableName(f.tableName, ''))).get(doc.ipo.id);
@@ -348,7 +371,7 @@ export async function repairForeignDocument(
         result.held.push(id);
         continue;
       }
-      // table and column names come only from REPAIRABLE (constants), never from input.
+      // table and column names come only from REPAIRABLE / PRINTED_PROOF_COLUMNS (constants), never from input.
       const key = f.tableName === 'ipos' ? sql`id` : sql`ipo_id`;
       const current = text(
         rowsOf(await tx.execute(sql`SELECT ${sql.identifier(f.sqlColumn)}::text AS v FROM ${sql.identifier(f.tableName)} WHERE ${key} = ${doc.ipo.id}::uuid`))[0]?.v
@@ -372,8 +395,10 @@ export async function repairForeignDocument(
       clearedValues.set(id, current);
       if (!options.apply) continue;
 
-      if (f.tableName === 'ipos') {
+      if (f.tableName === 'ipos' && !printedProof) {
         await clearIpoColumnsForRereadAnswer(tx, doc.ipo.id, [f.column]);
+      } else if (f.tableName === 'ipos') {
+        await clearForeignDocumentIssueSize(tx, doc.ipo.id); // the only `ipos` column in PRINTED_PROOF_COLUMNS
       } else {
         // financial_data has no updated_at column; ipo_details does.
         await tx.execute(sql`
@@ -432,6 +457,18 @@ export async function repairForeignDocument(
         }
       }
     }
+
+    // Table rows, before the receipts that prove them are deleted below.
+    const tables = await clearForeignDocumentTables(tx, {
+      ipoId: doc.ipo.id, documentId: doc.documentId, documentSha256: doc.sha256, foreignIds,
+      apply: options.apply, cause, ruleId: FOREIGN_DOCUMENT_RULE_ID, sameValue,
+    });
+    result.cleared.push(...tables.cleared);
+    result.held.push(...tables.held);
+    result.laterSource.push(...tables.laterSource);
+    result.ownDocumentAgrees.push(...tables.ownDocumentAgrees);
+    result.unproven.push(...tables.unproven);
+    result.reopenedPlanRows += tables.reopenedPlanRows;
 
     const receipts = rowsOf(await tx.execute(sql`SELECT count(*)::int AS n FROM document_field_receipts WHERE document_id = ${doc.documentId}::uuid`))[0];
     result.receiptsDeleted = Number(receipts?.n ?? 0);

@@ -5605,6 +5605,8 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push('ipo_reservation (a final document is on file)');
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
       const rows = shareFacts.reservation.filter((r) => !keptCategories.includes(r.category));
+      // Which document printed each category (11.3: a foreign document's rows are found by this record).
+      for (const row of rows) childReceipts('ipo_reservation', row.category, row as unknown as Record<string, unknown>, ['shares']);
       // With a count kept, a stored row this document has no figure for is left alone, never deleted.
       if (apply) await deps.reservation.replaceForIpo(ipoId, rows, { keepOthers: keptCategories.length > 0 });
       bump(written, 'ipo_reservation', rows.length);
