@@ -1437,42 +1437,53 @@ export async function persistFilingExtraction(
   };
 
   /**
-   * The price band adverts of the offering on the page now. A cancelled offering that is filed again on the same
-   * page has a new window or band (§2.9), so an advert counts only when its printed open date and price cap do not
-   * differ from the stored ones and at least one of them confirms.
+   * The price band adverts of the offering on the page now, with their `ipos` receipts. A cancelled offering that is
+   * filed again on the same page has a new window or band (§2.9), so an advert counts only when its printed open date
+   * and price cap do not differ from the stored ones and at least one of them confirms.
    */
-  const advertsOfThisOffering = async (): Promise<Set<string>> => {
+  const advertsOfThisOffering = async (): Promise<Map<string, TableReceipt[]>> => {
     const stored: Record<string, string | null> = {
       openDate: toIsoOrUndefined(existing.openDate) ?? null,
       priceRangeMax: existing.priceRangeMax == null ? null : normalizeReceiptValue(Number(existing.priceRangeMax)),
     };
     const confirmed = new Map<string, boolean>();
+    const receipts = new Map<string, TableReceipt[]>();
     for (const r of (await tableReceipts('ipos')) ?? []) {
       const id = r.document.documentId;
-      if (!id || r.document.docType !== 'PRICE_BAND_AD' || r.value == null || stored[r.fieldName] == null) continue;
+      if (!id || r.document.docType !== 'PRICE_BAND_AD') continue;
+      receipts.set(id, [...(receipts.get(id) ?? []), r]);
+      if (r.value == null || stored[r.fieldName] == null) continue;
       confirmed.set(id, (confirmed.get(id) ?? true) && r.value === stored[r.fieldName]);
     }
-    return new Set([...confirmed].filter(([, same]) => same).map(([id]) => id));
+    return new Map([...confirmed].filter(([, same]) => same).map(([id]) => [id, receipts.get(id) as TableReceipt[]]));
   };
 
   /**
-   * What the newest text-layer advert of this offering printed in a table: the value when every advert of the
-   * newest filing date gives the same one, else undefined. A receipt is never removed when a later read drops
-   * the value, so an older advert's record proves nothing.
+   * What the newest text-layer advert of this offering printed in a table. The advert is chosen from every text-layer
+   * read of the offering, also one that listed nothing in this table: its silence means blank. A receipt is never
+   * removed when a later read drops the value, so an older advert's record proves nothing. Adverts of one date: at
+   * least one gives the value and none contradicts it (another value, or another name list for the same role). An
+   * advert with no filing date cannot be ordered, so then every candidate must give the value.
    */
   const newestTextAdvert = async (tableName: string): Promise<(rowKey: string, fieldName: string) => string | undefined> => {
     const adverts = await advertsOfThisOffering();
-    const read = ((await tableReceipts(tableName)) ?? []).filter(
-      (r) => r.sourceText === 'TEXT' && adverts.has(r.document.documentId ?? '')
-    );
-    const filed = (r: TableReceipt) => r.document.filingDate ?? '';
-    const newestDate = read.map(filed).sort().at(-1);
-    const newest = [...new Set(read.filter((r) => filed(r) === newestDate).map((r) => r.document.documentId))];
+    const read = ((await tableReceipts(tableName)) ?? []).filter((r) => adverts.has(r.document.documentId ?? ''));
+    const textAdverts = [...adverts]
+      .map(([id, ipos]) => [id, [...ipos, ...read.filter((r) => r.document.documentId === id)]] as const)
+      .flatMap(([id, all]) => (all.some((r) => r.sourceText === 'TEXT') ? [{ id, filed: all[0].document.filingDate }] : []));
+    const newestDate = textAdverts.flatMap((a) => a.filed ?? []).sort().at(-1);
+    const newest = textAdverts.filter((a) => a.filed === null || a.filed === newestDate);
+    const unordered = newest.length > 1 && newest.some((a) => a.filed === null);
     return (rowKey, fieldName) => {
-      const printed = newest.map(
-        (id) => read.find((r) => r.document.documentId === id && r.rowKey === rowKey && r.fieldName === fieldName)?.value
-      );
-      return printed.every((value) => value === printed[0]) ? (printed[0] ?? undefined) : undefined;
+      const role = tableName === 'ipo_intermediaries' ? `${rowKey.split(':')[0]}:` : null;
+      const printed = newest.map(({ id }) => {
+        const own = read.filter((r) => r.document.documentId === id && r.sourceText === 'TEXT');
+        const value = own.find((r) => r.rowKey === rowKey && r.fieldName === fieldName)?.value ?? undefined;
+        const otherList = value === undefined && role !== null && own.some((r) => r.rowKey.startsWith(role));
+        return { value, contradicts: otherList || (unordered && value === undefined) };
+      });
+      const given = new Set(printed.flatMap((p) => p.value ?? []));
+      return given.size === 1 && !printed.some((p) => p.contradicts) ? [...given][0] : undefined;
     };
   };
 

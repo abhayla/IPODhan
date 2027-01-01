@@ -214,6 +214,16 @@ describe('a later advert of the same offering', () => {
   const both = (a: State, b: Record<string, Receipt[]>) =>
     Object.fromEntries(Object.keys(a.receipts).map((t) => [t, [...a.receipts[t], ...(b[t] ?? [])]]));
 
+  const dated = (state: State, filingDate: string): State => ({
+    ...state,
+    receipts: Object.fromEntries(
+      Object.entries(state.receipts).map(([table, rows]) => [
+        table,
+        rows.map((r) => ({ ...r, document: { ...r.document, filingDate: filingDate as never } })),
+      ])
+    ),
+  });
+
   async function prospectusAfter(setup: Setup) {
     const { deps, calls } = makeDeps(setup);
     await persist(deps, prospectus(), 'PROSPECTUS');
@@ -223,7 +233,7 @@ describe('a later advert of the same offering', () => {
   it('keeps the corrected cost the newer advert gave, never the older one', async () => {
     const first = await advertRead();
     const corrected = await advertRead(advert({ promoter_waca: 0.09 }));
-    const out = await prospectusAfter({ ...corrected, receipts: both(first, second(corrected, '2027-01-02')) });
+    const out = await prospectusAfter({ ...corrected, receipts: both(dated(first, '2027-01-01'), second(corrected, '2027-01-02')) });
     expect(out.cost).toBe('0.09');
   });
 
@@ -309,5 +319,99 @@ describe('an RHP read after the price band advert (unchanged)', () => {
     await persist(deps, prospectus(), 'RHP');
     expect(calls.intermediaries).not.toHaveBeenCalled();
     expect(written(calls.promoters)[0].waca).toBe('0.08');
+  });
+});
+
+describe('two adverts of one offering and a prospectus, in each read order', () => {
+  /** One stored state that every read writes into, as the database would. */
+  function world() {
+    const receipts: Record<string, Array<Receipt & { document: { filingDate: never } }>> = {};
+    const dates = new Map<string, string | null>();
+    let rows: Row[] = [];
+    let promoters: Array<{ name: string; waca: string | null }> = [];
+    return async (x: never, docType: Doc, documentId: string, filingDate: string | null) => {
+      dates.set(documentId, filingDate);
+      const { deps, calls } = makeDeps({ receipts, stored: rows, storedPromoters: promoters });
+      (deps.ocrPrecedence as unknown as Record<string, unknown>).documentRef = vi.fn(async () => ({
+        id: documentId,
+        docType,
+        filingDate: dates.get(documentId) ?? null,
+        sha256: null,
+      }));
+      const summary = await persistFilingExtraction(IPO_ID, x, { docType, documentId, apply: true }, deps);
+      for (const r of summary.receipt_fields) {
+        if (r.value === null) continue;
+        const list = (receipts[r.tableName] ??= []);
+        const at = list.findIndex((o) => o.document.documentId === documentId && o.rowKey === r.rowKey && o.fieldName === r.fieldName);
+        list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, {
+          rowKey: r.rowKey,
+          fieldName: r.fieldName,
+          value: r.value,
+          sourceText: 'TEXT',
+          document: { documentId, docType, filingDate: filingDate as never },
+        });
+      }
+      rows = (calls.intermediaries.mock.calls.at(-1)?.[1] as Row[] | undefined) ?? rows;
+      promoters = (calls.promoters.mock.calls.at(-1)?.[1] as typeof promoters | undefined) ?? promoters;
+      return { cost: promoters[0]?.waca ?? null, names: roles(rows).filter((n) => n !== BRLM) };
+    };
+  }
+
+  const FIRST_DATE = '2027-01-01';
+  const LATER = '2027-01-02';
+  const otherSponsor = [
+    { name: 'Kotak Mahindra Bank Limited', role: 'SPONSOR_BANK' },
+    { name: 'ICICI Bank Limited', role: 'ESCROW_BANK' },
+    { name: 'Axis Bank Limited', role: 'PUBLIC_ISSUE_BANK' },
+  ];
+  const SECOND = {
+    same: {},
+    other: { promoter_waca: 0.09, issue_banks: otherSponsor },
+    noPromoters: { promoter_names: null, promoter_waca: null },
+    noBanks: { issue_banks: null },
+  } as const;
+  const without = (...prefixes: string[]) => ADVERT_ONLY.filter((n) => !prefixes.some((p) => n.startsWith(p)));
+  const NO_BANKS = without('SPONSOR_BANK', 'ESCROW_BANK', 'PUBLIC_ISSUE_BANK');
+  const NO_SPONSOR = without('SPONSOR_BANK');
+
+  type Order = '1,2,P' | '2,1,P' | '1,P,2,P';
+  type Case = [keyof typeof SECOND, string | null, Order, string | null, string[]];
+  const CASES: Case[] = [
+    // second advert filed later
+    ['same', LATER, '1,2,P', '0.08', ADVERT_ONLY],
+    ['same', LATER, '2,1,P', '0.08', ADVERT_ONLY],
+    ['same', LATER, '1,P,2,P', '0.08', ADVERT_ONLY],
+    ['other', LATER, '1,2,P', '0.09', [...NO_SPONSOR, 'SPONSOR_BANK:Kotak Mahindra Bank Limited'].sort()],
+    ['other', LATER, '2,1,P', '0.09', [...NO_SPONSOR, 'SPONSOR_BANK:Kotak Mahindra Bank Limited'].sort()],
+    ['noPromoters', LATER, '1,2,P', null, ADVERT_ONLY],
+    ['noPromoters', LATER, '2,1,P', null, ADVERT_ONLY],
+    ['noPromoters', LATER, '1,P,2,P', null, ADVERT_ONLY],
+    ['noBanks', LATER, '1,2,P', '0.08', NO_BANKS],
+    ['noBanks', LATER, '2,1,P', '0.08', NO_BANKS],
+    ['noBanks', LATER, '1,P,2,P', '0.08', NO_BANKS],
+    // both adverts of one date: a silent one does not contradict, a different value does
+    ['same', FIRST_DATE, '1,2,P', '0.08', ADVERT_ONLY],
+    ['other', FIRST_DATE, '1,2,P', null, NO_SPONSOR],
+    ['other', FIRST_DATE, '2,1,P', null, NO_SPONSOR],
+    ['noPromoters', FIRST_DATE, '1,2,P', '0.08', ADVERT_ONLY],
+    ['noPromoters', FIRST_DATE, '2,1,P', '0.08', ADVERT_ONLY],
+    // the second advert's own read already replaced the stored list, so its bank rows are gone before the prospectus
+    ['noBanks', FIRST_DATE, '1,2,P', '0.08', NO_BANKS],
+    ['noBanks', FIRST_DATE, '2,1,P', '0.08', ADVERT_ONLY],
+    // second advert has no filing date: which is newer is unknown, so both must print it
+    ['same', null, '1,2,P', '0.08', ADVERT_ONLY],
+    ['noPromoters', null, '1,2,P', null, ADVERT_ONLY],
+    ['noBanks', null, '1,2,P', '0.08', NO_BANKS],
+  ];
+
+  it.each(CASES)('second advert %s, dated %s, read %s', async (second, date, order, cost, names) => {
+    const run = world();
+    let out = { cost: null as string | null, names: [] as string[] };
+    for (const step of order.split(',')) {
+      if (step === '1') out = await run(advert(), 'PRICE_BAND_AD', 'ad1', FIRST_DATE);
+      else if (step === '2') out = await run(advert(SECOND[second]), 'PRICE_BAND_AD', 'ad2', date);
+      else out = await run(prospectus(), 'PROSPECTUS', 'pro', '2027-01-20');
+    }
+    expect(out).toEqual({ cost, names });
   });
 });
