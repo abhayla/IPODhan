@@ -30,6 +30,8 @@ interface World {
   /** Which source wrote the page's symbol; with `saved`, it gives the repository a database. */
   writer?: string | null;
   saved?: Array<Record<string, unknown>>;
+  /** The record's ISIN is one the page is remembered under. */
+  keptIsin?: boolean;
   /** No name step finds the page: the record's name is not the page's. */
   nameMiss?: boolean;
   /** The name the page carried before an admin wrote the current one. */
@@ -49,7 +51,7 @@ function send(over: Partial<IpoIdentity> = {}, world: World = {}) {
     findByNormalizedNamePrefix: async () => [],
     findBySlug: async () => null,
     findByFuzzyName: async () => null,
-    findAllByIsin: async () => [],
+    findAllByIsin: async () => (world.keptIsin ? [page] : []),
     findAllBySymbol: async () => (world.alias ? [page] : []),
     findByIdUncached: async () => page,
     recordAliasIdentityHold: flag,
@@ -141,6 +143,52 @@ describe.each<[string, string, object]>([
 
   it('is accepted under the new symbol after a real symbol change', async () => {
     await accepted(record({ symbol: 'PAGESYM', sourceKeys: [] }), { ...kept, alias: false, nameMiss: false });
+  });
+});
+
+describe.each<[string, string, object]>([
+  ['mainboard', 'MAINBOARD', nseKey('PAGESYM', SHARES)],
+  ['NSE SME', 'SME', nseKey('PAGESYM')],
+  ['BSE SME', 'SME', bseKey],
+])('a record that arrives through a kept old ISIN, %s', (_type, segment, key) => {
+  const OLD_ISIN = 'INE000A01010';
+  const record = (over: Partial<IpoIdentity> = {}) =>
+    ({ segment, isin: OLD_ISIN, symbol: 'PAGESYM', sourceKeys: [key], ...over }) as Partial<IpoIdentity>;
+  const other = record({ companyName: 'Vraj Iron and Steel Limited', normalizedName: 'vraj iron and steel', slug: 'vraj-iron-and-steel-limited' });
+  const named = (companyName: string) =>
+    record({ companyName, normalizedName: companyName.toLowerCase(), slug: 'jai-shree-oswal-limited-2' });
+  /** The admin deleted the ISIN, or replaced it with another. */
+  const deleted: World = { page: { segment, isin: null }, keptIsin: true, writer: null, nameMiss: true };
+  const replaced: World = { ...deleted, page: { segment, isin: 'INE999Z01019' } };
+
+  it.each<[string, World]>([['deleted', deleted], ['replaced', replaced]])(
+    'is held and flagged under another company’s name when the ISIN was %s', async (_how, world) => {
+      await held(other, world);
+    });
+
+  it('is held and flagged when the other company’s record carries no symbol', async () => {
+    await held({ ...other, symbol: null }, deleted);
+  });
+
+  it('is accepted under the page’s own name', async () => {
+    await accepted(record(), deleted);
+  });
+
+  it.each(['Jai Shree Oswal Ltd', 'Jai Shree Oswal Ltd.', 'JAI SHREE OSWAL LIMITED'])(
+    'is accepted as %s', async (companyName) => {
+      await accepted(named(companyName), deleted);
+    });
+
+  it('is accepted with "&" for "and"', async () => {
+    await accepted(named('Jai Shree Oswal & Sons Limited'), { ...deleted, page: { segment, isin: null, companyName: 'Jai Shree Oswal and Sons Limited' } });
+  });
+
+  it('is accepted under a name shortened to 25 letters', async () => {
+    await accepted(named('Jai Shree Oswal Industries'), { ...deleted, page: { segment, isin: null, companyName: 'Jai Shree Oswal Industries and Exports Limited' } });
+  });
+
+  it('is accepted under the name the page had before an admin renamed it', async () => {
+    await accepted(record(), { ...deleted, page: { segment, isin: null, companyName: 'Oswal Agro Foods Limited' }, formerName: 'Jai Shree Oswal Limited' });
   });
 });
 

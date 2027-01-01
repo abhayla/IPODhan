@@ -1030,7 +1030,7 @@ async function resolveIpoRowVisibleOrHidden(
       logger.warn({ companyName: rawIdentity.companyName, ipoId: row.id, reason: plan.reason }, '[OD-85] key_contradiction on a fallback bind - held');
       throw await held(plan.reason ?? 'key_contradiction on a fallback bind');
     }
-    const notice = await holdSymbolBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
+    const notice = await holdWeakCodeBindOfAnotherCompany(ipoRepository, rawIdentity, bound);
     await holdRecordUnderAnotherSymbol(ipoRepository, rawIdentity, row as IPO);
     await noteCloseDate(ipoRepository, notice);
   }
@@ -1050,9 +1050,10 @@ async function closingJoinHold<T>(ipoRepository: IPORepository, identity: IpoIde
  * The tier of the fallback order that bound the row: an identifier the record carries live on the
  * row (CIN, ISIN, symbol), a kept identifier alias that passed §9.2 item 26's corroboration, or a
  * name tier (3, 3b, 4 slug, 5 fuzzy, 6 identity fold). A source-key bind returns before the order.
- * A kept SYMBOL alias has its own tier: the company check judges it like a live symbol (requirement 3.2).
+ * A kept ISIN or SYMBOL alias has its own tier: the company check judges it, as it does a live symbol
+ * (requirement 3.2). `alias` is a kept CIN.
  */
-export type IpoBindTier = 'cin' | 'isin' | 'symbol' | 'alias' | 'symbol-alias' | 'name';
+export type IpoBindTier = 'cin' | 'isin' | 'symbol' | 'alias' | 'isin-alias' | 'symbol-alias' | 'name';
 
 interface OrderResolution {
   row: IPO | IPOWithRelations | null;
@@ -1221,14 +1222,16 @@ async function holdRecordOfAnotherCompany(
   });
 }
 
-/** A first record bound by a symbol alone, live or kept (a saved key binds earlier, and is judged there). */
-async function holdSymbolBindOfAnotherCompany(
+/** A first record bound by a symbol (live or kept) or a kept ISIN; a saved key binds earlier, and is judged there. */
+async function holdWeakCodeBindOfAnotherCompany(
   ipoRepository: IPORepository,
   identity: IpoIdentity,
   bound: OrderResolution
 ): Promise<CloseDateNotice | null> {
-  if (!bound.row || (bound.tier !== 'symbol' && bound.tier !== 'symbol-alias')) return null;
-  return holdRecordOfAnotherCompany(ipoRepository, identity, bound.row as IPO, `symbol ${identity.symbol}`);
+  const { row, tier } = bound;
+  if (!row || (tier !== 'symbol' && tier !== 'symbol-alias' && tier !== 'isin-alias')) return null;
+  const boundBy = tier === 'isin-alias' ? `ISIN ${identity.isin}` : `symbol ${identity.symbol}`;
+  return holdRecordOfAnotherCompany(ipoRepository, identity, row as IPO, boundBy);
 }
 
 /** The OD-85 hold, with a flag for the admin list when an exchange sent the record. */
@@ -1319,7 +1322,7 @@ async function resolveIpoRowByOrderWithTier(
   // ISIN (both null() calls short-circuit before querying).
   // §9.2 item 26 (Tier A review MINOR-2): every candidate is walked, live holders first; a row
   // matched only through a kept alias must pass judgeAliasMatch (OD-35 window, OD-68 corroboration).
-  // The tier that bound `keyMatch`: the identifier itself when the row carries it live, 'alias' when
+  // The tier that bound `keyMatch`: the identifier itself when the row carries it live, its '-alias' when
   // only a kept alias matched and judgeAliasMatch let it bind.
   let keyTier: IpoBindTier | null = null;
   const holdTrustOnIpoRow = (candidate: IPO) => {
@@ -1343,7 +1346,7 @@ async function resolveIpoRowByOrderWithTier(
       }
       const verdict = judgeAliasMatch(identity, candidate as never, kind === 'isin' ? 'ISIN' : 'SYMBOL', currentIdentifier(candidate as never, kind));
       if (verdict.kind === 'bind') {
-        keyTier = kind === 'symbol' ? 'symbol-alias' : 'alias';
+        keyTier = `${kind}-alias`;
         return candidate;
       }
       logger.warn({ companyName, [kind]: value, candidateId: candidate.id, candidateSlug: candidate.slug, reason: verdict.reason },
