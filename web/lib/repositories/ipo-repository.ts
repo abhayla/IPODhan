@@ -7,6 +7,7 @@
 
 import { loadListingExchanges } from './listing-price-exchanges';
 import { hideNotApplicableFields } from '@/lib/ipo-field-applicability';
+import { withServedPrice, withServedPrices } from './served-ipo-price';
 import { omitRetiredIpoColumns } from '@/lib/db/retired-ipo-columns';
 import { PUBLIC_IPO_COLUMNS } from '@/lib/db/public-ipo-columns';
 import { toPublicIpo, toPublicIpoDetails } from '@/lib/db/public-ipo-view';
@@ -403,7 +404,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     );
     // Mapped after the cache, so a list cached before the cut-off never says open after it.
     if (includeHidden) return result;
-    return { ...result, data: result.data.map((row) => asReaderRow(row)) };
+    return { ...result, data: await withServedPrices(this.db, this.redis, result.data.map((row) => asReaderRow(row))) };
   }
 
   /**
@@ -415,8 +416,9 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     const row = await this.findBySlugIncludingHidden(slug);
     if (!row || (!options.includeHidden && isIpoHidden(row))) return null;
     const served = toPublicIpo(row);
-    // An admin read (includeHidden) keeps the stored status.
-    return options.includeHidden ? served : asReaderRow(served, row.ipoDetails?.upiCutoffTime);
+    // An admin read (includeHidden) keeps the stored status and prices.
+    if (options.includeHidden) return served;
+    return withServedPrice(asReaderRow(served, row.ipoDetails?.upiCutoffTime), served.listingPerformance, new Date());
   }
 
   private async findBySlugIncludingHidden(slug: string): Promise<IPOWithRelations | null> {
@@ -574,7 +576,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // §9.2 item 23: same post-cache rule as findBySlug.
     const row = await this.findByIdIncludingHidden(id);
     if (!row || options.includeHidden) return row;
-    return isIpoHidden(row) ? null : asReaderRow(row);
+    if (isIpoHidden(row)) return null;
+    return (await withServedPrices(this.db, this.redis, [asReaderRow(row)]))[0];
   }
 
   private async findByIdIncludingHidden(id: string): Promise<IPO | null> {
@@ -651,7 +654,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_LIST
     );
-    return rows.map((row) => asReaderRow(row));
+    return withServedPrices(this.db, this.redis, rows.map((row) => asReaderRow(row)));
   }
 
   /**
@@ -776,7 +779,7 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         })
       );
 
-      return peersWithFinancials;
+      return withServedPrices(this.db, this.redis, peersWithFinancials);
     } catch (error) {
       throw new DatabaseError(
         `Failed to fetch peer IPOs for sector: ${sector}`,
@@ -901,10 +904,10 @@ export class IPORepository extends BaseRepository implements IIPORepository {
         .orderBy(asc(ipos.openDate));
 
       // Transform results to include ipoDetails as property
-      return results.map(row => asReaderRow({
+      return withServedPrices(this.db, this.redis, results.map(row => asReaderRow({
         ...row.ipo,
         ipoDetails: row.ipoDetails ? toPublicIpoDetails(row.ipo.segment, row.ipoDetails) : null,
-      }, row.ipoDetails?.upiCutoffTime));
+      }, row.ipoDetails?.upiCutoffTime)));
     } catch (error) {
       throw new DatabaseError(
         'Failed to fetch IPOs with details for calendar',
@@ -1273,9 +1276,12 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     };
 
     // The key has no search term, so a searched list is never stored under (or read from) it.
-    if (search && search.trim() !== '') return load();
     // `:sql` keeps a deploy from serving the short pages cached by the old filter for up to a day.
-    return this.getFromCache(`${getHistoricalIPOsKey(filters, now)}${notConfirmedKey(unconfirmed)}:sql`, load, CacheTTL.HISTORICAL_IPOS);
+    const list = await (search && search.trim() !== ''
+      ? load()
+      : this.getFromCache(`${getHistoricalIPOsKey(filters, now)}${notConfirmedKey(unconfirmed)}:sql`, load, CacheTTL.HISTORICAL_IPOS));
+    // After the cache: a price ages and a split takes effect while a list sits in it.
+    return { ...list, data: await withServedPrices(this.db, this.redis, list.data) };
   }
 
   /**
@@ -1431,7 +1437,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
     // neighbouring IPO for it.
     const exactMatch = await this.findBySlug(slug, { includeHidden: true });
     if (exactMatch) {
-      return isIpoHidden(exactMatch) ? null : asReaderRow(exactMatch, exactMatch.ipoDetails?.upiCutoffTime);
+      if (isIpoHidden(exactMatch)) return null;
+      return withServedPrice(asReaderRow(exactMatch, exactMatch.ipoDetails?.upiCutoffTime), exactMatch.listingPerformance, new Date());
     }
 
     // If exact match fails and fuzzy is disabled, return null
@@ -1617,7 +1624,8 @@ export class IPORepository extends BaseRepository implements IIPORepository {
       },
       CacheTTL.IPO_LIST // 5 minutes
     );
-    return matches.map((match) => ({ ...match, ipo: asReaderRow(match.ipo) }));
+    const served = await withServedPrices(this.db, this.redis, matches.map((match) => asReaderRow(match.ipo)));
+    return matches.map((match, i) => ({ ...match, ipo: served[i] }));
   }
 
   /**

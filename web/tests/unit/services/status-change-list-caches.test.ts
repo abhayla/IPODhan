@@ -94,7 +94,7 @@ describe('list caches cleared after a status change', () => {
   it('a searched history list bypasses the cache, whose key has no search term', () => {
     const source = readFileSync(join(__dirname, '../../../lib/repositories/ipo-repository.ts'), 'utf8');
     const body = source.slice(source.indexOf('async findHistorical('));
-    expect(body.slice(0, body.indexOf('\n  }\n'))).toMatch(/if \(search && search\.trim\(\) !== ''\) return load\(\);/);
+    expect(body.slice(0, body.indexOf('\n  }\n'))).toMatch(/search && search\.trim\(\) !== ''\s+\? load\(\)/);
     expect(body).not.toMatch(/listingDate\} < CURRENT_DATE/);
   });
 });
