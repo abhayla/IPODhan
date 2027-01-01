@@ -1,4 +1,63 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/** Server-rendered controls ignore clicks until React has attached to them. */
+async function waitForHydration(page: Page, selector: string) {
+  await page.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps'));
+  }, selector);
+}
+
+const SEARCH = 'input[placeholder="Search by company name..."]';
+
+/** On narrow screens the same filters sit in a drawer. */
+async function openHistoryFilters(page: Page) {
+  await waitForHydration(page, SEARCH);
+  if ((page.viewportSize()?.width ?? 1280) < 1024) {
+    await page.getByRole('button', { name: /Filters/i }).click();
+  }
+}
+
+/** The years come from the stored listing dates; take the oldest one offered. */
+async function pickOldestYear(page: Page): Promise<string> {
+  await openHistoryFilters(page);
+  const boxes = page.locator('button[role="checkbox"][id^="year-"]:visible');
+  const id = await boxes.last().getAttribute('id');
+  const year = id!.replace('year-', '');
+  expect(year).toMatch(/^\d{4}$/);
+  await boxes.last().click();
+  await expect(page).toHaveURL(new RegExp(`year=${year}`));
+  return year;
+}
+
+const historyRows = (page: Page) => page.locator('table tbody tr');
+
+async function shownCount(page: Page): Promise<number> {
+  const text = await page.getByText(/^Showing [\d,]+ IPOs?/).innerText();
+  return Number(text.match(/[\d,]+/)![0].replace(/,/g, ''));
+}
+
+/** Every row's listing date is in the year, and the count says how many there are. */
+async function expectOnlyYear(page: Page, year: string) {
+  await expect(page.getByText(/^Showing .*\(filtered\)/)).toBeVisible();
+  const total = await shownCount(page);
+  expect(total).toBeGreaterThan(0);
+  await expect(historyRows(page)).toHaveCount(Math.min(total, 20));
+  for (const date of await historyRows(page).locator('td:nth-child(2)').allInnerTexts()) {
+    expect(date).toContain(year);
+  }
+}
+
+async function listingDates(page: Page): Promise<number[]> {
+  const cells = await historyRows(page).locator('td:nth-child(2)').allInnerTexts();
+  return cells.map((c) => Date.parse(c));
+}
+
+async function listingGains(page: Page): Promise<number[]> {
+  const cells = await historyRows(page).locator('td:nth-child(3)').allInnerTexts();
+  return cells.filter((c) => c.includes('%')).map((c) => parseFloat(c.replace(/[^\d.+-]/g, '')));
+}
 
 test.describe('Historical IPOs Page E2E', () => {
   test.beforeEach(async ({ page }) => {
@@ -6,16 +65,18 @@ test.describe('Historical IPOs Page E2E', () => {
   });
 
   test('page loads successfully with title and description', async ({ page }) => {
-    await expect(page).toHaveTitle(/Historical IPOs/);
-    await expect(page.locator('h1')).toContainText('Historical IPOs');
-    await expect(page.getByText(/Browse past IPO performance/)).toBeVisible();
+    await expect(page).toHaveTitle('IPO History - Past IPO Performance | IPODhan');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('IPO History');
+    await expect(page.getByText(/Research past IPO performance/)).toBeVisible();
   });
 
   test('displays filter sidebar on desktop', async ({ page }) => {
-    await expect(page.getByText('Filters').first()).toBeVisible();
-    await expect(page.getByText('Year').first()).toBeVisible();
-    await expect(page.getByText('Sector').first()).toBeVisible();
-    await expect(page.getByText('Listing Performance').first()).toBeVisible();
+    await openHistoryFilters(page);
+    for (const label of ['Year', 'Sector', 'Listing Performance']) {
+      await expect(page.locator('label:visible', { hasText: new RegExp(`^${label}$`) })).toHaveCount(1);
+    }
+    await expect(page.getByRole('checkbox', { name: 'Technology' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Listed in loss' })).toBeVisible();
   });
 
   test('displays search bar', async ({ page }) => {
@@ -38,59 +99,55 @@ test.describe('Historical IPOs Page E2E', () => {
   });
 
   test('filter by year updates URL', async ({ page }) => {
-    // Click on year dropdown
-    await page.getByRole('combobox').first().click();
-
-    // Select a year (assuming 2024 is available)
-    await page.getByRole('option', { name: '2024' }).click();
-
-    // URL should be updated
-    await expect(page).toHaveURL(/year=2024/);
+    const year = await pickOldestYear(page);
+    await expect(page.locator(`button[id="year-${year}"]:visible`)).toBeChecked();
+    await expectOnlyYear(page, year);
   });
 
   test('filter by sector updates URL', async ({ page }) => {
-    // Click on sector dropdown (second combobox)
-    const sectorDropdown = page.getByRole('combobox').nth(1);
-    await sectorDropdown.click();
+    await openHistoryFilters(page);
+    await page.getByRole('checkbox', { name: 'Technology' }).click();
 
-    // Select first sector option (not "All Sectors")
-    const sectorOptions = page.getByRole('option');
-    const firstSector = sectorOptions.nth(1); // Skip "All Sectors"
-    await firstSector.click();
-
-    // URL should contain sector param
-    await page.waitForURL(/sector=/);
+    await expect(page).toHaveURL(/sector=Technology/);
+    await expect(page.getByText(/^Showing .*\(filtered\)/)).toBeVisible();
+    const sectors = historyRows(page).locator('td:nth-child(4)');
+    await expect(sectors.first()).toHaveText('Technology');
+    expect(new Set(await sectors.allInnerTexts())).toEqual(new Set(['Technology']));
   });
 
   test('filter by performance updates results', async ({ page }) => {
-    // Select "Positive Gains" radio button
-    await page.getByLabel('Positive Gains').click();
+    await openHistoryFilters(page);
+    await page.getByRole('radio', { name: 'Listed in loss' }).click();
 
-    // Wait for URL update
-    await expect(page).toHaveURL(/performance=Positive/);
+    await expect(page).toHaveURL(/performance=Negative/);
+    await expect(page.getByText(/^Showing .*\(filtered\)/)).toBeVisible();
+    const gains = await listingGains(page);
+    expect(gains.length).toBeGreaterThan(0);
+    expect(gains.every((g) => g < 0)).toBe(true);
   });
 
   test('clear filters button works', async ({ page }) => {
-    // Apply some filters first
-    await page.getByRole('combobox').first().click();
-    await page.getByRole('option', { name: '2024' }).click();
+    const year = await pickOldestYear(page);
+    await page.getByRole('button', { name: 'Clear All Filters' }).click();
 
-    // Wait for filters to apply
-    await page.waitForURL(/year=2024/);
-
-    // Click clear button
-    await page.getByRole('button', { name: /Clear/i }).first().click();
-
-    // URL should be reset
-    await expect(page).toHaveURL('/history');
+    await expect(page).toHaveURL(/\/history$/);
+    await expect(page.locator(`button[id="year-${year}"]:visible`)).not.toBeChecked();
+    await expect(page.locator('button[id="year-All"]:visible')).toBeChecked();
   });
 
   test('table sorting works', async ({ page }) => {
-    // Click on "Listing Date" header to sort
-    await page.getByRole('button', { name: /Listing Date/i }).click();
+    await waitForHydration(page, 'th');
+    const newestFirst = await listingDates(page);
+    expect(newestFirst).toEqual([...newestFirst].sort((a, b) => b - a));
 
-    // URL should contain sort params
-    await expect(page).toHaveURL(/sort=listing_date/);
+    await page.locator('th', { hasText: 'Listing date' }).click();
+
+    await expect(page).toHaveURL(/sortOrder=ASC/);
+    await expect(async () => {
+      const dates = await listingDates(page);
+      expect(dates).toEqual([...dates].sort((a, b) => a - b));
+      expect(dates[0]).toBeLessThan(newestFirst[0]);
+    }).toPass();
   });
 
   test('pagination navigation works', async ({ page }) => {
@@ -125,28 +182,22 @@ test.describe('Historical IPOs Page E2E', () => {
   });
 
   test('empty state displays when no results', async ({ page }) => {
-    // Apply filters that will return no results
+    await waitForHydration(page, SEARCH);
     await page.getByPlaceholder('Search by company name...').fill('NonExistentCompany12345');
 
-    // Wait for debounce
-    await page.waitForTimeout(600);
-
-    // Should show empty state
-    await expect(page.getByText('No IPOs Found')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Clear All Filters/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'No Historical IPOs Found' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Clear Filters', exact: true })).toBeVisible();
   });
 
   test('results count updates with filters', async ({ page }) => {
-    // Get initial results count
-    const resultsCount = page.getByText(/Showing/);
-    await expect(resultsCount).toBeVisible();
+    await openHistoryFilters(page);
+    const before = await shownCount(page);
+    await page.getByRole('radio', { name: 'Listed in loss' }).click();
 
-    // Apply a filter
-    await page.getByLabel('Positive Gains').click();
-
-    // Results count should update
-    await page.waitForTimeout(500);
-    await expect(resultsCount).toBeVisible();
+    await expect(page.getByText(/^Showing .*\(filtered\)/)).toBeVisible();
+    const after = await shownCount(page);
+    expect(after).toBeLessThan(before);
+    await expect(historyRows(page)).toHaveCount(Math.min(after, 20));
   });
 
   test('mobile: filter drawer opens and closes', async ({ page }) => {
@@ -183,36 +234,28 @@ test.describe('Historical IPOs Page E2E', () => {
   });
 
   test('SEO: meta tags are present', async ({ page }) => {
-    // Check title
-    await expect(page).toHaveTitle(/Historical IPOs/);
-
-    // Check meta description
-    const metaDescription = page.locator('meta[name="description"]');
-    await expect(metaDescription).toHaveAttribute('content', /historical IPO data/);
+    await expect(page).toHaveTitle('IPO History - Past IPO Performance | IPODhan');
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+      'content',
+      /historical IPO performance in India/
+    );
   });
 
   test('SEO: structured data is present', async ({ page }) => {
-    // Check for JSON-LD structured data
-    const structuredData = page.locator('script[type="application/ld+json"]');
-    await expect(structuredData).toBeAttached();
-
-    const content = await structuredData.textContent();
-    expect(content).toContain('CollectionPage');
-    expect(content).toContain('Historical IPOs Database');
+    const blocks = await page.locator('script[type="application/ld+json"]').allTextContents();
+    const collection = blocks.map((b) => JSON.parse(b)).find((d) => d['@type'] === 'CollectionPage');
+    expect(collection?.name).toBe('IPO History - Past IPO Performance');
+    expect(collection?.mainEntity?.name).toBe('Historical IPOs');
   });
 
   test('URL persistence: filters persist on page reload', async ({ page }) => {
-    // Apply filters
-    await page.getByRole('combobox').first().click();
-    await page.getByRole('option', { name: '2024' }).click();
-
-    await page.waitForURL(/year=2024/);
-
-    // Reload page
+    const year = await pickOldestYear(page);
     await page.reload();
 
-    // Filters should still be applied (check URL)
-    await expect(page).toHaveURL(/year=2024/);
+    await expect(page).toHaveURL(new RegExp(`year=${year}`));
+    await openHistoryFilters(page);
+    await expect(page.locator(`button[id="year-${year}"]:visible`)).toBeChecked();
+    await expectOnlyYear(page, year);
   });
 
   test('accessibility: keyboard navigation works', async ({ page }) => {
@@ -235,7 +278,7 @@ test.describe('Historical IPOs Page E2E', () => {
     const startTime = Date.now();
 
     await page.goto('/history');
-    await page.waitForSelector('h1:has-text("Historical IPOs")');
+    await page.waitForSelector('h1:has-text("IPO History")');
 
     const loadTime = Date.now() - startTime;
 

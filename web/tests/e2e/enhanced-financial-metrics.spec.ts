@@ -390,14 +390,10 @@ test.describe('Enhanced Financial Metrics Display', () => {
 
   test.describe('Integration with Compare Tool', () => {
     test('Compare tool page loads successfully', async ({ page }) => {
-      // Navigate to Compare IPOs tool
       await page.goto('/tools/compare');
 
-      // Wait for page to load
-      await page.waitForSelector('h1');
-
-      // Verify page title
-      await expect(page.locator('h1:has-text("Compare IPOs")')).toBeVisible();
+      await expect(page.getByRole('heading', { level: 1, name: 'IPO Comparison Tool' })).toBeVisible();
+      await expect(page.getByRole('combobox')).toBeVisible();
     });
 
     test('Compare tool accepts IPO selections', async ({ page }) => {

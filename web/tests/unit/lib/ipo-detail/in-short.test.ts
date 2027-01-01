@@ -6,7 +6,7 @@ const base: InShortInput = {
   companyName: 'Harit Industries Ltd', segment: 'SME', issueSize: 700000000, issueType: 'BOOK_BUILDING',
   freshIssue: 700000000, ofsIssue: null, priceRangeMin: 114, priceRangeMax: 120, lotSize: 1200,
   openDate: '2026-12-17', closeDate: '2026-12-21', allotmentDate: '2026-12-22', listingDate: '2026-12-24',
-  registrar: 'Bigshare Services', status: 'OPEN',
+  registrar: 'Bigshare Services', status: 'OPEN', hasOfferDocument: true,
 };
 
 describe('buildInShort', () => {
@@ -87,5 +87,15 @@ describe('buildInShort tense follows the IST day, not stored status alone', () =
     const s = buildInShort({ ...base, issueType: 'FIXED_PRICE', priceRangeMin: 76, priceRangeMax: 85 });
     expect(s).toContain('Issue price: ₹85');
     expect(s).not.toContain('Price band');
+  });
+  it.each(['UPCOMING', 'OPEN'])('%s with no offer document on the page: says the link is awaited', (status) => {
+    const s = buildInShort({ ...base, status, hasOfferDocument: false });
+    expect(s).not.toContain('Read the offer document');
+    expect(s).toContain('The official offer document link is awaited.');
+  });
+  it('keeps the read sentence when the page shows the document', () => {
+    const s = buildInShort(base);
+    expect(s).toContain('Read the offer document before you apply.');
+    expect(s).not.toContain('awaited');
   });
 });
