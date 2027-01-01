@@ -1,6 +1,6 @@
 // Requirement 6.2: ONE complete record (floor, cap, lot) from a better proven source moves all three on an
 // UPCOMING or OPEN IPO, through the real save path. Everything else stays as it was.
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sql } from 'drizzle-orm';
 import * as H from './live-save-harness';
 
@@ -106,6 +106,21 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) {
       await env.db.execute(sql`insert into field_protection_metadata (ipo_id, table_name, field_name, is_protected)
         values (${ipo.id}::uuid, 'ipos', ${field}, true)`);
       await door(own(t), ipo, full(t));
+      expect(await terms(ipo)).toBe(OLD(t, 'CHITTORGARH'));
+    });
+
+    // Same race on the orchestrator save path, which the real NSE and BSE scrapers use.
+    it.each(FIELDS)('an admin save on %s mid-write through the exchange scraper: none of the three is written', async (field) => {
+      const ipo = await seed(t, 'CG');
+      const { IPORepository } = await import('@ipodhan/shared/repositories/ipo-repository');
+      const write = IPORepository.prototype.updateReportingHolds;
+      const spy = vi.spyOn(IPORepository.prototype, 'updateReportingHolds').mockImplementationOnce(async function (this: InstanceType<typeof IPORepository>, ...args) {
+        await env.db.execute(sql`insert into field_protection_metadata (ipo_id, table_name, field_name, is_protected)
+          values (${ipo.id}::uuid, 'ipos', ${field}, true)`);
+        return write.apply(this, args);
+      });
+      await (own(t) === 'BSE' ? H.bseSource : H.nseSource)(env, ipo, next(t));
+      spy.mockRestore();
       expect(await terms(ipo)).toBe(OLD(t, 'CHITTORGARH'));
     });
   });
