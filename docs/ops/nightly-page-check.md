@@ -42,6 +42,15 @@ each field as OK, DIFFERS, BLANK or NOT CHECKED. A DIFFERS or BLANK is a row `E-
 `newRows`; an advert that could not be read is `E-npc-advert-unread` and makes the run red. No IPO opening is a pass.
 Read the advert before correcting anything: OCR can drop digits.
 
+## Gone blank (requirement 14.9)
+
+Every value shown at the last nightly reading is looked for again, table cells one by one, on each open, upcoming and
+closed-within-7-days IPO page. One now blank is listed with the value it had, the night it was first missed and its
+cause (the recorded reason or the page's own words; else "no reason recorded"), and stays listed until it is back or
+the IPO leaves that window. A page not read, a page with no last reading and a night with no earlier result are named
+as **not compared**, never as nothing lost. The job log line is `GONE_BLANK_JSON`; the table is in the run summary. A
+changed value is not listed. The comparison inside a release is separate.
+
 ## Full page score (row E-page-score-fix)
 
 The 61 fields above say shown or blank. The full score counts every printed value once, table cells one by one, and

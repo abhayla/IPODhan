@@ -1,5 +1,5 @@
 """scripts/page_score.py on saved page text of ipodhan.com/ipos/apar-advertisers and its Chittorgarh page."""
-import collections, csv, os, sys, tempfile, unittest
+import collections, csv, datetime as dt, json, os, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path[:0] = [ROOT, os.path.join(ROOT, 'lib')]
@@ -8,6 +8,7 @@ import page_compare as C
 import page_proofs as P
 import page_score as S
 import page_score_differs as D
+import page_gone_blank as G
 
 FIXTURES = os.path.join(ROOT, 'tests', 'fixtures', 'page-completeness')
 def saved(name):
@@ -288,6 +289,109 @@ class LostProofs(unittest.TestCase):
         count = S.score_ipo('apar-advertisers', CELLS, ABSENT, {}, {}, FIELDS)[0]
         self.assertEqual(len(cells), S.proven_summary({'Mainboard': count})['Mainboard']['shown'])
         self.assertEqual(cells['fin.total_income.FY2026'][1], '61.56')
+
+def gone_page(name):
+    with open(os.path.join(ROOT, 'tests', 'fixtures', 'page-gone-blank', f'mother-agri-{name}.txt')) as f: return f.read()
+
+SHOWN, BLANKED = gone_page('shown-31dec-1948'), gone_page('blank-01jan-0218')
+MA = 'mother-agri-food-ltd'
+TODAY = dt.date(2027, 1, 1)
+LOST = [f'fin.total_income.FY{y}' for y in (2024, 2025)]
+
+def reading(page, status='CLOSED', close='2026-12-28', kind='BSE SME', **extra):
+    """One IPO as tonight's run holds it: the real cells of the real page, and what the score records as printed."""
+    cells, absent = C.compare(MA, page, '', {'open': '2026-12-23'})
+    printed = {}
+    S.score_ipo(MA, cells, absent, {}, {}, FIELDS, record=printed)
+    return dict(dict(type=kind, status=status, close=close, cells=cells, printed=printed), **extra)
+
+def last(page=SHOWN, slug=MA):
+    return dict(values={slug: dict(cells=reading(page)['printed'])})
+
+class GoneBlank(unittest.TestCase):
+    def test_mother_agri_total_income_is_named_with_its_cause(self):
+        out = G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY)
+        self.assertEqual([(x['slug'], x['cell'], x['was'], x['since']) for x in out['gone']],
+                         [(MA, LOST[0], '87.81', '2027-01-01'), (MA, LOST[1], '127.68', '2027-01-01')])
+        self.assertEqual(out['gone'][0]['cause'], 'no reason recorded: the page says "Not available"')
+        md = '\n'.join(G.section(out))
+        self.assertIn(f'| {MA} | BSE SME | fin.total_income.FY2024 | 87.81 |', md)
+
+    def test_a_changed_value_is_not_flagged(self):
+        changed = SHOWN.replace('154.23', '155.00')
+        self.assertNotEqual(changed, SHOWN)
+        self.assertEqual(G.gone_blank(last(), {MA: reading(changed)}, [], TODAY)['gone'], [])
+
+    def test_an_ipo_that_left_the_window_is_not_flagged(self):
+        for status, close in (('CLOSED', '2026-12-24'), ('LISTED', '2026-12-20')):
+            out = G.gone_blank(last(), {MA: reading(BLANKED, status, close)}, [], TODAY)
+            self.assertEqual((out['gone'], out['compared']), ([], []), status)
+        self.assertEqual(G.gone_blank(last(), {}, [], TODAY)['gone'], [])
+        for status, close in (('OPEN', '2027-01-04'), ('UPCOMING', ''), ('CLOSED', '2026-12-25'), ('LISTED', '2026-12-28')):
+            self.assertEqual(len(G.gone_blank(last(), {MA: reading(BLANKED, status, close)}, [], TODAY)['gone']), 2, status)
+
+    def test_a_page_not_read_is_reported_and_its_last_reading_kept(self):
+        out = G.gone_blank(last(), {}, [MA], TODAY)
+        self.assertEqual((out['notRead'], out['gone']), ([MA], []))
+        md = '\n'.join(G.section(out))
+        self.assertIn(f'NOT READ tonight, so not compared: {MA}', md)
+        self.assertNotIn('No value', md)
+        after = G.gone_blank(dict(values={}, goneBlank=out), {MA: reading(BLANKED)}, [], TODAY)
+        self.assertEqual([x['cell'] for x in after['gone']], LOST)
+
+    def test_no_last_reading_is_said_not_passed(self):
+        for before, words in (({}, 'no earlier result'), ({'method': 3}, 'the earlier result has no list of single values')):
+            out = G.gone_blank(before, {MA: reading(BLANKED)}, [], TODAY)
+            md = '\n'.join(G.section(out))
+            self.assertIn(f'NOT COMPARED: {words}', md)
+            self.assertNotIn('No value', md)
+        out = G.gone_blank(last(slug='another'), {MA: reading(BLANKED)}, [], TODAY)
+        self.assertEqual(out['noLastReading'], [MA])
+        self.assertNotIn('No value', '\n'.join(G.section(out)))
+
+    def test_it_stays_listed_until_the_value_is_back(self):
+        first = G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY)
+        night2 = dict(values={MA: dict(cells=reading(BLANKED)['printed'])}, goneBlank=first)
+        second = G.gone_blank(night2, {MA: reading(BLANKED)}, [], TODAY + dt.timedelta(days=1))
+        self.assertEqual([(x['cell'], x['was'], x['since']) for x in second['gone']], [(LOST[0], '87.81', '2027-01-01'), (LOST[1], '127.68', '2027-01-01')])
+        back = G.gone_blank(dict(night2, goneBlank=second), {MA: reading(SHOWN)}, [], TODAY + dt.timedelta(days=2))
+        self.assertEqual([x['cell'] for x in back['gone'] if x['cell'].startswith('fin.')], [])
+        quiet = G.gone_blank(last(), {MA: reading(SHOWN)}, [], TODAY)
+        self.assertIn('No value shown at the last reading is blank now (1 IPOs compared).', '\n'.join(G.section(quiet)))
+
+    def test_the_recorded_reason_is_the_cause(self):
+        said = BLANKED.replace('Total income (₹ Cr) | Not available |', 'Total income (₹ Cr) | Not stated in the offer document |')
+        out = G.gone_blank(last(), {MA: reading(said, reasons={LOST[1]: 'UNDER_CHECK'}, document_not_read=['RHP'])}, [], TODAY)
+        self.assertEqual([x['cause'] for x in out['gone']], [
+            'the page says "Not stated in the offer document"; offer document not read tonight: RHP',
+            'recorded reason UNDER_CHECK; offer document not read tonight: RHP'])
+        cut = BLANKED.replace('Total income', 'Total something')
+        causes = {x['cause'] for x in G.gone_blank(last(), {MA: reading(cut)}, [], TODAY)['gone']}
+        self.assertEqual(causes, {'no reason recorded: the row, table or block is no longer on the page'})
+
+    def test_every_type_is_compared(self):
+        for kind in ('Mainboard', 'NSE SME', 'BSE SME'):
+            out = G.gone_blank(last(), {MA: reading(BLANKED, kind=kind)}, [], TODAY)
+            self.assertEqual([x['type'] for x in out['gone']], [kind, kind])
+
+    def test_the_nightly_run_lists_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(f'{tmp}/pages/pg')
+            with open(f'{tmp}/pages/pg/{MA}.txt', 'w') as f: f.write(BLANKED)
+            def put(name, value):
+                with open(f'{tmp}/{name}', 'w') as f: json.dump(value, f)
+            today = dt.date.today().isoformat()
+            put('pages/ipos.json', [dict(slug=MA, segment='SME', exchanges=['BSE'], open='2026-12-23', status='CLOSED', close=today)])
+            put('checker.json', dict(results=[dict(slug=MA, fields={}), dict(slug='unreached', unread='HTTP 502')]))
+            put('previous.json', last())
+            run = subprocess.run([sys.executable, os.path.join(ROOT, 'page_score.py'), '--pages', f'{tmp}/pages', '--checker',
+                                  f'{tmp}/checker.json', '--out', f'{tmp}/out', '--previous', f'{tmp}/previous.json'],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            with open(f'{tmp}/out/page-score.json') as f: got = json.load(f)['goneBlank']
+            self.assertEqual([x['cell'] for x in got['gone']], LOST)
+            self.assertEqual(got['notRead'], ['unreached'])
+            self.assertIn('## Shown at the last reading and blank now', run.stdout)
 
 if __name__ == '__main__':
     unittest.main()
