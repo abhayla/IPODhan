@@ -3,7 +3,7 @@
  * per field with a reason, previewed first, listed, replaced, removed, and never touch `ipos`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
 import { auditLogs, ipoFieldOverrides, ipoSourceRows, ipos, writePathRuleChanges } from '@ipodhan/shared/db/schema';
 import { buildPreview, ipoFieldView, listOverrides, recordRuleChange, removeOverride, saveOverrides } from '@/lib/admin/field-overrides';
@@ -119,7 +119,84 @@ describe('admin field overrides', () => {
     const base = { ruleSet: 'NSE_SME', changedBy: tag, reason: 'BSE feed unreliable lately', oldOrder: ['NSE'], newOrder: ['CHITTORGARH', 'NSE'] };
     expect((await recordRuleChange({ ...base, reason: 'no' })).issues.length).toBe(1);
     expect((await recordRuleChange(base)).issues.length).toBe(0);
-    const rows = await getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.changedBy, tag));
+    const rows = await getDb().select().from(writePathRuleChanges).where(and(eq(writePathRuleChanges.changedBy, tag), isNull(writePathRuleChanges.ipoId)));
     expect(rows.length).toBe(1);
+  });
+});
+
+describe('source-order changes are recorded and pass the board check (W8-06, requirement 8.7)', () => {
+  const who = `${tag}-src`;
+  const sme: Record<'nse' | 'bse', string> = { nse: '', bse: '' };
+  let main = '';
+  const why = 'Exchange page carries the corrected band';
+  const order = (over: object = {}) => ({
+    fieldKey: 'ipos.price_range_max',
+    decision: 'SOURCE_ORDER' as const,
+    sourceOrder: ['CHITTORGARH', 'RHP'],
+    reason: why,
+    ipoIds: [main],
+    ...over,
+  });
+  const changes = (ipoId: string) =>
+    getDb().select().from(writePathRuleChanges).where(eq(writePathRuleChanges.ipoId, ipoId)).orderBy(writePathRuleChanges.changedAt);
+
+  beforeAll(async () => {
+    const db = getDb();
+    const add = async (n: string, segment: 'MAINBOARD' | 'SME', listingExchanges: ('NSE' | 'BSE')[]) => {
+      const [row] = await db
+        .insert(ipos)
+        .values({ companyName: `${who} ${n} Ltd`, slug: `${who}-${n}`, status: 'UPCOMING', segment, offeringType: 'IPO', listingExchanges } as typeof ipos.$inferInsert)
+        .returning({ id: ipos.id });
+      return row.id;
+    };
+    main = await add('main', 'MAINBOARD', ['NSE', 'BSE']);
+    sme.nse = await add('nse-sme', 'SME', ['NSE']);
+    sme.bse = await add('bse-sme', 'SME', ['BSE']);
+  });
+
+  afterAll(async () => {
+    const db = getDb();
+    await db.delete(writePathRuleChanges).where(inArray(writePathRuleChanges.ipoId, [main, sme.nse, sme.bse]));
+    await db.delete(ipos).where(inArray(ipos.id, [main, sme.nse, sme.bse]));
+  });
+
+  test('G2: an SME IPO refuses the other exchange, and a group with one bad IPO saves nothing', async () => {
+    for (const [ipoId, wrong] of [[sme.nse, 'BSE'], [sme.bse, 'NSE']] as const) {
+      const req = order({ ipoIds: [ipoId], sourceOrder: [wrong, 'RHP'] });
+      expect((await buildPreview(req)).issues.map((i) => i.message).join()).toMatch(new RegExp(`${wrong} is not a source`));
+      expect((await saveOverrides(req, who)).saved).toBe(0);
+    }
+    expect((await saveOverrides(order({ ipoIds: [main, sme.nse], sourceOrder: ['BSE', 'RHP'] }), who)).saved).toBe(0);
+    expect(await listOverrides({ ipoId: main })).toHaveLength(0);
+    expect(await changes(main)).toHaveLength(0);
+    expect((await buildPreview(order({ ipoIds: [sme.nse], sourceOrder: ['NSE', 'RHP'] }))).issues).toEqual([]);
+  });
+
+  test('G1: a first, a replaced and a removed order are each recorded with old, new, admin, reason and time', async () => {
+    await saveOverrides(order(), who, 'id-7');
+    await saveOverrides(order({ sourceOrder: ['RHP', 'CHITTORGARH'] }), who, 'id-7');
+    await removeOverride(main, 'ipos.price_range_max', why, who, 'id-7');
+    const log = await changes(main);
+    expect(log).toHaveLength(3);
+    const table = log[0].oldOrder as string[][];
+    expect(table.at(-1)).toEqual(['LEGACY']);
+    expect(log.map((l) => l.newOrder)).toEqual([['CHITTORGARH', 'RHP'], ['RHP', 'CHITTORGARH'], table]);
+    expect(log[1].oldOrder).toEqual(['CHITTORGARH', 'RHP']);
+    expect(log[2].oldOrder).toEqual(['RHP', 'CHITTORGARH']);
+    for (const l of log) {
+      expect(l).toMatchObject({ fieldKey: 'ipos.price_range_max', fieldGroup: 'price', ruleSet: 'NSE_MAINBOARD', reason: why, changedBy: `${who} (id-7)` });
+      expect(l.changedAt).toBeInstanceOf(Date);
+    }
+  });
+
+  test('G1: an admin value that replaces a source order records the order that went', async () => {
+    await saveOverrides(order({ fieldKey: 'ipos.open_date' }), who);
+    await saveOverrides(order({ fieldKey: 'ipos.open_date', decision: 'ADMIN_WINS', sourceOrder: undefined, value: '2026-12-22' }), who);
+    const log = (await changes(main)).filter((l) => l.fieldKey === 'ipos.open_date');
+    expect(log.map((l) => l.newOrder)).toEqual([['CHITTORGARH', 'RHP'], ['ADMIN']]);
+    expect(log[1].oldOrder).toEqual(['CHITTORGARH', 'RHP']);
+    await removeOverride(main, 'ipos.open_date', why, who);
+    // Removing a typed value changes no source order, so nothing more is recorded.
+    expect((await changes(main)).filter((l) => l.fieldKey === 'ipos.open_date')).toHaveLength(2);
   });
 });

@@ -133,6 +133,13 @@ export function adminBeats(
   return !(exchange && exceptionField && challengerIsNewer);
 }
 
+/** D22: the exchanges that are never a source under this rule set. The table and one-IPO orders both use it. */
+export function exchangesNotASource(key: RuleSetKey): readonly ('NSE' | 'BSE')[] {
+  if (key === 'NSE_SME') return ['BSE'];
+  if (key === 'BSE_SME') return ['NSE'];
+  return key === 'SME_ANY_VENUE' ? ['NSE', 'BSE'] : [];
+}
+
 // Structural check for a snapshot loaded from the settings table (D31): every rule set and group is
 // present, no source appears twice in one group, and SME sets never rank the other exchange (D22).
 export function validateRankRules(snapshot: RankRulesSnapshot): string[] {
@@ -152,8 +159,9 @@ export function validateRankRules(snapshot: RankRulesSnapshot): string[] {
       const last = tiers[tiers.length - 1];
       if (!last || last.length !== 1 || last[0] !== 'LEGACY') problems.push(`${key}.${group}: LEGACY must be the lowest tier`);
       if (group !== 'anchor' && flat.includes('ANCHOR_REPORT')) problems.push(`${key}.${group}: ANCHOR_REPORT ranks only for anchor fields`);
-      if ((key === 'NSE_SME' || key === 'SME_ANY_VENUE') && flat.includes('BSE')) problems.push(`${key}.${group}: BSE is not a source (D22)`);
-      if ((key === 'BSE_SME' || key === 'SME_ANY_VENUE') && flat.includes('NSE')) problems.push(`${key}.${group}: NSE is not a source (D22)`);
+      for (const e of exchangesNotASource(key)) {
+        if (flat.includes(e)) problems.push(`${key}.${group}: ${e} is not a source (D22)`);
+      }
     }
   }
   return problems;

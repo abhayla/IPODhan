@@ -1,6 +1,8 @@
 /**
  * Admin rank-rule table (designlog D3, D6, D31, M-WRITE W10c).
- * GET   -> {rules: one row per rule set and field group, limits: rule sets, groups, sources, reason minimum, editable}
+ * GET   -> {rules: one row per rule set and field group, limits: rule sets, groups, sources, reason minimum, editable,
+ *           changes: the last 100 changes of the table or of one IPO's own order, newest first}
+ *       A preview also returns affected: {total, names} (open, upcoming, closed within 7 days)
  * POST  {action: preview|save, ruleSet, fieldGroup, tiers, expectedOldTiers, reason}
  *       Refused (400, issues[]) unless the whole edited table passes the resolver's loader; a save also
  *       writes its write_path_rule_changes record in the same transaction.
@@ -10,13 +12,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { withAdminAuth } from '@/lib/middleware/admin-auth';
 import { apiErrorResponse } from '@/lib/errors/api-error-response';
-import { listRankRules, previewRankRuleEdit, rankRuleLimits, rankRulesEditable, saveRankRuleEdit } from '@/lib/admin/rank-rules';
+import { listRankRuleChanges, listRankRules, previewRankRuleEdit, rankRuleLimits, rankRulesEditable, saveRankRuleEdit } from '@/lib/admin/rank-rules';
 
 const bad = (message: string) => NextResponse.json({ success: false, error: message }, { status: 400 });
 
 export const GET = withAdminAuth(async () => {
   try {
-    return NextResponse.json({ success: true, data: { rules: await listRankRules(), limits: rankRuleLimits(), editable: rankRulesEditable() } });
+    return NextResponse.json({ success: true, data: { rules: await listRankRules(), limits: rankRuleLimits(), editable: rankRulesEditable(), changes: await listRankRuleChanges() } });
   } catch (error) {
     return apiErrorResponse(error, '/api/admin/rank-rules');
   }

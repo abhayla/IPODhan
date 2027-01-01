@@ -65,7 +65,7 @@ export const POST = withAdminAuth(async (request: NextRequest, admin) => {
       const out = await buildPreview(req);
       return NextResponse.json({ success: out.issues.length === 0, ...out }, { status: out.issues.length ? 400 : 200 });
     }
-    const out = await saveOverrides(req, admin.adminName);
+    const out = await saveOverrides(req, admin.adminName, admin.adminId);
     return NextResponse.json({ success: out.issues.length === 0, ...out }, { status: out.issues.length ? 400 : 200 });
   } catch (error) {
     return apiErrorResponse(error, '/api/admin/overrides');
@@ -80,7 +80,7 @@ export const DELETE = withAdminAuth(async (request: NextRequest, admin) => {
     const ipoId = typeof b?.ipoId === 'string' ? b.ipoId : '';
     const field = typeof b?.field === 'string' ? b.field : '';
     if (!UUID.test(ipoId) || !/^[a-z_]+\.[a-z][a-z0-9_]*$/.test(field)) return bad('ipoId and field are required in the JSON body');
-    const out = await removeOverride(ipoId, field, typeof b?.reason === 'string' ? b.reason : '', admin.adminName);
+    const out = await removeOverride(ipoId, field, typeof b?.reason === 'string' ? b.reason : '', admin.adminName, admin.adminId);
     if (out.issues.length) return NextResponse.json({ success: false, ...out }, { status: 400 });
     return NextResponse.json({ success: true, removed: out.removed });
   } catch (error) {

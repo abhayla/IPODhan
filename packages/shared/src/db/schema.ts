@@ -1973,6 +1973,10 @@ export const writePathRuleChanges = pgTable(
     oldOrder: jsonb('old_order').notNull(),
     newOrder: jsonb('new_order').notNull(),
     changedAt: timestamp('changed_at').defaultNow().notNull(),
+    // Set for a change of one IPO's own order (a group writes one row per IPO); NULL for the whole table.
+    // No foreign key: the history must outlive a deleted or merged IPO row.
+    ipoId: uuid('ipo_id'),
+    fieldKey: varchar('field_key', { length: 220 }),
   },
   (table) => ({
     ruleSetIdx: index('idx_write_path_rule_changes_set').on(table.ruleSet, table.changedAt),

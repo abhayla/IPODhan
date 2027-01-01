@@ -4,6 +4,8 @@
 // field rules the write path uses (D4), never a second copy.
 import { MIN_REASON_LENGTH } from '../admin-claim';
 import { validateFieldRules, type IpoFieldInput } from '../field-rules';
+import { exchangesNotASource } from '../rank-rules/rank-rule-lookup';
+import { orderRuleSet, type OrderContext } from '../rank-rules/source-order';
 import { SOURCE_TYPES } from '../source-row';
 
 export const OVERRIDE_REASON_MIN_CHARS = MIN_REASON_LENGTH;
@@ -106,6 +108,24 @@ export function checkOverrideRequest(req: OverrideRequest, today: string): Overr
   if (req.ipoIds.length === 0) add('OVERRIDE_NO_IPO', 'pick at least one IPO');
   if (req.ipoIds.length > OVERRIDE_GROUP_MAX) add('OVERRIDE_GROUP_TOO_LARGE', `at most ${OVERRIDE_GROUP_MAX} IPOs per action`);
   return issues;
+}
+
+/** D22: a one-IPO or group order passes the same board check as the whole table, for every picked IPO. */
+export function checkOrderBoards(
+  sourceOrder: readonly string[],
+  ipos: ReadonlyArray<Omit<OrderContext, 'bookBuilt'> & { companyName: string }>
+): OverrideIssue[] {
+  return ipos.flatMap((ipo) => {
+    // bookBuilt only changes the size tiers, never which rule set applies.
+    const set = orderRuleSet({ ...ipo, bookBuilt: false });
+    if (!set) return [];
+    return exchangesNotASource(set.key)
+      .filter((e) => sourceOrder.includes(e))
+      .map((e) => ({
+        code: 'OVERRIDE_ORDER_INVALID' as const,
+        message: `${ipo.companyName} (${set.key.replace(/_/g, ' ')}): ${e} is not a source (D22)`,
+      }));
+  });
 }
 
 export interface ExistingOverride {
