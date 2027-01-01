@@ -14,16 +14,21 @@ fi
 
 notifier_env="${NOTIFIER_ENV:-/root/notifier/.env}"
 global_env="${DEPLOY_GLOBAL_ENV:-/root/Abhay/GLOBAL.env}"
+# A line of that file that fails to load must not stop the alert (no -u), and bash's complaint about
+# it would print part of a secret into the run log (output discarded).
+set +u
 set -a
 if [ -f "$notifier_env" ]; then
   # shellcheck disable=SC1090
-  . "$notifier_env"
+  . "$notifier_env" >/dev/null 2>&1
 elif [ -f "$global_env" ]; then
   # shellcheck disable=SC1090
-  . "$global_env"
+  . "$global_env" >/dev/null 2>&1
 fi
 set +a
-set -uo pipefail
+set -u
+NOTIFIER_KEY_IPODHAN="${NOTIFIER_KEY_IPODHAN:-}"
+NOTIFIER_KEY_IPODHAN="${NOTIFIER_KEY_IPODHAN%$'\r'}"
 
 if [ -z "${NOTIFIER_KEY_IPODHAN:-}" ]; then
   echo "::warning::deploy alert NOT sent: NOTIFIER_KEY_IPODHAN not found in $notifier_env or $global_env (user $(id -un))"

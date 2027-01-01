@@ -606,14 +606,10 @@ jobs:
       # printed or committed here). The Notifier is the ONLY sender - this
       # step never builds a parallel alert path.
       #
-      # NOTIFIER_URL/NOTIFIER_KEY come from the self-hosted RUNNER's own
-      # environment (a `.env` file in the runner's install dir, loaded by
-      # the runner service into every job automatically - see the Actions
-      # docs on self-hosted runner environment variables), never from a
-      # GitHub repo Secret and never hardcoded here. This runner lives on
-      # the same Hostinger VPS (72.61.240.224) as the Notifier gateway
-      # itself, so the gateway is reachable at 127.0.0.1:3300 with no
-      # public ingress involved.
+      # The runner's own env holds no notifier settings. Both report steps call
+      # scripts/deploy/notify-deploy-failure.sh, which reads the key from the
+      # server's notifier env file and posts to the gateway on this box
+      # (127.0.0.1:3300, no public ingress).
       - name: Report owner on deploy failure or cancellation
         # #621: `failure()` is FALSE for a CANCELLED job, so every step in this
         # workflow whose intent is "this deploy did not complete" must also test
@@ -658,6 +654,9 @@ jobs:
               GATE_REASON="$(tail -n 1 "$LOG_FILE" || true)"
             fi
           fi
+
+          # A single huge log line would overflow the argument list and send nothing.
+          GATE_REASON="${GATE_REASON:0:1000}"
 
           # T-425: the Notifier page above is one-shot - it says nothing once it
           # scrolls off, even if the deploy is STILL broken hours later (the

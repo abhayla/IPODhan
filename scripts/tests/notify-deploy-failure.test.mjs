@@ -38,7 +38,7 @@ function reportStep(name, outcome) {
   });
 }
 
-async function run(script, { envFile, status = 202 } = {}) {
+async function run(script, { envFile, status = 202, log } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'notify-deploy-'));
   const posts = [];
   const server = createServer((req, res) => {
@@ -52,6 +52,8 @@ async function run(script, { envFile, status = 202 } = {}) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const notifierEnv = join(dir, 'notifier.env');
   if (envFile !== null) writeFileSync(notifierEnv, envFile ?? 'NOTIFIER_KEY_IPODHAN=test-key\n');
+  const logFile = '/tmp/ipodhan-deploy-4242.log';
+  if (log !== undefined) writeFileSync(logFile, log);
   // Only what a self-hosted runner has: no NOTIFIER_URL, no NOTIFIER_KEY.
   const child = spawn('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
     cwd: ROOT,
@@ -70,6 +72,7 @@ async function run(script, { envFile, status = 202 } = {}) {
   const code = await new Promise((r) => child.on('close', r));
   server.close();
   rmSync(dir, { recursive: true, force: true });
+  if (log !== undefined) rmSync(logFile, { force: true });
   return { code, out, posts };
 }
 
@@ -111,4 +114,24 @@ test('a refusal from the Notifier is shown as an annotation with its status', as
   const r = await run(reportStep(DEPLOY_STEP, 'failure'), { status: 401 });
   assert.equal(r.code, 0, r.out);
   assert.match(r.out, /::warning::.*401/);
+});
+
+test('a very long last log line still sends the alert', async () => {
+  const r = await run(reportStep(DEPLOY_STEP, 'failure'), { log: `${'x'.repeat(200000)}\n` });
+  assert.equal(r.code, 0, r.out.slice(0, 500));
+  assert.equal(r.posts.length, 1, r.out.slice(0, 500));
+  assert.ok(r.posts[0].body.body.length < 2000);
+});
+
+test('an env file line that fails to load neither stops the alert nor prints part of a secret', async () => {
+  const envFile = 'OTHER=ab$zzz9secret\nSPACED=one two9secret\nNOTIFIER_KEY_IPODHAN=test-key\n';
+  const r = await run(reportStep(DEPLOY_STEP, 'failure'), { envFile });
+  assert.equal(r.posts.length, 1, r.out);
+  assert.doesNotMatch(r.out, /zzz9|9secret/);
+});
+
+test('a key file with Windows line endings still sends the exact key', async () => {
+  const r = await run(reportStep(DEPLOY_STEP, 'failure'), { envFile: 'NOTIFIER_KEY_IPODHAN=test-key\r\n' });
+  assert.equal(r.posts.length, 1, r.out);
+  assert.equal(r.posts[0].key, 'test-key');
 });
