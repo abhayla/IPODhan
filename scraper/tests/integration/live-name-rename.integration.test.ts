@@ -192,6 +192,57 @@ for (const t of ['MB', 'NSE', 'BSE'] as H.Type[]) describe(t, () => {
       }
     }
 
+    // Row E-renamed-page-close-date-unflagged: accepted on the same open date and band, so a moved closing date leaves a notice.
+    const notices = async (ipo: H.Ipo) => (await env.db.select().from(env.schema.auditLogs))
+      .filter((a) => a.actionType === 'Close Date Under Another Name' && a.ipoId === ipo.id);
+
+    for (const sameNumbers of [true, false]) {
+      it(`${s}: renamed page, a third name (${sameNumbers ? 'same' : 'its own'} exchange numbers) with the same open date and band moves the closing date: one notice`, async () => {
+        const ipo = await H.seedIpo(env, t);
+        await feed(s, ipo);
+        await adminRename(ipo, 1);
+        const before = (await page(ipo)).closeDate;
+        const third = intruder(ipo, sameNumbers);
+        for (let cycle = 0; cycle < 2; cycle++) await feed(s, third, { close: H.day(5) });
+        // A second BSE issue number is a key contradiction: held whole (OD-85), so nothing moves.
+        if (s === 'BSE' && !sameNumbers) {
+          expect([(await page(ipo)).closeDate, await flagsFor(ipo), await notices(ipo)]).toEqual([before, 1, []]);
+          return;
+        }
+        const [notice, ...rest] = await notices(ipo);
+        expect(rest).toEqual([]);
+        expect([notice.fieldName, notice.oldValue, notice.newValue, (notice.details as { incoming: { companyName: string } }).incoming.companyName])
+          .toEqual(['closeDate', before, H.day(5), third.name]);
+        expect((await page(ipo)).closeDate).toBe(H.day(5));
+        expect(await flagsFor(ipo)).toBe(0);
+      });
+    }
+
+    it(`${s}: renamed page, a third name with the stored closing date: no notice`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      await adminRename(ipo, 1);
+      await feed(s, intruder(ipo, true));
+      expect(await notices(ipo)).toEqual([]);
+    });
+
+    it(`${s}: renamed page, the IPO's own record under its first name moves the closing date: saved, no notice`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      await adminRename(ipo, 2);
+      await feed(s, ipo, { close: H.day(5) });
+      expect((await page(ipo)).closeDate).toBe(H.day(5));
+      expect(await notices(ipo)).toEqual([]);
+    });
+
+    it(`${s}: the company's own record moves the closing date: saved, no notice`, async () => {
+      const ipo = await H.seedIpo(env, t);
+      await feed(s, ipo);
+      await feed(s, ipo, { close: H.day(5) });
+      expect((await page(ipo)).closeDate).toBe(H.day(5));
+      expect(await notices(ipo)).toEqual([]);
+    });
+
     it(`${s}: Ltd for Limited is the same company and is accepted`, async () => {
       const ipo = await H.seedIpo(env, t);
       const flagged = await holds();
