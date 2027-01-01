@@ -823,6 +823,8 @@ export async function scrapeBSEViaAPI(): Promise<BSEApiScrapeResult> {
       const detail = asArray<BSEDetailRow>(detailJson)[0];
       if (!detail) {
         logger.warn({ ipoNo: row.IPO_NO, name: row.Scrip_name }, 'BSE detail empty — skipping');
+        // An error, so a board that lists issues is never taken for a quiet day.
+        result.errors.push(`IPO_NO=${row.IPO_NO} ${row.Scrip_name}: BSE detail is empty`);
         continue;
       }
       const ipo = mapBSEToScrapedIPO(row, detail);

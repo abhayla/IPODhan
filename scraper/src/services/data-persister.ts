@@ -1456,16 +1456,17 @@ export function resolveIposWriteTx(
 async function updateReportingHolds(
   repo: {
     update: (id: string, data: any) => Promise<unknown>;
-    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean; claim?: WriteClaim; omitKept?: OmitKeptValues }) => Promise<{ dropped: string[] }>;
+    updateReportingHolds?: (id: string, data: any, options?: { inTx?: UpsertIpoOptions['inIposWriteTx']; skipWinnerCompare?: boolean; claim?: WriteClaim; omitKept?: OmitKeptValues; writeTogether?: readonly string[] }) => Promise<{ dropped: string[] }>;
   },
   id: string,
   data: Record<string, unknown>,
   inTx?: UpsertIpoOptions['inIposWriteTx'],
   claim?: WriteClaim,
-  omitKept?: OmitKeptValues
+  omitKept?: OmitKeptValues,
+  writeTogether?: readonly string[]
 ): Promise<string[]> {
   if (typeof repo.updateReportingHolds === 'function') {
-    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true, ...(claim ? { claim } : {}), ...(omitKept ? { omitKept } : {}) })).dropped;
+    return (await repo.updateReportingHolds(id, data, { ...(inTx ? { inTx } : {}), skipWinnerCompare: true, ...(claim ? { claim } : {}), ...(omitKept ? { omitKept } : {}), ...(writeTogether ? { writeTogether } : {}) })).dropped;
   }
   // Fail closed: a caller that needs work inside the write transaction must never get a write without it.
   if (inTx) throw new Error('upsertIPO: inIposWriteTx needs a repository with updateReportingHolds (no transactional write available)');
@@ -2234,7 +2235,8 @@ async function upsertIPOInScope(
                 finalData,
                 resolveIposWriteTx(ipoRepository as never, existingIPO.id, finalData, existingIPO as any, options?.inIposWriteTx),
                 { source, evidence: options?.evidence },
-                keptValuesOmitter(existingIPO as never)
+                keptValuesOmitter(existingIPO as never),
+                consolidationResult.writeTogether
               );
             }
 

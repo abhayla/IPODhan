@@ -400,9 +400,13 @@ export abstract class BaseScraperOrchestrator<TIPO, TSubscription = any> {
       // would otherwise mask it downstream) and compare against the 7-day
       // rolling baseline. Best-effort, non-fatal — never allowed to fail the
       // scrape itself (non-fatal-side-effects.md).
+      // A confirmed empty list is a quiet day, not a broken selector; it also stays
+      // out of the baseline so quiet days do not teach it that zero rows is normal.
       try {
-        const sample = computeBlankFieldStats(scrapedData.ipos as unknown as Array<Record<string, unknown>>);
-        await evaluateAndRecordDegradation(this.redis, scraperName, sample);
+        if (!(scrapedData.confirmedEmpty && scrapedData.ipos.length === 0)) {
+          const sample = computeBlankFieldStats(scrapedData.ipos as unknown as Array<Record<string, unknown>>);
+          await evaluateAndRecordDegradation(this.redis, scraperName, sample);
+        }
       } catch (error) {
         logger.warn(
           { scraperName, error: error instanceof Error ? error.message : String(error) },

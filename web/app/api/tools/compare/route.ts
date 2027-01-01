@@ -27,6 +27,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db/index';
 import { getRedisClient } from '@/lib/cache/redis-client';
 import { IPORepository } from '@/lib/repositories/ipo-repository';
+import { subscriptionReadingAsAt } from '@/lib/services/live-metrics-service';
 import { SubscriptionRepository } from '@/lib/repositories/subscription-repository';
 import { FinancialDataRepository } from '@/lib/repositories/financial-data-repository';
 import { gateFinancialData, gateStatements } from '@ipodhan/shared/utils/final-figures';
@@ -134,6 +135,12 @@ async function fetchIPOComparisonData(
   // The P/E is computed now, so the year named beside it is the computed one.
   const periodYears = { ...financialData?.periodYears, peRatio: valuation.peFiscalYear };
 
+  // The time is stated only when the total shown is the reading's own total.
+  const subscriptionAsAt =
+    num(latestSubscription?.totalSubscription) === null
+      ? null
+      : await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate);
+
   // Build comparison object
   const comparison: IPOComparison = {
     slug: ipo.slug,
@@ -153,6 +160,7 @@ async function fetchIPOComparisonData(
       nii: num(latestSubscription?.niiSubscription) ?? num(ipo.subscriptionHni),
       retail: num(latestSubscription?.retailSubscription) ?? num(ipo.subscriptionRetail),
       total: num(latestSubscription?.totalSubscription) ?? num(ipo.subscriptionTotal),
+      asAt: subscriptionAsAt,
     },
     financials: {
       peRatio: valuation.peRatio,

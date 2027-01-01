@@ -16,12 +16,8 @@ test.describe('Compare IPOs - Comprehensive Testing', () => {
 
   test.describe('Page Discovery and Initial Load', () => {
     test('should load the Compare IPOs page successfully', async ({ page }) => {
-      await expect(page).toHaveTitle(/compare/i);
-      await page.screenshot({ path: 'test-screenshots/compare-ipos-initial-load.png', fullPage: true });
-
-      const heading = await page.locator('h1').first().textContent();
-      console.log('Page heading:', heading);
-      expect(heading?.toLowerCase()).toContain('comparison');
+      await expect(page).toHaveTitle(/IPO Comparison/);
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText('IPO Comparison Tool');
     });
 
     test('should display main UI elements', async ({ page }) => {

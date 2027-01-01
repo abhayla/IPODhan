@@ -622,7 +622,7 @@ export class DataConsolidationOrchestrator {
             ...consolidatedIPOData,
             updatedAt: new Date(),
           },
-          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>), ...(options?.evidence ? { claim: { source, evidence: options.evidence } } : {}) }
+          { honourProtection: { source }, onIdentifierRefused, door: isDocument ? 'ipo-repository.update:merge-document' : 'ipo-repository.update:merge', omitKept: keptValuesOmitter(existingIPO as unknown as Record<string, unknown>), writeTogether: consolidationResult.writeTogether, ...(options?.evidence ? { claim: { source, evidence: options.evidence } } : {}) }
         );
         repositoryDropped = dropped;
         refusedGateFields = [...refusedGateFields, ...gateDropped];

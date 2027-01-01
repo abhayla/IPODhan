@@ -289,3 +289,31 @@ describe('unit and identifier guards (review round 1, MINORs)', () => {
     expect(await ask('runwal', 'ipos', 'isin', html)).toEqual({ outcome: 'CHECK_FAILED', reason: `FAILED_VALIDATION: ${reason}` });
   });
 });
+
+// E-late-chittorgarh-date: a refused read writes nothing, so the stored date stays.
+describe.each([
+  ['vishal', VISHAL],
+  ['dove', DOVE],
+] as const)('refund and credit dates that cannot be right (%s)', (ipo, html) => {
+  const askWith = (field: string, dates: { closeDate: string; allotmentDate?: string }) =>
+    buildChittorgarhFetcher(
+      {
+        ipoRepository: { findById: vi.fn().mockResolvedValue({ companyName: COMPANY[ipo], ...dates }) } as any,
+        isChittorgarhCapable: () => true,
+        fetchDetailHtml: vi.fn().mockResolvedValue(html),
+      },
+      new ChittorgarhFieldFetcherState()
+    )(IPO_ID, 'ipo_details', '', field);
+
+  it.each(['initiation_of_refunds_date', 'credit_of_shares_date'])('%s', async (field) => {
+    expect(await askWith(field, { closeDate: '2099-01-01' })).toMatchObject({
+      outcome: 'CHECK_FAILED',
+      reason: expect.stringMatching(/^FAILED_VALIDATION: .*is not after close 2099-01-01/),
+    });
+    expect(await askWith(field, { closeDate: '2000-01-01', allotmentDate: '2099-01-01' })).toMatchObject({
+      outcome: 'CHECK_FAILED',
+      reason: expect.stringContaining('is before allotment 2099-01-01'),
+    });
+    expect(await askWith(field, { closeDate: '2000-01-01', allotmentDate: '2000-01-03' })).toMatchObject({ outcome: 'SUPPLIED' });
+  });
+});

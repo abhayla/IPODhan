@@ -21,9 +21,6 @@ test.describe('Search Functionality', () => {
     // Type search query
     await searchInput.fill('reliance');
 
-    // Wait for debounce (300ms) + network request
-    await page.waitForTimeout(400);
-
     // Verify URL updated with search param
     await expect(page).toHaveURL(/search=reliance/);
 
@@ -36,7 +33,6 @@ test.describe('Search Functionality', () => {
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
 
     await searchInput.fill('technology');
-    await page.waitForTimeout(400);
 
     await expect(page).toHaveURL(/search=technology/);
   });
@@ -45,7 +41,8 @@ test.describe('Search Functionality', () => {
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
 
     await searchInput.fill('tech');
-    await page.waitForTimeout(400);
+    // The address follows the typing after a debounce and a server round trip
+    await expect(page).toHaveURL(/search=tech/);
 
     // Check for highlighted text (mark elements)
     const highlights = page.locator('mark');
@@ -77,7 +74,6 @@ test.describe('Search Functionality', () => {
 
     // Perform a search
     await searchInput.fill('reliance');
-    await page.waitForTimeout(400);
     await expect(page).toHaveURL(/search=reliance/);
 
     // Click clear button
@@ -116,7 +112,6 @@ test.describe('Search Functionality', () => {
 
     // Search for something unlikely to exist
     await searchInput.fill('zzzzz12345nonexistent');
-    await page.waitForTimeout(400);
 
     // Check for no results message
     const noResults = page.locator('[data-testid="no-results"]');
@@ -129,7 +124,6 @@ test.describe('Search Functionality', () => {
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
 
     await searchInput.fill('tech');
-    await page.waitForTimeout(400);
 
     await expect(page).toHaveURL(/search=tech/);
 
@@ -156,7 +150,6 @@ test.describe('Search Functionality', () => {
     // Then apply search
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
     await searchInput.fill('tech');
-    await page.waitForTimeout(400);
 
     // URL should contain both params (the page change takes a server round trip)
     await expect(page).toHaveURL(/search=tech/);
@@ -168,7 +161,6 @@ test.describe('Search Functionality', () => {
 
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
     await searchInput.fill('test');
-    await page.waitForTimeout(400);
 
     // URL should have page=1
     await expect(page).toHaveURL(/page=1/);
@@ -222,7 +214,6 @@ test.describe('Search Functionality', () => {
 
     // Click on recent search
     await page.getByText('reliance').click();
-    await page.waitForTimeout(300);
 
     // Should populate input and trigger search
     await expect(searchInput).toHaveValue('reliance');
@@ -261,7 +252,6 @@ test.describe('Search Functionality', () => {
     const searchInput = page.locator('input[aria-label="Search IPOs by company or sector"]');
 
     await searchInput.fill('Company (India) Ltd.');
-    await page.waitForTimeout(400);
 
     // Should not crash and should update URL
     await expect(page).toHaveURL(/search=Company/);
@@ -272,7 +262,8 @@ test.describe('Search Functionality', () => {
 
     // Perform search
     await searchInput.fill('tech');
-    await page.waitForTimeout(400);
+    // The address follows the typing after a debounce and a server round trip
+    await expect(page).toHaveURL(/search=tech/);
 
     // Navigate to different page
     await page.goto('/dashboard');
@@ -331,7 +322,6 @@ test.describe('Search Functionality', () => {
     await expect(searchInput).toBeVisible();
 
     await searchInput.fill('tech');
-    await page.waitForTimeout(400);
 
     await expect(page).toHaveURL(/search=tech/);
   });
@@ -348,7 +338,6 @@ test.describe('Search Functionality', () => {
     await page.waitForTimeout(100);
 
     await searchInput.fill('test2');
-    await page.waitForTimeout(400);
 
     await expect(searchInput).toHaveValue('test2');
     await expect(page).toHaveURL(/search=test2/);

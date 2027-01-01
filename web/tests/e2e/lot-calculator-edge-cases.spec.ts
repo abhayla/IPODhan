@@ -110,8 +110,7 @@ async function getValidationError(page: Page): Promise<string | null> {
  * Check if results are displayed
  */
 async function hasResults(page: Page): Promise<boolean> {
-  const resultsCard = page.locator('.rounded-lg.border.bg-accent\\/50');
-  return await resultsCard.count() > 0;
+  return (await page.getByText('Number of Lots', { exact: true }).count()) > 0;
 }
 
 /**
@@ -334,14 +333,8 @@ test.describe('Lot Calculator - Comprehensive Edge Case Testing', () => {
 
       await takeScreenshot(page, '2g-below-minimum');
 
-      // Should show error about minimum investment
-      const error = await getValidationError(page);
-      expect(error).toBeTruthy();
-      expect(error?.toLowerCase()).toContain('minimum');
-
-      // Or show 0 lots with message
-      const noLotsMessage = await page.locator('text=/too low/i').textContent();
-      expect(error || noLotsMessage).toBeTruthy();
+      await expect(page.locator('p.text-destructive')).toHaveText(/^Minimum investment is ₹[\d,]+ \(\d+ lots?\)$/);
+      await expect(page.getByText('Number of Lots', { exact: true })).toHaveCount(0);
     });
 
     test('2H. Exactly divisible amount', async ({ page }) => {
@@ -524,19 +517,16 @@ test.describe('Lot Calculator - Comprehensive Edge Case Testing', () => {
     test('4D. Validation messages clear when fixed', async ({ page }) => {
       await selectIPO(page, 0);
 
-      // Enter invalid amount
-      await enterInvestmentAmount(page, '0');
+      // Below the minimum: the message names the smallest amount that works
+      await enterInvestmentAmount(page, '100');
+      const message = page.locator('p.text-destructive');
+      await expect(message).toHaveText(/^Minimum investment is ₹/);
+      const minimum = (await message.innerText()).split('(')[0].replace(/\D/g, '');
 
-      // Should have error
-      let error = await getValidationError(page);
-      expect(error).toBeTruthy();
+      await enterInvestmentAmount(page, minimum);
 
-      // Fix the amount
-      await enterInvestmentAmount(page, '15000');
-
-      // Error should clear
-      error = await getValidationError(page);
-      expect(error).toBeNull();
+      await expect(message).toHaveCount(0);
+      await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
 
       await takeScreenshot(page, '4d-error-clearing');
     });
@@ -835,13 +825,8 @@ test.describe('Lot Calculator - Comprehensive Edge Case Testing', () => {
 
       await navigateToCalculator(page);
 
-      // Should show error message
-      const errorAlert = await page.locator('.alert-destructive, [role="alert"]').textContent();
-      console.log('API error message:', errorAlert);
-
+      await expect(page.getByRole('alert').filter({ hasText: 'Failed to fetch IPO data' })).toBeVisible();
       await takeScreenshot(page, '8b-api-error');
-
-      expect(errorAlert).toBeTruthy();
     });
   });
 

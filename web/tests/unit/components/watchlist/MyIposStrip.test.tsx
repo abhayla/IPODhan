@@ -24,6 +24,10 @@ describe('cardDetail', () => {
     expect(cardDetail(c)).toBe('18 Dec to 22 Dec · 3.46x subscribed');
     expect(cardDetail({ ...c, openDate: null, totalSubscription: null })).toBeNull();
   });
+  it('states when a figure that can still change was read, and claims no time without one', () => {
+    expect(cardDetail({ ...c, totalSubscriptionAsAt: '2026-12-21T11:30:00Z' })).toBe('18 Dec to 22 Dec · 3.46x subscribed as at 5:00 PM, 21 Dec');
+    expect(cardDetail({ ...c, totalSubscriptionAsAt: null })).toBe('18 Dec to 22 Dec · 3.46x subscribed');
+  });
   it('shows the listing date for a listed IPO', () => {
     expect(cardDetail({ ...c, status: 'LISTED', listingDate: '2025-01-10' })).toBe('Listed 10 Jan');
   });

@@ -138,3 +138,15 @@ describe('IPOTimelineWidget Today row', () => {
     expect(stepsOf(container)).not.toContain('today');
   });
 });
+
+describe('IPOTimelineWidget footnote', () => {
+  const note = (props: Record<string, unknown>) =>
+    renderToString(<IPOTimelineWidget ipo={base as never} {...props} />);
+  it('does not send the reader to a DRHP/RHP the page does not show', () => {
+    expect(note({ hasOfferDocument: false })).toContain('All dates are tentative');
+    expect(note({ hasOfferDocument: false })).not.toContain('DRHP/RHP');
+  });
+  it('keeps the pointer when the page shows one', () => {
+    expect(note({})).toContain('refer to the DRHP/RHP');
+  });
+});

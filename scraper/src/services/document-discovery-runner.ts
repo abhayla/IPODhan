@@ -88,6 +88,7 @@ import {
   parseCompanyHostLinks,
   companyInvestorUrls,
   extractVerifierLinks,
+  pageDataDraftCoverIs,
   extractThirdPartyCopyLinks,
   thirdPartyCopyCoverIs,
   extractWebsiteFromCoverText,
@@ -167,6 +168,7 @@ export const SEBI_HEADERS = {
 /** W-27: extra paged POSTs `trySebi` will attempt after an unmatched search,
  * on top of the page-1 GET and the search POST — see `fetchSebiListingRows`. */
 const SEBI_MAX_SEARCH_PAGES = 6;
+const PAGE_DATA_TITLE_REFUSAL = 'rejected:page_data_title_not_draft';
 
 /** Generic page fetch for an issuer host or the verifier. */
 const BROWSER_PAGE_HEADERS = {
@@ -1543,7 +1545,8 @@ export class DocumentDiscoveryRunner {
     seenBySha: Map<string, { documentId: string; docType: DocumentType }>,
     viaVerifier = false,
     requireCompanyCheck = false,
-    thirdPartyCopy = false
+    thirdPartyCopy = false,
+    typedByPageField = false
   ): Promise<{ documentId: string; bytes: number; storedType: DocumentType } | null> {
     if (await this.isHeldEarlierDocument(candidate, ipo, docType, attempts)) return null;
     const verdict = await this.fetchAndVerify(candidate, ipo, attempts, docType);
@@ -1620,6 +1623,13 @@ export class DocumentDiscoveryRunner {
     // OD-375: a copy's type comes from a page field name, so its own cover title must say the same; a zip is refused.
     if (thirdPartyCopy && (verdict.zipMember || !thirdPartyCopyCoverIs(cover.usable ? (cover.text ?? '') : '', docType))) {
       attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: 'rejected:copy_cover_title_differs', url: candidate.url, sha256: verdict.sha256 });
+      return null;
+    }
+
+    // A page-data field name is no proof of the type: the file's own title must say it is a draft.
+    if (typedByPageField && (storedType !== 'DRHP' || !cover.usable || !pageDataDraftCoverIs(cover.text ?? ''))) {
+      attempts.push({ source: candidate.source, http: 200, ms: 0, outcome: PAGE_DATA_TITLE_REFUSAL, url: candidate.url, sha256: verdict.sha256 });
+      logger.warn({ ipoId: ipo.id, url: candidate.url, storedType, coverReadable: cover.usable === true }, 'Page-data DRHP link refused: page 1 does not say it is a draft');
       return null;
     }
 
@@ -2388,6 +2398,7 @@ export class DocumentDiscoveryRunner {
 
     let anyLinkFailed = false;
     let cinRefused = false;
+    let titleRefused = false;
     for (const link of links) {
       triedUrls.add(link.url);
       const source = sourceOfDocumentUrl(link.url);
@@ -2397,7 +2408,10 @@ export class DocumentDiscoveryRunner {
         docType,
         attempts,
         seenBySha,
-        true
+        true,
+        false,
+        false,
+        link.typedByPageField
       );
       if (stored) {
         rungs.push('VERIFIER:found_via_corrected_link');
@@ -2410,6 +2424,11 @@ export class DocumentDiscoveryRunner {
         cinRefused = true;
         continue;
       }
+      // Same for a page-data link whose title is not a draft's: those bytes are final, not an outage.
+      if (attempts.some((a) => a.url === link.url && a.outcome === PAGE_DATA_TITLE_REFUSAL)) {
+        titleRefused = true;
+        continue;
+      }
       // The verifier pointed at an exchange URL and that download failed. The
       // filing exists; we could not fetch it.
       anyLinkFailed = true;
@@ -2420,7 +2439,9 @@ export class DocumentDiscoveryRunner {
         ? 'VERIFIER:failed:corrected_link_failed'
         : cinRefused
           ? 'VERIFIER:refused:identity_cin_mismatch'
-          : 'VERIFIER:no_new_link'
+          : titleRefused
+            ? 'VERIFIER:refused:page_data_title'
+            : 'VERIFIER:no_new_link'
     );
     return anyLinkFailed
       ? failed('the verifier pointed at an exchange URL that would not download')

@@ -22,6 +22,7 @@ import {
   redisTimestamp,
   NEW_CONFLICT_OVERLAP_MS,
   DIGEST_AUDIT_OVERLAP_MS,
+  dbAuditEventsLoader,
   redisSentAuditIds,
   DIGEST_MAX_CARRIED,
   publicBaseUrl,
@@ -1081,5 +1082,16 @@ describe('the whole body stays at 3,800 characters or less and nothing left out 
     expect(bodies[0]).not.toContain('Withdrawn job failed');
     for (const n of names) expect(bodies.filter((b) => b.includes(`- ${n} job failed`))).toHaveLength(1);
     expect(bodies[1]).toContain('- Withdrawn job failed');
+  });
+});
+
+describe('a closing date carried by a record under another name (requirement 3.2)', () => {
+  it('is read from the audit log into a digest line that names the record and both dates', async () => {
+    const db = { execute: async () => ({ rows: [{ audit_id: 'a1', at: '2026-09-29 02:00:00', action_type: 'Close Date Under Another Name',
+      ipo_id: 'i1', table_name: 'ipos', field_name: 'closeDate', old_value: '2026-10-01', new_value: '2026-10-05',
+      record_name: 'Third Name Limited', slug: 'renamed-ltd', company_name: 'Renamed Ltd', status: 'OPEN' }] }) };
+    const events = await dbAuditEventsLoader(db as never)(new Date('2026-09-28T00:00:00.000Z'));
+    const { body } = buildAdminDigest([], events, { env: 'staging', day: '2026-09-29' });
+    expect(body).toContain('another closing date, check the date (Third Name Limited: 2026-10-05, the page had 2026-10-01)');
   });
 });

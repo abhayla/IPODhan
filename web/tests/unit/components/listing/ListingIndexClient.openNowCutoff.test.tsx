@@ -51,3 +51,30 @@ describe('Open now stat follows the cut-off', () => {
     expect(after.rows).toBe(0);
   });
 });
+
+describe('open list reading time (requirement 10.10)', () => {
+  beforeEach(() => {
+    (useRouter as unknown as ReturnType<typeof vi.fn>).mockReturnValue({ push: vi.fn(), replace: vi.fn() });
+    (usePathname as unknown as ReturnType<typeof vi.fn>).mockReturnValue('/mainboard-ipos');
+    vi.mocked(useAdminSession).mockReturnValue({ isAdmin: false, loading: false });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-15T06:00:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const show = (subscriptionAsAt: string | null) =>
+    render(
+      <ListingIndexClient segmentLabel="Mainboard" data={data} allTimeTotal={1} gainsMap={{}} initialYear={2026} asOf="2026-12-15T06:00:00Z"
+        liveMetricsMap={{ a: { totalSubscription: 8.51, subscriptionAsAt } }} />
+    );
+
+  it('states when the figure was read', () => {
+    show('2026-12-15T05:30:00.000Z');
+    expect(screen.getAllByText('As at 11:00 AM, 15 Dec').length).toBeGreaterThan(0);
+  });
+
+  it('claims no time when none is given', () => {
+    show(null);
+    expect(screen.queryByText(/As at \d/)).not.toBeInTheDocument();
+  });
+});

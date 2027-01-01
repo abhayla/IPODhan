@@ -7,6 +7,35 @@
  */
 
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/** Server-rendered controls ignore clicks until React has attached to them. */
+async function waitForHydration(page: Page, selector: string) {
+  await page.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps'));
+  }, selector);
+}
+
+const HUB_SECTIONS = ['upcoming', 'open', 'closed', 'listed'] as const;
+
+/** The six tiles above the tables, each with a value. */
+async function expectHubTiles(page: Page) {
+  const labels = ['Total IPOs', 'Open now', 'Upcoming', /^Listed \d{4}$/, 'Avg listing gain', 'Raised (₹ Cr)'];
+  for (const label of labels) {
+    const name = page.locator('main div.text-xs.truncate', {
+      hasText: typeof label === 'string' ? new RegExp(`^${label.replace(/[()]/g, '\\$&')}$`) : label,
+    });
+    await expect(name).toBeVisible();
+    await expect(name.locator('xpath=following-sibling::div')).toHaveText(/\d|—/);
+  }
+}
+
+async function openHeaderMenu(page: Page, label: string) {
+  await waitForHydration(page, 'header nav button');
+  await page.getByRole('button', { name: label }).hover();
+  await expect(page.getByRole('button', { name: label })).toHaveAttribute('aria-expanded', 'true');
+}
 
 test.describe('Mainboard Landing Page E2E Tests', () => {
   test.beforeEach(async ({ page }) => {
@@ -48,66 +77,50 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
   // ==================== TEST: Summary Metrics Section ====================
 
   test('should display summary metrics section with 6 cards', async ({ page }) => {
-    // Assert - Summary metrics section exists
-    const metricsSection = page.locator('text=Total Mainboard IPOs').first();
-    await expect(metricsSection).toBeVisible();
-
-    // Assert - All 6 metric card titles visible
-    await expect(page.locator('text=Total Mainboard IPOs')).toBeVisible();
-    await expect(page.locator('text=Listed in Gain')).toBeVisible();
-    await expect(page.locator('text=Listed in Loss')).toBeVisible();
-    await expect(page.locator('text=Upcoming & OnGoing')).toBeVisible();
-    await expect(page.locator('text=Gain (All Over Time)')).toBeVisible();
-    await expect(page.locator('text=Loss (All Over Time)')).toBeVisible();
+    await expectHubTiles(page);
   });
 
   // ==================== TEST: Content Sections ====================
 
   test('should display all 6 content sections', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Assert - All section headers visible
-    await expect(page.locator('h2:has-text("Current IPOs")')).toBeVisible();
-    await expect(page.locator('h2:has-text("Upcoming IPOs")')).toBeVisible();
-    await expect(page.locator('h2:has-text("Recently Listed IPOs")')).toBeVisible();
-    await expect(page.locator('h2:has-text("IPO Reviews & Analysis")')).toBeVisible();
-    await expect(page.locator('h2:has-text("Performance Highlights")')).toBeVisible();
-    await expect(page.locator('h2:has-text("Subscription Status")')).toBeVisible();
+    // The hub has four status sections today; each has its heading, count and table or empty note.
+    for (const key of HUB_SECTIONS) {
+      const section = page.locator(`section#${key}`);
+      await expect(section.getByRole('heading', { level: 2 })).toHaveText(
+        new RegExp(`^${key} Mainboard IPOs\\s*\\d+$`, 'i')
+      );
+      await expect(section.locator('table, :text-matches("^No .*Mainboard IPOs")').first()).toBeVisible();
+    }
+    await expect(page.locator('section#open th', { hasText: 'Sub.' })).toBeVisible();
   });
 
   test('should display "View All" links for all content sections', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Assert - View All links exist (at least 6)
-    const viewAllLinks = page.locator('a:has-text("View All")');
-    const count = await viewAllLinks.count();
-    expect(count).toBeGreaterThanOrEqual(6);
+    // One jump link per section, carrying the same count as the section heading.
+    const nav = page.getByRole('navigation', { name: 'Mainboard IPO sections' });
+    await expect(nav.getByRole('link')).toHaveCount(HUB_SECTIONS.length);
+    for (const key of HUB_SECTIONS) {
+      const link = nav.locator(`a[href="#${key}"]`);
+      const count = await link.locator('span').innerText();
+      await expect(page.locator(`#${key}-heading span`)).toHaveText(count);
+    }
   });
 
   // ==================== TEST: Navigation Cards ====================
 
   test('should display all 4 navigation cards', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Assert - All 4 navigation card titles visible
-    await expect(page.locator('text=Performance Tracker')).toBeVisible();
-    await expect(page.locator('text=IPO Prospectus')).toBeVisible();
-    await expect(page.locator('text=IPO Calendar')).toBeVisible();
-    await expect(page.locator('text=IPO Reviews & Analysis')).toBeVisible();
+    // The hub's four companion pages are offered in the header's Mainboard menu.
+    await openHeaderMenu(page, 'Mainboard IPOs');
+    for (const name of ['Listings', 'Performance Tracker', 'Prospectus', 'Calendar']) {
+      await expect(page.getByRole('link', { name: new RegExp(`Mainboard IPO ${name}`) })).toBeVisible();
+    }
   });
 
   test('should navigate to dedicated pages when clicking navigation cards', async ({ page }) => {
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
+    await openHeaderMenu(page, 'Mainboard IPOs');
+    await page.getByRole('link', { name: /Mainboard IPO Performance Tracker/ }).click();
 
-    // Click Performance Tracker card
-    await page.click('text=Performance Tracker');
-
-    // Assert - Navigate to performance tracker page
     await expect(page).toHaveURL(/\/mainboard-ipo-performance-tracker/);
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(/Performance/i);
   });
 
   // ==================== TEST: Detailed Table ====================
@@ -138,14 +151,12 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
   // ==================== TEST: Navigation ====================
 
   test('should navigate from header "Mainboard IPOs" link', async ({ page }) => {
-    // Navigate to home first
     await page.goto('/');
+    await openHeaderMenu(page, 'Mainboard IPOs');
+    await page.getByRole('link', { name: /Open Mainboard IPOs/ }).click();
 
-    // Click "Mainboard IPOs" in navigation
-    await page.click('text=Mainboard IPOs', { timeout: 10000 });
-
-    // Assert - Navigate to landing page
-    await expect(page).toHaveURL(/\/mainboard-ipos/);
+    await expect(page).toHaveURL(/\/mainboard-ipos#open$/);
+    await expect(page.locator('#open-heading')).toBeInViewport();
   });
 
   test('should show dropdown submenu on "Mainboard IPOs" hover', async ({ page }) => {
@@ -200,48 +211,31 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
   // ==================== TEST: Responsive Design ====================
 
   test('should display mobile card layout on small screens', async ({ page }) => {
-    // Set mobile viewport
     await page.setViewportSize({ width: 375, height: 667 });
 
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Assert - Page renders without layout issues
-    const metricsSection = page.locator('text=Total Mainboard IPOs');
-    await expect(metricsSection).toBeVisible();
-
-    // Assert - Cards stack vertically (single column)
-    // This is implicit in mobile layout, just check visibility
+    await expectHubTiles(page);
+    await expect(page.locator('#open-heading')).toBeVisible();
+    // Wide tables scroll inside their own box, never the page.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 
   test('should display desktop layout on large screens', async ({ page }) => {
-    // Set desktop viewport
     await page.setViewportSize({ width: 1920, height: 1080 });
 
-    // Wait for page to load
-    await page.waitForLoadState('networkidle');
-
-    // Assert - Page renders with all sections visible
-    await expect(page.locator('text=Total Mainboard IPOs')).toBeVisible();
-    await expect(page.locator('h2:has-text("Current IPOs")')).toBeVisible();
+    await expectHubTiles(page);
+    await expect(page.locator('section#open th', { hasText: 'Status' })).toBeVisible();
   });
 
   // ==================== TEST: Loading States ====================
 
   test('should show loading skeleton or state during initial load', async ({ page }) => {
-    // Start navigation but don't wait for load
-    const response = page.goto('/mainboard-ipos');
+    // The page is built on the server: the tiles are in the first HTML, with no loading state.
+    const response = await page.goto('/mainboard-ipos');
+    const html = await response!.text();
 
-    // Assert - Some loading indicator or skeleton (if implemented)
-    // This test may need adjustment based on actual loading UI
-    await page.waitForTimeout(100);
-
-    // Wait for complete load
-    await response;
-    await page.waitForLoadState('networkidle');
-
-    // Assert - Content eventually loads
-    await expect(page.locator('text=Total Mainboard IPOs')).toBeVisible();
+    expect(html).toContain('Total IPOs');
+    expect(html).not.toMatch(/Loading\.\.\./);
+    await expectHubTiles(page);
   });
 
   // ==================== TEST: Empty States ====================
@@ -343,29 +337,13 @@ test.describe('Mainboard Landing Page E2E Tests', () => {
   // ==================== TEST: Complete User Journey ====================
 
   test('complete user journey: Browse landing page and navigate to detail', async ({ page }) => {
-    // Step 1: Load landing page
-    await page.goto('/mainboard-ipos');
-    await page.waitForLoadState('networkidle');
+    await expectHubTiles(page);
 
-    // Step 2: Verify summary metrics visible
-    await expect(page.locator('text=Total Mainboard IPOs')).toBeVisible();
+    const link = page.locator('section#open tbody a[href^="/ipos/"]').first();
+    const href = await link.getAttribute('href');
+    await link.click();
 
-    // Step 3: Scroll through sections
-    await page.evaluate(() => window.scrollBy(0, 500));
-    await page.waitForTimeout(500);
-
-    // Step 4: Verify content sections visible
-    await expect(page.locator('h2:has-text("Current IPOs")')).toBeVisible();
-
-    // Step 5: Click on an IPO card (if available)
-    const ipoLinks = page.locator('a[href^="/ipos/"]');
-    const count = await ipoLinks.count();
-
-    if (count > 0) {
-      await ipoLinks.first().click();
-      await expect(page).toHaveURL(/\/ipos\//);
-    }
-
-    // Journey complete - user can browse and navigate successfully
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   });
 });

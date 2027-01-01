@@ -128,6 +128,7 @@ export default async function Home() {
                 closeDate: i.closeDate,
                 listingDate: i.listingDate,
                 totalSubscription: i.totalSubscription,
+                totalSubscriptionAsAt: i.totalSubscriptionAsAt,
               }))}
             />
             {/* Market pulse — data at pixel-1 (R24 #5) */}
