@@ -12,29 +12,28 @@ describe('OD-235 page link by ISIN when the folded names differ', () => {
   it('links a row whose name differs but whose ISIN and one-day-early window agree', () => {
     const [d] = plan([row()], [page()]);
     expect(d.verdict).toBe('LINK');
-    expect(d.reason).toContain('ISIN');
+    expect(d.score).toBeGreaterThanOrEqual(9);
     expect(d.page?.pageId).toBe('2525');
   });
   it('links on the same open day too', () => {
     expect(plan([row({ openDate: '2025-12-12', closeDate: '2025-12-16' })], [page()])[0].verdict).toBe('LINK');
   });
-  it('stays NO_NAME_MATCH when the row stores no ISIN', () => {
-    expect(plan([row({ isin: null })], [page()])[0].verdict).toBe('NO_NAME_MATCH');
+  it('is held when the row stores no ISIN and only the near name and window remain', () => {
+    expect(plan([row({ isin: null })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('stays NO_NAME_MATCH when the ISIN differs', () => {
-    expect(plan([row({ isin: 'INE000A01010' })], [page()])[0].verdict).toBe('NO_NAME_MATCH');
+  it('is held when the ISIN differs', () => {
+    expect(plan([row({ isin: 'INE000A01010' })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
   it('does not link a re-listed offering of the same ISIN whose window differs', () => {
-    expect(plan([row({ openDate: '2026-03-01', closeDate: '2026-03-04' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+    expect(plan([row({ openDate: '2026-03-01', closeDate: '2026-03-04' })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('ignores a malformed ISIN on either side', () => {
-    expect(plan([row({ isin: 'ICICI' })], [page({ isin: 'ICICI' })])[0].verdict).toBe('NO_NAME_MATCH');
+  it('reads only a well-formed ISIN', () => {
     expect(normalizeIsin(' ine346a01027 ')).toBe('INE346A01027');
     expect(normalizeIsin('x')).toBeNull();
   });
-  it('the name still decides first when a page carries the name', () => {
+  it('an equal ISIN outweighs a page that only carries the name', () => {
     const named = page({ pageId: '77', url: 'https://www.chittorgarh.com/ipo/x-ipo/77/', name: 'ICICI Prudential Asset Management Company Limited IPO', isin: null });
-    expect(plan([row()], [named, page()])[0].page?.pageId).toBe('77');
+    expect(plan([row()], [named, page()])[0].page?.pageId).toBe('2525');
   });
   it('links neither of two stored twins that reach the page by ISIN', () => {
     const v = plan([row(), row({ id: 'r2', slug: 'twin' })], [page()]).map((d) => d.verdict);
@@ -54,13 +53,13 @@ describe('OD-235 part 2: edge states named by the review (R-1850-W1, W2)', () =>
     const v = plan([nameRow, isinRow], [page()]).map((d) => d.verdict);
     expect(v).toEqual(['STORED_AMBIGUOUS', 'STORED_AMBIGUOUS']);
   });
-  it('the OD-211 close-date rescue does not run on the ISIN rung: an unwitnessed wrong open date stays OPEN_DATE_DIFFERS', () => {
+  it('OD-211 is a score input: an unwitnessed wrong open date with the exact close date and ISIN links', () => {
     const stale = row({ openDate: '2025-12-03', closeDate: '2025-12-16', openDateUnwitnessed: true });
     const [d] = plan([stale], [page()]);
-    expect(d.verdict).toBe('OPEN_DATE_DIFFERS');
-    expect(d.via).toBeUndefined();
+    expect(d.verdict).toBe('LINK');
+    expect(d.via).toBe('OD-211');
   });
-  it('the OD-211 rescue still runs on the name rung', () => {
+  it('the OD-211 rescue runs for a name match too', () => {
     const stale = row({ companyName: 'ICICI Prudential Asset Management (ICICI Prudential AMC)', openDate: '2025-12-03', closeDate: '2025-12-16', openDateUnwitnessed: true });
     const [d] = plan([stale], [page()]);
     expect(d.verdict).toBe('LINK');

@@ -60,6 +60,17 @@ describe('OD-187 closed-row reconcile step', () => {
     expect(logger.info.mock.calls[0][0]).toMatchObject({ reportRows: 60, linkedSlugs: ['a-ltd'] });
   });
 
+  it('the run record shows the chosen or held page score and the next one (requirement 3.8)', async () => {
+    pass.mockImplementationOnce(async (d) => {
+      const page = { pageId: '9' };
+      d.onDecision({ row: { slug: 'new-ltd', openDate: '2026-12-10' }, verdict: 'SCORE_HELD', page, score: 7, nextScore: 3 });
+      d.onDecision({ row: { slug: 'old-ltd', openDate: '2024-01-05' }, verdict: 'SCORE_HELD', page, score: 1, nextScore: 0 });
+      return linkResult();
+    });
+    const r = await runClosedRowReconcile(deps());
+    expect(r).toMatchObject({ pageLink: { linkScores: [{ slug: 'new-ltd', verdict: 'SCORE_HELD', pageId: '9', score: 7, next: 3 }] } });
+  });
+
   it('judges nothing against a short read of the list', async () => {
     const r = await runClosedRowReconcile(deps({ fetchReport: async () => records.slice(0, 10) }));
     expect(pass).not.toHaveBeenCalled();

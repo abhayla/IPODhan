@@ -3,33 +3,20 @@
 import { daysBetweenIso, judgeStoredLink, scoreLink, type IdentityRules, type LinkJudgement, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
 import { sql } from 'drizzle-orm';
 import { extractIsinFromDetailHtml, extractIssueSizeRupeesFromDetailHtml, parseTimelineDate, readTimelineDateTexts } from '../scrapers/chittorgarh-detail-fields.js';
-import { pageIdOfLink, windowsContradict, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
+import { pageIdOfLink, scorePageOf, subjectOf, windowsContradict, type ReportPage, type StoredRow } from './chittorgarh-page-link-plan.js';
 import { openDateUnwitnessedSql } from './open-date-witness.js';
 import type { LinkedPageDecision, LinkedPageVerdict } from './linked-page-check.js';
 import { UNSAFE_LINK_VERDICTS } from './unsafe-link-slugs.js';
 import { hasSecondSourceSql, loadIdentityRules, loadPageVerdicts, savePageVerdict, sqlRows, type IdentityDb } from './identity-db.js';
 import logger from '../utils/logger.js';
 
-export const subjectOf = (row: StoredRow): ScoreSubject => ({
-  name: row.companyName,
-  openDate: row.openDate,
-  closeDate: row.closeDate,
-  listingDate: row.listingDate,
-  isin: row.isin,
-  segment: row.segment,
-  issueSize: row.issueSize,
-  openDateUnwitnessed: row.openDateUnwitnessed === true && (row.status === 'CLOSED' || row.status === 'LISTED'),
-});
+export { scorePageOf, subjectOf };
 
 /** What a stored verdict was read against: the row's dates and link. */
 export function judgedRowKey(row: Pick<StoredRow, 'openDate' | 'closeDate' | 'listingDate' | 'verifierUrl'>): string {
   const day = (d: string | null | undefined) => d?.slice(0, 10) ?? '';
   return [day(row.openDate), day(row.closeDate), day(row.listingDate), pageIdOfLink(row.verifierUrl) ?? ''].join('|');
 }
-
-export const scorePageOf = (p: ReportPage): ScorePage => ({
-  name: p.name, altName: p.altName, openDate: p.openDate, closeDate: p.closeDate, listingDate: p.listingDate, isin: p.isin, issueSize: p.issueSize,
-});
 
 /** The facts a detail page prints about its own issue. Null = the page could not be read as an IPO page. */
 export function readDetailPage(html: string): ScorePage | null {

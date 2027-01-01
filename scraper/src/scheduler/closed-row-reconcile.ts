@@ -42,7 +42,7 @@ export const CLOSED_ROW_RECONCILE_MAX_ATTEMPTS_PER_DAY = 8;
 export const CLOSED_ROW_RECONCILE_MIN_GAP_SECONDS = 3 * 3600;
 const IST_OFFSET_MS = 330 * 60_000;
 /** Page link verdicts that need a person; NO_NAME_MATCH, ENDED and KEEP_HELD are routine and only counted. */
-const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'OPEN_DATE_DIFFERS', 'REPORT_AMBIGUOUS', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
+const LINK_REVIEW_VERDICTS: ReadonlySet<string> = new Set(['OTHER_LINK', 'KEY_ON_ROW', 'SCORE_HELD', 'STORED_AMBIGUOUS', 'PAGE_TAKEN']);
 /** First IST day the list window covers (reconcile lookback), as an ISO day. */
 function windowStartIso(today: string): string {
   return new Date(Date.parse(`${today}T00:00:00Z`) - CLOSED_ROW_RECONCILE_LOOKBACK_DAYS * 86_400_000).toISOString().slice(0, 10);
@@ -153,6 +153,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   }
   // R1: a row inside the list's window that no list name matches is named, not only counted (A10).
   const unmatchedInWindow: string[] = [];
+  // Requirement 3.8: the run record shows the chosen (or held) page's score and the next one's.
+  const linkScores: Array<{ slug: string; verdict: string; pageId: string; score: number; next: number | null }> = [];
   const link = await runPageLinkPass({
     today,
     db: deps.db,
@@ -162,6 +164,9 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
     boundBy: CLOSED_ROW_RECONCILE_JOB,
     fetchDetailHtml: deps.fetchDetailHtml,
     onDecision: (d) => {
+      if (d.page && d.score !== undefined && (d.verdict === 'LINK' || (d.row.openDate ?? '') >= windowStartIso(today))) {
+        linkScores.push({ slug: d.row.slug, verdict: d.verdict, pageId: d.page.pageId, score: d.score, next: d.nextScore ?? null });
+      }
       if (d.verdict === 'LINK' && d.via === 'OD-211') review.push(`${d.row.slug}:pageLink:LINK_OD211`);
       if (LINK_REVIEW_VERDICTS.has(d.verdict)) review.push(`${d.row.slug}:pageLink:${d.verdict}`);
       if (d.verdict === 'NO_NAME_MATCH' && d.row.openDate && d.row.openDate >= windowStartIso(today)) unmatchedInWindow.push(`${d.row.slug}:${d.row.openDate}`);
@@ -177,9 +182,8 @@ export async function runClosedRowReconcile(deps: ClosedRowReconcileDeps): Promi
   if (unmatchedInWindow.length > 0) {
     deps.logger.warn({ unmatched: unmatchedInWindow }, 'Closed-row reconcile: stored rows inside the list window that no list name matches');
   }
-  const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs };
+  const pageLink = { counts: link.counts, linked: link.linked, linkedSlugs: link.linkedSlugs, changedSinceRead: link.changedSinceRead, failed: link.failed, failedSlugs: link.failedSlugs, linkScores };
   deps.logger.info({ reportRows: records.length, pages: link.pages, ...pageLink }, 'Closed-row reconcile: page link pass complete');
-  if (link.scoreShadow) deps.logger.info({ scoreShadow: link.scoreShadow }, 'Closed-row reconcile: link score in shadow (OD-250)');
   // List pages with no stored row: named by page id and name, and a closed one is a review item until rows are created.
   const missingClosed = link.missing.filter((m) => m.verdict === 'MISSING_CLOSED');
   const missingIds = missingClosed.map((m) => `page-${m.page.pageId}`);

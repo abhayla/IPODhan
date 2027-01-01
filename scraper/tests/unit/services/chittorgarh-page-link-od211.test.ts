@@ -13,27 +13,27 @@ describe('OD-211 link past an unwitnessed open date', () => {
     expect(d.verdict).toBe('LINK');
     expect(d.via).toBe('OD-211');
   });
-  it('keeps OPEN_DATE_DIFFERS when a BSE, NSE or document stated the open date', () => {
-    expect(plan([row({ openDateUnwitnessed: false })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('holds when a BSE, NSE or document stated the open date', () => {
+    expect(plan([row({ openDateUnwitnessed: false })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('keeps OPEN_DATE_DIFFERS when the witness state is unknown', () => {
-    expect(plan([row({ openDateUnwitnessed: undefined })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('holds when the witness state is unknown', () => {
+    expect(plan([row({ openDateUnwitnessed: undefined })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('keeps OPEN_DATE_DIFFERS when the close date differs', () => {
-    expect(plan([row({ closeDate: '2025-12-15' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('holds when the close date differs', () => {
+    expect(plan([row({ closeDate: '2025-12-15' })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('keeps OPEN_DATE_DIFFERS when the stored close date is missing', () => {
-    expect(plan([row({ closeDate: null })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('holds when the stored close date is missing', () => {
+    expect(plan([row({ closeDate: null })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('keeps OPEN_DATE_DIFFERS when two pages carry the name', () => {
-    expect(plan([row()], [page(), page({ pageId: '9999', openDate: '2025-06-01', closeDate: '2025-06-04' })])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('takes the page with the close date over an older namesake', () => {
+    expect(plan([row()], [page(), page({ pageId: '9999', openDate: '2025-06-01', closeDate: '2025-06-04' })])[0].verdict).toBe('LINK');
   });
-  it('keeps OPEN_DATE_DIFFERS for a row that is still open or upcoming', () => {
-    expect(plan([row({ status: 'OPEN' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
-    expect(plan([row({ status: 'UPCOMING' })], [page()])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('holds for a row that is still open or upcoming', () => {
+    expect(plan([row({ status: 'OPEN' })], [page()])[0].verdict).toBe('SCORE_HELD');
+    expect(plan([row({ status: 'UPCOMING' })], [page()])[0].verdict).toBe('SCORE_HELD');
   });
-  it('keeps OPEN_DATE_DIFFERS when the list page has no open date', () => {
-    expect(plan([row()], [page({ openDate: null })])[0].verdict).toBe('OPEN_DATE_DIFFERS');
+  it('links on name and close date when the list page has no open date', () => {
+    expect(plan([row()], [page({ openDate: null })])[0].verdict).toBe('LINK');
   });
   it('does not link a page another row owns', () => {
     expect(plan([row()], [page()], new Map([['2602', 'other']]))[0].verdict).toBe('PAGE_TAKEN');

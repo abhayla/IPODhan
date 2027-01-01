@@ -2,14 +2,13 @@
  * OD-182 (pure): which stored IPO rows that hold no Chittorgarh page link can be linked to a row of
  * Chittorgarh's IPO list (report 82), and why every other row is left alone.
  *
- * A link is identity, so it needs two facts that agree and no ambiguity on either side: the folded
- * company name (the repo's one identity fold) AND the same open date. A name alone never links.
- *
- * OD-185: the open date also agrees when the stored bidding window is the list's window moved one
- * day early as a whole (stored open = list open - 1 AND stored close = list close - 1). That is the
- * signature of the old date drift (a date read through a local-time parse), not of another issue.
+ * OD-250 (design log D41): the page is chosen by the identity score, never by an exact name. It is linked
+ * only at `link.min_score` or more and `link.min_margin` ahead of the next page; otherwise it is held.
+ * OD-185 (window one day early) and OD-235 (ISIN) are inputs of that score, not rules of their own.
+ * A row with no open date is never linked: a relaunch carries the earlier offering's name and company ISIN.
  */
 import { chittorgarhPageId, ENDED_STATUSES } from '@ipodhan/shared/repositories';
+import { DEFAULT_IDENTITY_RULES, daysBetweenIso, pickLink, scoreLink, type IdentityRules, type ScorePage, type ScoreSubject } from '@ipodhan/shared/write-path';
 
 export const PAGE_LINK_TOOL = 'link-chittorgarh-page-from-report82';
 
@@ -62,19 +61,31 @@ export type PageLinkVerdict =
   | 'KEY_ON_ROW'
   | 'NO_NAME_MATCH'
   | 'NO_OPEN_DATE'
-  | 'OPEN_DATE_DIFFERS'
-  | 'REPORT_AMBIGUOUS'
+  | 'SCORE_HELD'
   | 'STORED_AMBIGUOUS'
   | 'PAGE_TAKEN';
 
 /** OD-211: statuses whose stored window is history, so a wrong unwitnessed open date may be linked past. */
 export const OD211_STATUSES: readonly string[] = ['CLOSED', 'LISTED'];
 
-/** OD-211: the one page that carries this row's name and the exact close date, for a row whose open date no source stands behind. */
-export function od211Page(row: StoredRow, named: readonly ReportPage[]): ReportPage | null {
-  if (named.length !== 1 || row.openDateUnwitnessed !== true || !OD211_STATUSES.includes(row.status)) return null;
-  const p = named[0];
-  return p.openDate && row.closeDate && p.closeDate && row.closeDate === p.closeDate ? p : null;
+export const subjectOf = (row: StoredRow): ScoreSubject => ({
+  name: row.companyName,
+  openDate: row.openDate,
+  closeDate: row.closeDate,
+  listingDate: row.listingDate,
+  isin: row.isin,
+  segment: row.segment,
+  issueSize: row.issueSize,
+  openDateUnwitnessed: row.openDateUnwitnessed === true && OD211_STATUSES.includes(row.status),
+});
+
+export const scorePageOf = (p: ReportPage): ScorePage => ({
+  name: p.name, altName: p.altName, openDate: p.openDate, closeDate: p.closeDate, listingDate: p.listingDate, isin: p.isin, issueSize: p.issueSize,
+});
+
+/** The link leans on OD-211: the open dates differ and only the unwitnessed exact-close rescue forgives it. */
+export function leansOnOd211(row: StoredRow, page: ReportPage): boolean {
+  return !!subjectOf(row).openDateUnwitnessed && !!page.openDate && row.openDate !== page.openDate && !!row.closeDate && row.closeDate === page.closeDate;
 }
 
 export interface PageLinkDecision {
@@ -84,6 +95,9 @@ export interface PageLinkDecision {
   verdict: PageLinkVerdict;
   reason: string;
   page?: ReportPage;
+  /** The chosen (or best held) page's score, and the next page's. */
+  score?: number;
+  nextScore?: number | null;
 }
 
 /** chittorgarh.com hosts only; a page id inside any other URL is not this identity. */
@@ -123,7 +137,8 @@ export function collectReportPages(
     const isin = read.isin ? normalizeIsin(read.isin(r)) : null;
     const seen = byId.get(pageId);
     if (!seen) byId.set(pageId, { pageId, url, name, openDate, ...(closeDate !== undefined ? { closeDate } : {}), ...(isin ? { isin } : {}), ...(read.extra ? read.extra(r) : {}) });
-    // Two list rows for one page that disagree on a date: the date is not a fact, so it links nothing.
+    // Two list rows for one page that disagree on a date: that date is not a fact and is blanked. The page is still
+    // scored on what is left (name, the other date, ISIN, size) and can still link.
     else {
       if (seen.openDate !== openDate) seen.openDate = null;
       if ((seen.closeDate ?? null) !== (closeDate ?? null)) seen.closeDate = null;
@@ -170,6 +185,16 @@ export function windowsContradict(
 }
 
 /**
+ * With no close date on the page, `windowsContradict` cannot see an earlier offering. Its open date must then be
+ * printed and near the row's (within the score's `open_far`, 3 days), else the link is held.
+ */
+function noCloseAndOpenUnproven(row: Pick<StoredRow, 'openDate'>, page: { openDate?: string | null; closeDate?: string | null }): boolean {
+  if (page.closeDate) return false;
+  const days = daysBetweenIso(row.openDate, page.openDate);
+  return days === null || Math.abs(days) > 3;
+}
+
+/**
  * `rows` = every stored IPO row in scope (linked and unlinked); `boundElsewhere` = page id -> ipo id
  * for every ACTIVE or SUPERSEDED CG_PAGE_ID source key. Only unlinked rows get a decision.
  */
@@ -179,7 +204,8 @@ export function planPageLinks(
   boundElsewhere: ReadonlyMap<string, string>,
   fold: (name: string) => string,
   /** Rows that already carry a CG_PAGE_ID key in ANY state (a disputed or admin-removed key is a decision, not a gap). */
-  rowsWithKey: ReadonlySet<string> = new Set()
+  rowsWithKey: ReadonlySet<string> = new Set(),
+  rules: IdentityRules = DEFAULT_IDENTITY_RULES
 ): PageLinkDecision[] {
   const pagesByFold = new Map<string, ReportPage[]>();
   for (const p of pages) {
@@ -191,78 +217,62 @@ export function planPageLinks(
     const i = normalizeIsin(p.isin);
     if (i) pagesByIsin.set(i, [...(pagesByIsin.get(i) ?? []), p]);
   }
-  /** Pages that carry the row's name; when none does, pages that carry the row's own ISIN (OD-235). Name stays first. */
-  const reachOf = (r: Pick<StoredRow, 'companyName' | 'isin'>): { pages: ReportPage[]; by: 'name' | 'ISIN' } => {
+  /** Pages that carry the row's folded name, else its own ISIN: the twins that contest a page whatever they score. */
+  const reachOf = (r: Pick<StoredRow, 'companyName' | 'isin'>): ReportPage[] => {
     const k = fold(r.companyName);
     const byName = k ? pagesByFold.get(k) ?? [] : [];
-    if (byName.length > 0) return { pages: byName, by: 'name' };
+    if (byName.length > 0) return byName;
     const i = normalizeIsin(r.isin);
-    return { pages: i ? pagesByIsin.get(i) ?? [] : [], by: 'ISIN' };
+    return i ? pagesByIsin.get(i) ?? [] : [];
   };
-  /** OD-235: the OD-211 close-date rescue stays a name-rung rule; the ISIN rung is decided by the OD-182/OD-185 date tests alone. */
-  const od211Of = (r: StoredRow, reach: { pages: ReportPage[]; by: 'name' | 'ISIN' }) => (reach.by === 'name' ? od211Page(r, reach.pages) : null);
+  const scored = pages.map((page) => ({ ...scorePageOf(page), source: page }));
   const linkedPageOwner = new Map<string, string>();
   for (const r of rows) {
     const id = pageIdOfLink(r.verifierUrl);
     if (id) linkedPageOwner.set(id, r.id);
   }
 
-  // Every unlinked row that reaches a page by name and open date is a claimant, whatever its own verdict
-  // (held, locked, ended, hidden): a twin the tool will not write still makes the page ambiguous.
+  // Every unlinked row that could be a page's IPO claims it, whatever its own verdict (held, locked, ended,
+  // hidden): a twin the tool will not write still makes the page ambiguous.
   const claims = new Map<string, number>();
   for (const r of rows) {
-    if (pageIdOfLink(r.verifierUrl) || !r.openDate) continue;
-    const reach = reachOf(r);
-    // A claim needs the open date only (same day, or one day early): a twin with no close date still claims.
-    for (const p of reach.pages) {
-      if (p.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
-      else if (od211Of(r, reach)?.pageId === p.pageId) claims.set(p.pageId, (claims.get(p.pageId) ?? 0) + 1);
-    }
+    if (pageIdOfLink(r.verifierUrl)) continue;
+    const mine = new Set<string>();
+    // An open date alone (same day, or one day early) is enough to contest: a twin with no close date still claims.
+    for (const p of reachOf(r)) if (p.openDate && r.openDate && (r.openDate === p.openDate || r.openDate === dayBefore(p.openDate))) mine.add(p.pageId);
+    // By score a row claims only the pages it cannot itself tell apart: its best and any under `min_margin` behind.
+    const byScore = r.openDate
+      ? scored
+          .filter((p) => !windowsContradict(r, p) && !noCloseAndOpenUnproven(r, p))
+          .map((p) => ({ pageId: p.source.pageId, ...scoreLink(subjectOf(r), p, rules) }))
+          .filter((s) => s.name >= rules['link.name_min'] && s.score >= rules['link.min_score'])
+      : [];
+    const top = Math.max(...byScore.map((s) => s.score));
+    for (const s of byScore) if (top - s.score < rules['link.min_margin']) mine.add(s.pageId);
+    for (const id of mine) claims.set(id, (claims.get(id) ?? 0) + 1);
   }
 
   const first: PageLinkDecision[] = [];
   for (const row of rows) {
     if (pageIdOfLink(row.verifierUrl) || row.inScope === false) continue;
-    const say = (verdict: PageLinkVerdict, reason: string, page?: ReportPage) => first.push({ row, verdict, reason, page });
+    const say = (verdict: PageLinkVerdict, reason: string, more: Pick<PageLinkDecision, 'page' | 'score' | 'nextScore' | 'via'> = {}) => first.push({ row, verdict, reason, ...more });
     if (ENDED_STATUSES.includes(row.status)) { say('ENDED', 'offering ended; its keys would be released'); continue; }
     if (row.held) { say('KEEP_HELD', 'row is locked or its page link is held by an admin'); continue; }
     if (row.verifierUrl) { say('OTHER_LINK', 'row holds a link that is not a Chittorgarh IPO page; left for review'); continue; }
     if (rowsWithKey.has(row.id)) { say('KEY_ON_ROW', 'row already carries a Chittorgarh page key (any state); left for review'); continue; }
-    const reach = reachOf(row);
-    const named = reach.pages;
-    const by = reach.by;
-    if (named.length === 0) { say('NO_NAME_MATCH', 'no list row folds to this company name and none carries this ISIN'); continue; }
+    const pick = pickLink(subjectOf(row), scored, rules);
+    if (pick.verdict === 'NO_NAME_MATCH') { say('NO_NAME_MATCH', 'no list page name is close enough to this company name'); continue; }
     if (!row.openDate) { say('NO_OPEN_DATE', 'stored row has no open date; a name alone never links'); continue; }
-    let sameDay = named.filter((p) => windowAgreement(row, p) === 'SAME_DAY');
-    let shifted = false;
-    if (sameDay.length === 0) {
-      // No page opens on the stored day: a page whose whole window is the stored one plus a day agrees too.
-      sameDay = named.filter((p) => windowAgreement(row, p) === 'ONE_DAY_EARLY');
-      shifted = sameDay.length > 0;
-      // A namesake page whose open date is not a fact could be the true page: the shifted reading is refused.
-      if (shifted && named.some((p) => !p.openDate)) { say('REPORT_AMBIGUOUS', `a page of this name has no usable open date (${named.filter((p) => !p.openDate).map((p) => p.pageId).join(', ')}); no shifted link`); continue; }
-    }
-    let via: 'OD-211' | undefined;
-    if (sameDay.length === 0) {
-      const od211 = od211Of(row, reach);
-      if (od211) { sameDay = [od211]; via = 'OD-211'; }
-    }
-    if (sameDay.length === 0) {
-      say('OPEN_DATE_DIFFERS', `list says ${named.map((p) => `${p.openDate ?? 'no date'} (#${p.pageId})`).join(', ')}, stored ${row.openDate}`);
-      continue;
-    }
-    if (sameDay.length > 1) { say('REPORT_AMBIGUOUS', `pages ${sameDay.map((p) => p.pageId).join(', ')} share this name and ${shifted ? 'a window one day later' : 'open date'}`); continue; }
-    const page = sameDay[0];
+    const page = (pick.verdict === 'LINK' ? pick.page : pick.best).source;
+    const found = { page, score: pick.score, nextScore: pick.runnerUp };
+    const figures = `page ${page.pageId} "${page.name}" (${page.openDate ?? 'no date'}) scores ${pick.score}, next ${pick.runnerUp ?? 'none'}`;
+    if (pick.verdict === 'HELD') { say('SCORE_HELD', `${pick.reason}: ${figures}`, found); continue; }
+    if (windowsContradict(row, page)) { say('SCORE_HELD', `page dates contradict the row's: ${figures}`, found); continue; }
+    if (noCloseAndOpenUnproven(row, page)) { say('SCORE_HELD', `page prints no close date and no open date near the row's: ${figures}`, found); continue; }
     const owner = linkedPageOwner.get(page.pageId) ?? boundElsewhere.get(page.pageId);
-    if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, page); continue; }
-    if (via) {
-      say('LINK', `OD-211: name is unique and close date ${row.closeDate} agrees with page ${page.pageId}; stored open date ${row.openDate} (list ${page.openDate}) has no BSE, NSE or document behind it`, page);
-      first[first.length - 1].via = via;
-      continue;
-    }
-    say('LINK', shifted
-      ? `${by} agrees and the stored window ${row.openDate} to ${row.closeDate} is page ${page.pageId}'s window ${page.openDate} to ${page.closeDate} one day early (OD-185)`
-      : `${by} and open date ${row.openDate} agree with page ${page.pageId}`, page);
+    if (owner && owner !== row.id) { say('PAGE_TAKEN', `page ${page.pageId} already belongs to row ${owner}`, found); continue; }
+    const od211 = leansOnOd211(row, page);
+    say('LINK', od211 ? `OD-211: close date ${row.closeDate} agrees and stored open date ${row.openDate} has no BSE, NSE or document behind it: ${figures}` : figures, { ...found, ...(od211 ? { via: 'OD-211' as const } : {}) });
   }
 
   // Two unlinked rows reaching one page: the list cannot tell them apart, so neither is linked.

@@ -11,9 +11,8 @@
  * (OD-85), one transaction per row. No field value is written here.
  */
 import { planLinkedPageChecks, type LinkedPageDecision } from './linked-page-check.js';
-import { judgeLinkedChecks, scorePageOf, subjectOf } from './page-link-judge.js';
+import { judgeLinkedChecks } from './page-link-judge.js';
 import { loadIdentityRules } from './identity-db.js';
-import { pickLink, type IdentityRules } from '@ipodhan/shared/write-path';
 import { planMissingRows, type MissingRowDecision } from './missing-row-plan.js';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
@@ -29,7 +28,7 @@ import { report82ListingDate } from '../utils/report82-listing-date.js';
 import { openDateFromRecord } from '../scrapers/chittorgarh-report82-fields.js';
 import { recordDocumentSourceHints } from './data-persister.js';
 import {
-  PAGE_LINK_TOOL, OD211_STATUSES, collectReportPages, planPageLinks, windowAgreement,
+  PAGE_LINK_TOOL, collectReportPages, leansOnOd211, planPageLinks,
   type PageLinkDecision, type ReportPage, type StoredRow,
 } from './chittorgarh-page-link-plan.js';
 
@@ -132,13 +131,10 @@ async function applyPageLinkTx(db: Db, row: StoredRow, page: ReportPage, boundBy
         (offering_type = 'IPO' AND hidden_at IS NULL) AS live FROM ipos WHERE id = ${row.id} FOR UPDATE`)
     )[0];
     if (!cur || !cur.live || cur.verifierUrl || cur.status !== row.status || (cur.openDate ?? '').slice(0, 10) !== row.openDate) return null;
-    // The plan was made on the stored window; a window that moved since is planned again on the next run.
-    if (!windowAgreement({ openDate: row.openDate, closeDate: cur.closeDate ? cur.closeDate.slice(0, 10) : null }, page)) {
-      // OD-211: the plan linked past a differing open date; re-prove its three facts under the row lock.
-      const od211 = row.openDateUnwitnessed === true && OD211_STATUSES.includes(cur.status) && !!page.closeDate && (cur.closeDate ?? '').slice(0, 10) === page.closeDate;
-      const stillUnwitnessed = od211 && Boolean(rowsOf<{ u: boolean }>(await tx.execute(sql`SELECT ${openDateUnwitnessedSql(sql`${row.id}::uuid`)} AS u`))[0]?.u);
-      if (!stillUnwitnessed) return null;
-    }
+    // The plan was scored on the stored window; a window that moved since is planned again on the next run.
+    if ((cur.closeDate?.slice(0, 10) ?? null) !== (row.closeDate ?? null)) return null;
+    // OD-211: the plan forgave a differing open date; re-prove under the row lock that no source stands behind it.
+    if (leansOnOd211(row, page) && !rowsOf<{ u: boolean }>(await tx.execute(sql`SELECT ${openDateUnwitnessedSql(sql`${row.id}::uuid`)} AS u`))[0]?.u) return null;
     // Same shapes `chittorgarhPageId` accepts: the id may end the URL or be followed by / ? #.
     const taken = rowsOf<{ id: string }>(
       await tx.execute(sql`SELECT id::text AS id FROM ipos WHERE id <> ${row.id} AND verifier_url ~* ${`chittorgarh\\.com/ipo/[^/?#]+/${page.pageId}([/?#]|$)`} LIMIT 1`)
@@ -200,28 +196,6 @@ export interface PageLinkPassResult {
   missing: MissingRowDecision[];
   /** Rows that already carry a link, checked against the list (detection only). */
   linkedChecks: LinkedPageDecision[];
-  /** OD-250 in shadow: where the score disagrees with today's exact-name rule. Read and logged, never acted on. */
-  scoreShadow?: ScoreShadow;
-}
-
-export interface ScoreShadow {
-  compared: number;
-  agree: number;
-  differ: Array<{ slug: string; today: string; score: string }>;
-}
-
-export function scoreShadowOf(decisions: readonly PageLinkDecision[], pages: readonly ReportPage[], rules: IdentityRules): ScoreShadow {
-  const scored = pages.map((p) => ({ ...scorePageOf(p), pageId: p.pageId }));
-  const out: ScoreShadow = { compared: 0, agree: 0, differ: [] };
-  for (const d of decisions) {
-    const pick = pickLink(subjectOf(d.row), scored, rules);
-    const today = d.verdict === 'LINK' && d.page ? `LINK ${d.page.pageId}` : 'NO_LINK';
-    const byScore = pick.verdict === 'LINK' ? `LINK ${pick.page.pageId}` : 'NO_LINK';
-    out.compared++;
-    if (today === byScore) out.agree++;
-    else out.differ.push({ slug: d.row.slug, today: today === 'NO_LINK' ? d.verdict : today, score: pick.verdict === 'LINK' ? `${byScore} (score ${pick.score}, next ${pick.runnerUp})` : pick.verdict === 'HELD' ? `HELD ${pick.reason} (score ${pick.score}, next ${pick.runnerUp})` : pick.verdict });
-  }
-  return out;
 }
 
 /** The whole pass: plan every unlinked row against the list, then (when `apply`) write each proven link. */
@@ -231,10 +205,10 @@ export async function runPageLinkPass(deps: PageLinkPassDeps): Promise<PageLinkP
   const rows = await loadPageLinkRows(deps.db);
   const keys = await loadPageLinkKeys(deps.db);
   const only = deps.onlyIpoIds;
-  const decisions = planPageLinks(rows, pages, keys.bound, foldListIdentity, keys.rowsWithKey).filter((d) => !only || only.size === 0 || only.has(d.row.id));
+  const rules = await loadIdentityRules(deps.db);
+  const decisions = planPageLinks(rows, pages, keys.bound, foldListIdentity, keys.rowsWithKey, rules).filter((d) => !only || only.size === 0 || only.has(d.row.id));
   const out: PageLinkPassResult = { pages: pages.length, storedRows: rows.length, decisions, counts: {}, linked: 0, changedSinceRead: 0, failed: 0, failedSlugs: [], linkedSlugs: [], changes: [], missing: deps.today ? planMissingRows(rows, pages, foldListIdentity, deps.today) : [], linkedChecks: [] };
   out.linkedChecks = await judgeLinkedChecks({ db: deps.db, checks: planLinkedPageChecks(rows, pages, foldListIdentity), pages, apply: deps.apply, fetchDetailHtml: deps.fetchDetailHtml });
-  out.scoreShadow = scoreShadowOf(decisions, pages, await loadIdentityRules(deps.db));
   for (const d of decisions) {
     out.counts[d.verdict] = (out.counts[d.verdict] ?? 0) + 1;
     deps.onDecision?.(d);
