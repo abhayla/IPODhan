@@ -13,6 +13,10 @@ on:
         type: choice
         options: [prod, staging]
         default: prod
+      plant_loss:
+        description: 'TEST ONLY: plant one lost value to prove the alert'
+        type: boolean
+        default: false
   schedule:
     # 19:00 UTC = 00:30 IST. Early on purpose: GitHub has started crons here hours late, and it is read at 07:30 IST.
     - cron: '0 19 * * *'
@@ -219,10 +223,11 @@ jobs:
             --out tonight || code=$?
           echo "PAGES_OK=$([ '${{ steps.count.outcome }}' = success ] && jq -r .pagesOk tonight/result.json)" >> "$GITHUB_ENV"
           [ -f tonight/result.md ] && head -c 900000 tonight/result.md >> "$GITHUB_STEP_SUMMARY"
-          # The morning routine reads this line: a cloud session can read job logs but cannot download artifacts.
-          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,versions,newRows,total:.counts.total}' tonight/result.json)"
           if [ "${{ steps.count.outcome }}" != "success" ]; then echo "::error::the page count did not finish cleanly"; code=2; fi
           exit "$code"
+      - name: Plant one lost value (test runs only)
+        if: inputs.plant_loss && steps.count.outcome == 'success'
+        run: python3 scripts/lib/page_gone_blank.py plant previous/page-score.json pages/ipos.json
       - name: Score every printed value (tables, price change, volume)
         if: always() && steps.count.outcome == 'success'
         continue-on-error: true
@@ -236,6 +241,7 @@ jobs:
           [ -f tonight/page-score.json ] && echo "PROVEN_JSON $(jq -c .proven tonight/page-score.json)"
           [ -f tonight/page-score.json ] && echo "SCORE_JSON $(jq -c .totals tonight/page-score.json)"
           [ -f tonight/page-score.json ] && echo "GONE_BLANK_JSON $(jq -c '.goneBlank | del(.carried)' tonight/page-score.json)"
+          [ -f tonight/page-score.json ] && echo "SCORE_WRITTEN=true" >> "$GITHUB_ENV"
           exit "$code"
       # Requirement 14.9: a night that compared nothing says so, and tomorrow still has a last reading.
       - name: Keep the last reading when the score did not finish
@@ -243,11 +249,25 @@ jobs:
         run: |
           echo 'GONE_BLANK_JSON {"why":"the page score did not finish"}'
           if [ -f previous/page-score.json ]; then mkdir -p tonight && cp previous/page-score.json tonight/page-score.json; fi
+      # Requirement 14.9: a value gone blank goes into the line the morning routine reads and turns the run red.
+      # Only a scheduled run marks it as reported.
+      - name: The line the morning routine reads, with any value gone blank
+        if: always()
+        env:
+          MARK: ${{ github.event_name == 'schedule' && '--mark' || '' }}
+        run: |
+          code=0
+          if [ "${SCORE_WRITTEN:-}" = true ] && [ -f tonight/result.json ]; then
+            python3 scripts/lib/page_gone_blank.py report tonight/page-score.json tonight/result.json $MARK || code=$?
+          fi
+          # The morning routine reads this line: a cloud session can read job logs but cannot download artifacts.
+          [ -f tonight/result.json ] && echo "RESULT_JSON $(jq -c '{generatedAt,ok,problems,versions,newRows,total:.counts.total}' tonight/result.json)"
+          exit "$code"
       - name: Keep the result for tomorrow
         if: always() && hashFiles('tonight/page-completeness.json') != ''
         uses: actions/upload-artifact@v4
         with:
           # A short night is kept under another name, so it never becomes the baseline.
-          name: page-night-${{ env.PAGES_OK == 'true' && env.SLOT || format('short-{0}', env.SLOT) }}
+          name: page-night-${{ inputs.plant_loss && format('test-{0}', env.SLOT) || env.PAGES_OK == 'true' && env.SLOT || format('short-{0}', env.SLOT) }}
           path: tonight/
           retention-days: 30

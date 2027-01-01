@@ -203,3 +203,31 @@ test('the report writes the list, its rows and the job-log line, and keeps the n
   run();
   assert.deepEqual([read().newRows, read().falseAbsence.named.length], [[], 1]);
 });
+
+// Requirement 14.9: a value gone blank is added to the result the morning routine reads, and the step fails.
+function goneReport(gone) {
+  const dir = fs.mkdtempSync(join(tmpdir(), 'gone-'));
+  const score = join(dir, 'page-score.json');
+  const result = join(dir, 'result.json');
+  fs.writeFileSync(score, JSON.stringify({ goneBlank: { gone, missing: [] } }));
+  fs.writeFileSync(result, JSON.stringify({ ok: true, problems: [], newRows: [] }));
+  const script = fileURLToPath(new URL('../lib/page_gone_blank.py', import.meta.url));
+  const run = spawnSync('python3', [script, 'report', score, result, '--mark'], { encoding: 'utf8' });
+  return { status: run.status, result: JSON.parse(fs.readFileSync(result, 'utf8')), score: JSON.parse(fs.readFileSync(score, 'utf8')) };
+}
+
+test('a lost value reaches the RESULT_JSON line and turns the run red; no loss does neither', () => {
+  const lost = { slug: 'mother-agri-food-ltd', cell: 'fin.total_income.FY2024', was: '87.81', since: '2027-01-01', cause: 'none', moved: false, reported: null };
+  const red = goneReport([lost]);
+  assert.equal(red.status, 1);
+  assert.equal(red.result.ok, false);
+  assert.deepEqual(red.result.newRows.map((r) => r.id), [`E-npc-gone-blank-mother-agri-food-ltd-${red.score.goneBlank.gone[0].reported.replaceAll('-', '')}`]);
+  assert.match(red.result.newRows[0].title, /fin\.total_income\.FY2024 was "87\.81", blank since 1 Jan 2027 IST/);
+  assert.match(red.score.goneBlank.gone[0].reported, /^\d{4}-\d{2}-\d{2}$/);
+  const quiet = goneReport([]);
+  assert.equal(quiet.status, 0);
+  assert.deepEqual(quiet.result, { ok: true, problems: [], newRows: [] });
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/page-completeness.yml', import.meta.url), 'utf8');
+  assert.match(workflow, /page_gone_blank\.py report [^\n]*\$MARK[\s\S]*echo "RESULT_JSON/);
+  assert.match(workflow, /github\.event_name == 'schedule' && '--mark'/);
+});

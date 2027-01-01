@@ -388,5 +388,95 @@ class GoneBlank(unittest.TestCase):
             self.assertEqual(got['notRead'], ['unreached'])
             self.assertIn('## Shown at the last reading and blank now', run.stdout)
 
+def page_ipo(close='Thu 10 Dec', listing='Tue 15 Dec'):
+    cells = {k: ['unconfirmed', v] for k, v in (('close', close), ('listing', listing)) if v}
+    return dict(values={'left-ipo': dict(type='BSE SME', cells=dict(cells, lot=['right_document', '1200']))})
+
+class GoneBlankAlert(unittest.TestCase):
+    """Row E-gone-blank-nobody-reads: the finding reaches the line the morning routine reads."""
+    def run_report(self, out, today=TODAY, result=None, mark=True):
+        result = result or dict(ok=True, problems=[], newRows=[])
+        lines = G.report(out, result, today, mark)
+        return result, lines
+
+    def test_a_planted_lost_value_is_one_alert_with_ipo_field_value_and_ist_date(self):
+        result, lines = self.run_report(G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY))
+        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-gone-blank-{MA}-20270101'])
+        title = result['newRows'][0]['title']
+        for words in (MA, 'fin.total_income.FY2024', '87.81', '1 Jan 2027 IST'):
+            self.assertIn(words, title)
+        self.assertFalse(result['ok'])
+        self.assertEqual(len(result['problems']), 1)
+        self.assertTrue(lines)
+
+    def test_no_loss_says_nothing(self):
+        result, lines = self.run_report(G.gone_blank(last(), {MA: reading(SHOWN)}, [], TODAY))
+        self.assertEqual((result, lines), (dict(ok=True, problems=[], newRows=[]), []))
+
+    def test_the_same_loss_next_day_is_not_new_again(self):
+        first = G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY)
+        self.run_report(first)
+        night2 = dict(values={MA: dict(cells=reading(BLANKED)['printed'])}, goneBlank=first)
+        second = G.gone_blank(night2, {MA: reading(BLANKED)}, [], TODAY + dt.timedelta(days=1))
+        self.assertEqual([x['cell'] for x in second['gone']], LOST)
+        self.assertEqual(self.run_report(second, TODAY + dt.timedelta(days=1))[1], [])
+
+    def test_a_manual_run_does_not_use_up_the_alert(self):
+        first = G.gone_blank(last(), {MA: reading(BLANKED)}, [], TODAY)
+        self.run_report(first, mark=False)
+        night2 = dict(values={MA: dict(cells=reading(BLANKED)['printed'])}, goneBlank=first)
+        second = G.gone_blank(night2, {MA: reading(BLANKED)}, [], TODAY + dt.timedelta(days=1))
+        self.assertTrue(self.run_report(second, TODAY + dt.timedelta(days=1))[1])
+
+    def test_an_ipo_missing_from_the_list_while_still_current_is_named_once(self):
+        first = G.gone_blank(page_ipo(), {}, [], TODAY)
+        self.assertEqual([x['slug'] for x in first['missing']], ['left-ipo'])
+        self.assertIn('left-ipo', '\n'.join(G.section(first)))
+        result, _ = self.run_report(first)
+        self.assertEqual([r['id'] for r in result['newRows']], ['E-npc-gone-blank-left-ipo-20270101'])
+        second = G.gone_blank(dict(values={}, goneBlank=first), {}, [], TODAY + dt.timedelta(days=1))
+        self.assertEqual([x['slug'] for x in second['missing']], ['left-ipo'])
+        self.assertEqual(self.run_report(second, TODAY + dt.timedelta(days=1))[1], [])
+
+    def test_an_ipo_past_its_30_days_left_the_list_for_a_reason(self):
+        before = page_ipo(close='Fri 20 Nov', listing='Wed 25 Nov')
+        self.assertEqual(G.gone_blank(before, {}, [], TODAY)['missing'], [])
+        before = page_ipo(close='Wed 30 Dec', listing='Mon 4 Jan')
+        self.assertEqual(len(G.gone_blank(before, {}, [], TODAY)['missing']), 1)
+
+    def test_the_date_is_the_ist_day(self):
+        self.assertEqual(G.ist_today(dt.datetime(2026, 12, 31, 19, 0, tzinfo=dt.timezone.utc)), dt.date(2027, 1, 1))
+
+    def test_a_block_the_page_moved_on_purpose_is_named_and_is_not_an_alert(self):
+        now = reading(SHOWN)
+        now['printed'] = {k: v for k, v in now['printed'].items() if not k.startswith('fin.')}
+        now['cells'] = {k: v for k, v in now['cells'].items() if not k.startswith('fin.')}
+        now['cells']['fin'] = ('blank', 'Not applicable to this IPO', None)
+        out = G.gone_blank(last(), {MA: now}, [], TODAY)
+        self.assertIn('Not shown on this page": Not applicable to this IPO', out['gone'][0]['cause'])
+        self.assertEqual(self.run_report(out)[1], [])
+        # "Not confirmed yet" is our own failure (OD-312): still an alert, with the note as its cause
+        now['cells']['fin'] = ('blank', 'Not confirmed yet', None)
+        out = G.gone_blank(last(), {MA: now}, [], TODAY)
+        self.assertIn('Not confirmed yet', out['gone'][0]['cause'])
+        self.assertTrue(self.run_report(out)[1])
+
+    def test_a_table_the_page_replaces_or_rolls_over_is_not_a_loss(self):
+        before = last()
+        before['values'][MA]['cells'].update({'rsvlimit.retail': ['right_document', 'At least 35%'],
+                                              'ind.some-other-ipo.now': ['right_document', '110']})
+        now = reading(SHOWN)
+        # no split printed yet: a limit that vanishes is a loss; the five-row "Recently listed" table never is
+        self.assertEqual([x['cell'] for x in G.gone_blank(before, {MA: now}, [], TODAY)['gone']], ['rsvlimit.retail'])
+        now['printed']['rsv.retail.pct'] = ['right_document', '35%']
+        self.assertEqual(G.gone_blank(before, {MA: now}, [], TODAY)['gone'], [])
+
+    def test_a_planted_value_is_marked_as_a_test(self):
+        previous = last()
+        self.assertEqual(G.plant(previous, [MA]), MA)
+        result, _ = self.run_report(G.gone_blank(previous, {MA: reading(SHOWN)}, [], TODAY))
+        self.assertEqual([r['id'] for r in result['newRows']], [f'E-npc-TEST-gone-blank-{MA}-20270101'])
+        self.assertTrue(result['newRows'][0]['title'].startswith('TEST (planted, do not file)'))
+
 if __name__ == '__main__':
     unittest.main()

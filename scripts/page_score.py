@@ -353,7 +353,7 @@ def main():
     md += table('Proven values (offer document, NSE/BSE or our own calculation), first', PROVEN_HEAD, proven_rows(proven, previous))
     md += lost_section(previous, dict(values=values, unread=unread))
     not_reached = unread + [r['slug'] for r in results if r.get('unread')]
-    gone = G.gone_blank(previous, tonight, not_reached, dt.date.today())
+    gone = G.gone_blank(previous, tonight, not_reached, G.ist_today())
     md += G.section(gone)
     md += unread_section(not_read, copied)
     md += table('Filled fields (old 61), second', ['Type', 'IPOs'] + old_cols, rows(old, old_cols))
