@@ -7,6 +7,24 @@ export const GUARDED_TABLES = [
   'ipo_scores', 'documents', 'peer_companies', 'ipo_valuation',
 ];
 
+/** The tables with row, delete and truncate triggers: the guarded ones and the other admin lists (8.5). */
+export const ROW_GUARDED_TABLES = [
+  ...GUARDED_TABLES, 'promoters', 'anchor_investors', 'ipo_intermediaries', 'financial_statements', 'ipo_risk_factors',
+];
+
+/**
+ * Each `<table> (<kind>)` of those triggers that is absent or off. Empty on a database whose migration
+ * has not added them yet.
+ */
+export const MISSING_ROW_TRIGGERS_SQL = `SELECT t.tbl || ' (' || k.kind || ')' AS missing
+  FROM unnest(ARRAY[${ROW_GUARDED_TABLES.map((t) => `'${t}'`).join(', ')}]) WITH ORDINALITY t(tbl, o)
+ CROSS JOIN unnest(ARRAY['rows', 'delete', 'truncate']) WITH ORDINALITY k(kind, ko)
+ WHERE to_regprocedure('public.admin_lock_guard_rows()') IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM pg_trigger g JOIN pg_class c ON c.oid = g.tgrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+                    WHERE n.nspname = 'public' AND c.relname = t.tbl AND g.tgname = 'admin_lock_guard_' || k.kind
+                      AND g.tgenabled IN ('O', 'A'))
+ ORDER BY t.o, k.ko`;
+
 /** `query` runs one SELECT and returns its rows. */
 export async function readLockGuard(query) {
   const total = GUARDED_TABLES.length;
@@ -23,11 +41,13 @@ export async function readLockGuard(query) {
   // O and A fire for an ordinary session; D is disabled, R fires only for replication.
   const disabled = GUARDED_TABLES.filter((t) => state.has(t) && !['O', 'A'].includes(state.get(t)));
   const on = total - missing.length - disabled.length;
-  const ok = on === total && mode !== undefined;
+  const listMissing = (await query(MISSING_ROW_TRIGGERS_SQL)).map((r) => r.missing);
+  const ok = on === total && mode !== undefined && listMissing.length === 0;
   const detail = [
     `mode=${mode?.mode ?? 'unset'}`,
     missing.length ? `missing: ${missing.join(', ')}` : '',
     disabled.length ? `disabled: ${disabled.join(', ')}` : '',
+    listMissing.length ? `list and row triggers missing or off: ${listMissing.join(', ')}` : '',
   ].filter(Boolean).join('; ');
   return { ok, line: `LOCK_GUARD ${ok ? 'PASS' : 'FAIL'} ${on}/${total}: ${detail}` };
 }

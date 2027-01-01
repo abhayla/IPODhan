@@ -35,6 +35,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, relative } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createUtcPool, installUtcTimestampParsing, assertUtcSession } from './lib/pg-utc.mjs';
+import { MISSING_ROW_TRIGGERS_SQL } from './ops/lock-guard-reading.mjs';
 import { resolveDiscreteDbParams } from './lib/pg-connection-params.mjs';
 import { istDayIso } from './lib/ist-day.mjs';
 import { fetchNseHolidayMaster, judgeMarketHolidaysAgainstNse } from './lib/nse-holiday-calendar.mjs';
@@ -1716,8 +1717,11 @@ async function checkD_lockGuardInstalled() {
     return;
   }
   const [{ n }] = await q(`SELECT count(*)::int AS n FROM pg_trigger WHERE tgname = 'admin_lock_guard' AND tgenabled <> 'D'`);
-  if (n !== 9) notify(id, 'P1', 'guard', 'admin-lock guard is not installed on every table', `${n} of 9 triggers; run SELECT install_admin_lock_guard() after granting TRIGGER`);
-  record('d_lock_guard_installed', text, n === 9 ? 'PASS' : 'FAIL', `${n} of 9 triggers present`);
+  const missing = (await q(MISSING_ROW_TRIGGERS_SQL)).map((r) => r.missing);
+  const ok = n === 9 && missing.length === 0;
+  const detail = `${n} of 9 triggers present${missing.length ? `; list and row triggers missing or off: ${missing.join(', ')}` : ''}`;
+  if (!ok) notify(id, 'P1', 'guard', 'admin-lock guard is not installed on every table', `${detail}; run SELECT install_admin_lock_guard() after granting TRIGGER`);
+  record('d_lock_guard_installed', text, ok ? 'PASS' : 'FAIL', detail);
 }
 
 // #1304 M1 (§2.9, clarified 2026-10-01): a POSTPONED IPO whose postponement time is unknown

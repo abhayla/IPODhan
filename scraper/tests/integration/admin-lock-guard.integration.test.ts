@@ -216,7 +216,9 @@ async function nightlyCheck(tx: any) {
   expect(fn, 'checkD_lockGuardInstalled not found in the audit script').toBeTruthy();
   const recorded: { status: string; detail: string }[] = [];
   const alerts: string[] = [];
-  const check = new Function('q', 'record', 'notify', `return ${fn}`)(
+  const { MISSING_ROW_TRIGGERS_SQL } = await import('../../../scripts/ops/lock-guard-reading.mjs');
+  const check = new Function('MISSING_ROW_TRIGGERS_SQL', 'q', 'record', 'notify', `return ${fn}`)(
+    MISSING_ROW_TRIGGERS_SQL,
     async (text: string) => (await tx.execute(sql.raw(text))).rows,
     (_id: string, _text: string, status: string, detail: string) => recorded.push({ status, detail }),
     (_id: string, severity: string, _key: string, title: string) => alerts.push(`${severity} ${title}`)
