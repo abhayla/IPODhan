@@ -205,7 +205,14 @@ export async function clearForeignDocumentTables(tx: RereadExecutor, ctx: Foreig
     const namesDocument = listRecords.some((p) => p.document_id === documentId);
     const printedRows = foreign.get(t.name);
     if (!printedRows) {
-      if (namesDocument) result.unproven.push(`${t.name}: ${stored.length} row(s), the document printed no per-row record`);
+      // The document could have written these (an older read recorded nothing): say so, never skip in silence.
+      const listAccounts = listRecords.some((p) => !ctx.foreignIds.includes(String(p.document_id)) && stillDescribes(t.name, p, stored));
+      const rowAccounted = (key: string | null): boolean =>
+        key !== null && (Boolean(own.get(t.name)?.has(key)) ||
+          // The Chittorgarh fill's allottee record is not a record of who wrote the row.
+          provenance.some((p) => p.row_key === key && p.field_name !== 'maxAllottees'));
+      const unsaid = namesDocument ? stored.length : listAccounts ? 0 : stored.filter((s) => !rowAccounted(t.rowKey(s.r as Row))).length;
+      if (unsaid > 0) result.unproven.push(`${t.name}: ${unsaid} row(s) stay, nothing says which document wrote them`);
       continue;
     }
     // A list another source rewrote (a Chittorgarh or admin set) is that source's now.

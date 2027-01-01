@@ -122,10 +122,11 @@ async function plant(segment: 'MAINBOARD' | 'SME', exchange: string, { chittorga
 }
 
 const notices: string[] = [];
+const bodies: string[] = [];
 const run = () =>
   runForeignDocumentJob({
     db: db as never, apply: true, now: new Date(),
-    notify: (title) => { notices.push(title); },
+    notify: (title, body) => { notices.push(title); bodies.push(body); },
     invalidate: async () => {},
     logger: { info: () => {}, warn: () => {}, error: () => {} },
   });
@@ -144,6 +145,7 @@ describe('11.3 table rows written by another company document', () => {
     await wipe();
     await redis.flushdb();
     notices.length = 0;
+    bodies.length = 0;
   });
 
   it.each([
@@ -190,6 +192,28 @@ describe('11.3 table rows written by another company document', () => {
     const result = await repairOnce();
     expect((await counts()).financial_statements).toBe(2);
     expect(result.unproven).toContain('financial_statements: 2 cell(s) changed since the document wrote them');
+  });
+
+  // Tester case C5: today's production reader wrote reservation rows with no record of which document.
+  it.each([
+    ['mainboard', 'MAINBOARD', 'NSE'],
+    ['NSE SME', 'SME', 'NSE'],
+    ['BSE SME', 'SME', 'BSE'],
+  ] as const)('%s: rows nothing accounts for stay, and the admin is told which table', async (_name, segment, exchange) => {
+    const documentId = await plant(segment, exchange);
+    await db.execute(sql`DELETE FROM document_field_receipts WHERE document_id = ${documentId}::uuid AND table_name = 'ipo_reservation'`);
+
+    const summary = await run();
+
+    expect((await counts()).ipo_reservation).toBe(3);
+    const told = 'ipo_reservation: 3 row(s) stay, nothing says which document wrote them';
+    expect(summary.cleared[0].unproven).toContain(told);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain('Zzq113 Victim Testco Ltd');
+    expect(bodies[0]).toContain(`Check by hand: ${told}`);
+    // Rows this run removed are not the admin's to check.
+    const byHand = bodies[0].slice(bodies[0].indexOf('Check by hand:'));
+    expect(byHand).not.toMatch(/promoters|financial_statements|ipo_valuation|peer_companies/);
   });
 
   it('the daily job clears them and sends one notice', async () => {
