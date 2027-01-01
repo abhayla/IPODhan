@@ -65,7 +65,7 @@ async function getSegmentPerformanceData(
     return segmentRows.map((ipo) => {
       const lp = lpByIpo.get(ipo.id);
       // OD-246: no quote without a fresh exchange as-of.
-      const quotes = servedCurrentQuotes(lp, now);
+      const quotes = servedCurrentQuotes(lp && { ...lp, listingDate: ipo.listingDate }, now);
       return {
         id: ipo.id,
         companyName: ipo.companyName,
@@ -77,6 +77,8 @@ async function getSegmentPerformanceData(
         listingDayGain: ipo.listingGainPercent as number,
         currentPrice: quotes.price,
         currentPriceAsOf: quotes.asOf,
+        currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceIsHeld: quotes.isHeld ?? false,
         profitLoss: quotes.gainPercent,
         symbol: ipo.symbol ?? null,
         listingExchanges: ipo.listingExchanges ?? null,

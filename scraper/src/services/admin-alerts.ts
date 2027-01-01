@@ -381,7 +381,10 @@ export interface AdminDigestDeps {
   loadCarried?(): Promise<RecordedAdminEvent[]>;
   saveCarried?(events: RecordedAdminEvent[]): Promise<void>;
   /** Requirement 1.14: job failures since `since` that raised no alert. Listed first, so never cut off. */
-  loadJobFailureLines?(since: Date): Promise<string[]>;
+  loadJobFailureLines?(
+    since: Date,
+    until: Date
+  ): Promise<string[] | { lines: string[]; incomplete: boolean; accepted(): Promise<void> }>;
   /** Requirement 1.30: its own part of the message, outside the DIGEST_MAX_IPOS limit. */
   loadSmePart?(now: Date): Promise<DigestSmePart | null>;
   /** When the last digest was accepted by the Notifier (null: never). The window starts there. */
@@ -713,7 +716,9 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   const carriedIds = new Set(carried.flatMap((e) => (e.auditId ? [e.auditId] : [])));
   // Saved refusals go first among the refusals: the longest waiting are listed before today's repeats.
   const events = [...carried.filter(isRefusal), ...storeEvents, ...freshAudit.filter((e) => !e.auditId || !carriedIds.has(e.auditId))];
-  const jobLines = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since) : [];
+  const jobRead = deps.loadJobFailureLines ? await deps.loadJobFailureLines(since, now) : [];
+  const jobs = Array.isArray(jobRead) ? { lines: jobRead, incomplete: false, accepted: async () => {} } : jobRead;
+  const jobLines = jobs.lines;
   const jobPart = fitJobPart(jobLines);
   // Requirement 8.2: writes over admin values have their own part, so the IPO list's limits never hide them.
   const isOverwrite = (e: RecordedAdminEvent): boolean => e.type === 'admin-value-overwritten';
@@ -737,7 +742,7 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
   });
   // Ahead of the IPO list: if the channel cuts a long message, it cuts the end.
   const body = [...top, digest.body].join('\n');
-  const failed = jobLines.length === 0 ? '' : `, ${jobLines.length} job(s) failed`;
+  const failed = jobs.incomplete ? ', job check incomplete' : jobLines.length === 0 ? '' : `, ${jobLines.length} job(s) failed`;
   const overwritten = overwrites.length === 0 ? '' : `, ${overwrites.length} write(s) over admin values`;
   const title = `${digest.title}${failed}${overwritten}`;
   // P1 and no `type`: the Notifier queues P2 into its own digest, which prints titles only, and it keeps the
@@ -753,6 +758,8 @@ export async function runAdminDigest(deps: AdminDigestDeps): Promise<AdminDigest
     // Job lines first: they are listed first in the next message.
     const cut = [...jobPart.left.map((line) => jobEvent(line, now)), ...overwritePart.left, ...earlier.left, ...digest.omitted];
     if (deps.saveCarried) await deps.saveCarried(carryForward(cut));
+    // Before the window moves: if this write fails the next digest reads the same window again.
+    await jobs.accepted();
     if (deps.markSent) await deps.markSent(now);
     const cutIds = new Set(cut.map((e) => e.auditId));
     if (deps.markSentAuditIds) await deps.markSentAuditIds([...seen].filter((id) => !cutIds.has(id)));

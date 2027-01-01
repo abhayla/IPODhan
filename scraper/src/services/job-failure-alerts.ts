@@ -24,6 +24,8 @@ const DEAD_RUN_AFTER_MS = 2 * HOUR_MS;
 const SWEEP_LOOKBACK_MS = 24 * HOUR_MS;
 const ALERT_TIMEOUT_MS = 4000;
 const MAX_REASON_CHARS = 200;
+/** Times of missed runs printed on one digest line; the rest are counted. */
+const MAX_MISSED_TIMES = 6;
 
 const JOB_NAMES: Record<string, string> = {
   data: 'Data job',
@@ -56,12 +58,35 @@ export interface JobFailureDeps {
   claim(key: string): Promise<void>;
   send: typeof sendOwnerAlert;
   hasCurrentIpos(): Promise<boolean>;
-  loadFailures(since: Date): Promise<JobFailure[]>;
+  /**
+   * `everyMiss`: every slot missed since `missedSince` (the digest), not only each job's latest (the instant
+   * alert). `onMissedUnread` is told when that check could not run, so an unread result never reads as "none".
+   */
+  loadFailures(
+    since: Date,
+    opts?: { everyMiss: boolean; until?: Date; missedSince?: Date; onMissedUnread?(reason: string): void }
+  ): Promise<JobFailure[]>;
+  /** Start of a window the digest could not read, per kind; kept with no expiry. */
+  heldWindow?: { get(kind: WindowKind): Promise<Date | null>; set(kind: WindowKind, from: Date): Promise<void> };
+}
+
+type WindowKind = 'failed' | 'missed';
+const heldWindowKey = (env: string, kind: WindowKind): string => `job-digest-from:${env}:${kind}`;
+
+export interface JobFailureDigest {
+  lines: string[];
+  /** Some of the window could not be read; `lines` says so. */
+  incomplete: boolean;
+  /** Called only after the Notifier accepted the digest: moves each window, or keeps the unread one. */
+  accepted(): Promise<void>;
 }
 
 export type JobFailureOutcome = 'sent' | 'already-sent' | 'digest' | 'unsent';
 
 export const jobFailureKey = (env: string, job: string, at: Date): string => `job-fail:${env}:${job}:${istDayIso(at)}`;
+
+/** Marks the one missed slot an instant alert named, so the digest names the day's other misses and not this one. */
+const missedSlotKey = (env: string, job: string, slot: Date): string => `job-missed-slot:${env}:${job}:${slot.toISOString()}`;
 
 const jobName = (job: string): string => JOB_NAMES[job] ?? `${job} job`;
 
@@ -93,8 +118,16 @@ export function failureFromRow(
 }
 
 async function defaultDeps(): Promise<JobFailureDeps> {
+  const env = process.env.DEPLOY_SLOT ?? 'unknown-env';
   return {
-    env: process.env.DEPLOY_SLOT ?? 'unknown-env',
+    env,
+    heldWindow: {
+      get: async (kind) => {
+        const value = await getRedisClient().get(heldWindowKey(env, kind));
+        return value ? new Date(value) : null;
+      },
+      set: async (kind, from) => void (await getRedisClient().set(heldWindowKey(env, kind), from.toISOString())),
+    },
     send: sendOwnerAlert,
     ...redisClaims(getRedisClient() as never),
     hasCurrentIpos: async () => {
@@ -103,8 +136,8 @@ async function defaultDeps(): Promise<JobFailureDeps> {
       )) as unknown as { rows: Array<{ n: number }> };
       return Number(result.rows[0]?.n ?? 0) > 0;
     },
-    loadFailures: async (since) => {
-      const now = new Date();
+    loadFailures: async (since, opts) => {
+      const now = opts?.until ?? new Date();
       const rows = await db
         .select()
         .from(scraperSteps)
@@ -117,12 +150,20 @@ async function defaultDeps(): Promise<JobFailureDeps> {
           )
         );
       // A check that cannot run must not hide the failures already read.
-      const missed = await loadMissedRuns(process.env.DEPLOY_SLOT ?? '', now).catch((error: unknown) => {
+      const missed = await loadMissedRuns(
+        process.env.DEPLOY_SLOT ?? '',
+        now,
+        opts?.everyMiss ? (opts.missedSince ?? since) : undefined
+      ).catch((error: unknown) => {
         logger.warn({ reason: errorText(error) }, 'Jobs that never started not checked (non-fatal)');
+        opts?.onMissedUnread?.(errorText(error));
         return [];
       });
-      return [...rows.map((r) => failureFromRow(r, now)), ...missed.map(missedToFailure)]
-        .filter((f): f is JobFailure => f !== null && f.at >= since)
+      const failed = rows.map((r) => failureFromRow(r, now)).filter((f): f is JobFailure => f !== null && f.at >= since);
+      // With `everyMiss` the monitor has already applied `since`; filtering its result again would drop a slot
+      // that ended just before the last digest and could only be judged just after it.
+      const notStarted = missed.map(missedToFailure).filter((f) => opts?.everyMiss || f.at >= since);
+      return [...failed, ...notStarted]
         .sort((a, b) => a.at.getTime() - b.at.getTime());
     },
   };
@@ -159,6 +200,7 @@ export async function alertJobFailure(failure: JobFailure, deps: JobFailureDeps)
   }
   try {
     await deps.claim(key);
+    if (failure.missedSlot) await deps.claim(missedSlotKey(deps.env, failure.job, failure.missedSlot));
   } catch (error) {
     logger.warn({ key, reason: errorText(error) }, 'Job failure alert sent, but its claim write failed');
   }
@@ -193,25 +235,85 @@ export async function sweepFailedJobs(deps?: JobFailureDeps): Promise<void> {
   }
 }
 
-/** One digest line per job for the failures since the last digest that raised no alert. Never throws. */
-export async function jobFailureDigestLines(since: Date, deps?: JobFailureDeps): Promise<string[]> {
-  try {
-    const d = deps ?? (await defaultDeps());
-    const byJob = new Map<string, JobFailure[]>();
-    for (const failure of await d.loadFailures(since)) {
-      if (await d.isClaimed(jobFailureKey(d.env, failure.job, failure.at))) continue;
-      const group = `${failure.job}:${failure.missedSlot ? 'missed' : 'failed'}`;
-      byJob.set(group, [...(byJob.get(group) ?? []), failure]);
-    }
-    return [...byJob.values()].map((failures) => {
-      const last = failures.reduce((a, b) => (b.at > a.at ? b : a));
-      const job = last.job;
-      if (last.missedSlot) return `- ${jobName(job)} did not start: due on ${istTime(last.missedSlot)}, no run by ${istTime(last.at)}`;
-      const times = failures.length === 1 ? 'once' : `${failures.length} times`;
-      return `- ${jobName(job)} failed ${times}, last on ${istTime(last.at)}: ${plainReason(last.reason)}`;
-    });
-  } catch (error) {
-    logger.warn({ reason: errorText(error) }, 'Job failures for the digest not read (non-fatal)');
-    return [`- Job failures could not be read: ${plainReason(errorText(error))}`];
-  }
+function missedLine(name: string, missed: JobFailure[]): string {
+  const due = missed.map((m) => m.missedSlot!).sort((a, b) => a.getTime() - b.getTime());
+  if (due.length === 1) return `- ${name} did not start: due on ${istTime(due[0])}, no run by ${istTime(missed[0].at)}`;
+  const listed = due.slice(0, MAX_MISSED_TIMES).map(istTime).join('; ');
+  const more = due.length - MAX_MISSED_TIMES;
+  const rest = more > 0 ? ` and ${more} more, last due on ${istTime(due[due.length - 1])}` : '';
+  return `- ${name} did not start ${due.length} times, due on: ${listed}${rest}`;
 }
+
+const NEXT_AGAIN = 'The next digest checks this period again.';
+
+/** One digest line per job for the failures since the last digest that raised no alert. Never throws. */
+export async function jobFailureDigest(since: Date, deps?: JobFailureDeps, until?: Date): Promise<JobFailureDigest> {
+  // `until` is the instant the digest saves as sent: a slot judgeable after it belongs to the next digest only.
+  const readAt = until ?? new Date(); // app-clock-ok: the digest's window end
+  const from: Record<WindowKind, Date> = { failed: since, missed: since };
+  let windowsKnown = true;
+  let failedRead = true;
+  let missedRead = true;
+  const unread: string[] = [];
+  let lines: string[] = [];
+  let d: JobFailureDeps | undefined;
+  try {
+    d = deps ?? (await defaultDeps());
+    try {
+      for (const kind of ['failed', 'missed'] as const) {
+        const held = await d.heldWindow?.get(kind);
+        if (held && held < since) from[kind] = held;
+      }
+    } catch (error) {
+      // The stored windows stay as they are: an earlier unread period is still in them.
+      windowsKnown = false;
+      logger.warn({ reason: errorText(error) }, 'Job digest window not read (non-fatal)');
+      unread.push(`- An earlier unchecked period could not be read: ${plainReason(errorText(error))}. ${NEXT_AGAIN}`);
+    }
+    const failures = await d.loadFailures(from.failed, {
+      everyMiss: true,
+      until,
+      missedSince: from.missed,
+      onMissedUnread: (reason) => {
+        missedRead = false;
+        unread.push(`- Missed runs could not be checked: ${plainReason(reason)}. ${NEXT_AGAIN}`);
+      },
+    });
+    lines = await failureLines(failures, d);
+  } catch (error) {
+    failedRead = missedRead = false;
+    logger.warn({ reason: errorText(error) }, 'Job failures for the digest not read (non-fatal)');
+    unread.push(`- Job failures could not be read: ${plainReason(errorText(error))}. ${NEXT_AGAIN}`);
+  }
+  return {
+    // First, so the digest's length limit never cuts them.
+    lines: [...unread, ...lines],
+    incomplete: unread.length > 0,
+    accepted: async () => {
+      if (!windowsKnown || !d?.heldWindow) return;
+      await d.heldWindow.set('failed', failedRead ? readAt : from.failed);
+      await d.heldWindow.set('missed', missedRead ? readAt : from.missed);
+    },
+  };
+}
+
+async function failureLines(failures: JobFailure[], d: JobFailureDeps): Promise<string[]> {
+  const byJob = new Map<string, JobFailure[]>();
+  for (const failure of failures) {
+    const alerted = failure.missedSlot
+      ? missedSlotKey(d.env, failure.job, failure.missedSlot)
+      : jobFailureKey(d.env, failure.job, failure.at);
+    if (await d.isClaimed(alerted)) continue;
+    const group = `${failure.job}:${failure.missedSlot ? 'missed' : 'failed'}`;
+    byJob.set(group, [...(byJob.get(group) ?? []), failure]);
+  }
+  return [...byJob.values()].map((group) => {
+    const last = group.reduce((a, b) => (b.at > a.at ? b : a));
+    if (last.missedSlot) return missedLine(jobName(last.job), group);
+    const times = group.length === 1 ? 'once' : `${group.length} times`;
+    return `- ${jobName(last.job)} failed ${times}, last on ${istTime(last.at)}: ${plainReason(last.reason)}`;
+  });
+}
+
+export const jobFailureDigestLines = async (since: Date, deps?: JobFailureDeps, until?: Date): Promise<string[]> =>
+  (await jobFailureDigest(since, deps, until)).lines;

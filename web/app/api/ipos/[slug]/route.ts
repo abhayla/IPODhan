@@ -242,7 +242,7 @@ export async function GET(
         : null, // Story 4.11
       documents: ipoWithRelations.documents || [],
       subscriptions: ipoWithRelations.subscriptions || [],
-      listingPerformance: withServedQuotes(servedListingDay(ipoWithRelations.listingPerformance ?? null), new Date()),
+      listingPerformance: withServedQuotes(servedListingDay(ipoWithRelations.listingPerformance ?? null), new Date(), ipoWithRelations.listingDate),
       // Requirement 10.1: the public API names no third-party site.
       peerCompanies: (ipoWithRelations.peerCompanies || []).map((p) => ({ ...p, dataSource: publicSourceCode(p.dataSource) })),
       peers: [],

@@ -23,7 +23,7 @@ import type { HistoricalIPO } from '@/lib/repositories/types';
 import { MonogramChip } from '@/components/shared/MonogramChip';
 import { useRouter } from 'next/navigation';
 import { useHistoricalFilters } from '@/contexts/HistoricalFiltersContext';
-import { formatInIst } from '@/lib/utils/date-formatter';
+import { QuoteStamp } from '@/components/shared/QuoteStamp';
 
 interface HistoricalIPOTableProps {
   ipos: HistoricalIPO[];
@@ -146,7 +146,7 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
             {hasCurrent && (
               <>
                 <TableHead className={`${th} border-l text-right`}>
-                  Current price
+                  Current price / Last price
                 </TableHead>
                 <TableHead className={`${th} text-right`}>Current gain %</TableHead>
               </>
@@ -207,11 +207,7 @@ export function HistoricalIPOTable({ ipos }: HistoricalIPOTableProps) {
                     {ipo.currentPriceLive !== null && ipo.currentPriceLive !== undefined ? (
                       <>
                         {formatCurrency(ipo.currentPriceLive)}
-                        {ipo.currentPriceAsOf ? (
-                          <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
-                            as of {formatInIst(ipo.currentPriceAsOf, 'd MMM HH:mm')} IST
-                          </span>
-                        ) : null}
+                        <QuoteStamp asOf={ipo.currentPriceAsOf} isLast={ipo.currentPriceIsLast} isHeld={ipo.currentPriceIsHeld} />
                       </>
                     ) : <span className="text-gray-400">—</span>}
                   </TableCell>
