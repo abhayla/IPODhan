@@ -290,11 +290,18 @@ export async function runPromoterHoldingCheck(deps: HoldingCheckDeps, pagesPerCy
 export function holdingCheckStepResult(summary: {
   checked: number;
   failed: string[];
+  refused?: string[];
   alarms?: string[];
 }): { success: boolean; errors?: string[] } {
   // A kept value is our own, proven by the filing: a remark on a completed run, never a failed one (1.14).
   const alarms = summary.alarms ?? [];
   if (alarms.length > 0) noteJobRemark(`promoter holding check kept our value: ${alarms.join('; ')}`);
+  const refused = summary.refused ?? [];
+  // 2A.5: a run that could compare nothing is a failed run. The names come first: the alert cuts a long reason.
+  if (summary.checked > 0 && refused.length === summary.checked) {
+    const uncompared = `promoter holding check: every page asked was refused, ${refused.length} not compared: ${refused.join(', ')}`;
+    return { success: false, errors: [uncompared, ...alarms] };
+  }
   if (summary.failed.length === 0) return { success: true };
   const problems = [...summary.failed, ...alarms];
   return { success: false, errors: [`promoter holding check: problems in a cycle of ${summary.checked} reads`, ...problems] };

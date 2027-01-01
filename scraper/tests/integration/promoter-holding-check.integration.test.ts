@@ -4,7 +4,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { eq } from 'drizzle-orm';
 // Relative imports, not the `@ipodhan/shared` alias (see rhp-promoters-peers-persist.integration.test.ts).
 import * as schema from '../../../packages/shared/src/db/schema';
-import { makePromoterHoldingCheckDeps, pendingHoldingColumns, runPromoterHoldingCheck } from '../../src/services/promoter-holding-check.js';
+import { holdingCheckStepResult, makePromoterHoldingCheckDeps, pendingHoldingColumns, runPromoterHoldingCheck } from '../../src/services/promoter-holding-check.js';
 import { resolveTestPoolTarget } from '../helpers/db-safety-guard';
 import { createUtcPool } from '../../../scripts/lib/pg-utc.mjs';
 
@@ -79,13 +79,16 @@ describe.skipIf(!process.env.DATABASE_URL)('promoter holding check on real Postg
       };
       for (let cycle = 0; cycle < 3; cycle++) {
         const real = deps();
-        await runPromoterHoldingCheck({
+        const summary = await runPromoterHoldingCheck({
           ...real,
+          // The 6 hour memo would skip the later cycles.
+          triedRecently: async () => false,
           loadCandidates: async () => [await candidate(), known],
           listedUrl: async (c) => (c.slug === 'known' ? KNOWN : null),
           fetchHtml: async () => page + table,
           pageIsOwn: async (_id, url) => url === KNOWN,
         });
+        expect(holdingCheckStepResult(summary)).toMatchObject({ success: false, errors: [expect.stringContaining('1 not compared: ')] });
       }
       const after = await candidate();
       expect(pendingHoldingColumns(after)).toEqual(['promoterHoldingPreIssue', 'promoterHoldingPostIssue']);

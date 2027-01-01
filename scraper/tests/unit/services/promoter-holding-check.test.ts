@@ -232,7 +232,42 @@ describe('promoter holding check (OD-308)', () => {
     ]);
     expect(markTried).toHaveBeenCalledWith('a');
     expect([summary.refused, summary.noPage, summary.pending]).toEqual([['a'], 0, 0]);
+  });
+
+  /** 2A.5: a run that could compare nothing must not end green. `refuse` = slugs whose page the judge does not pass. */
+  const judged = (slugs: string[], refuse: string[], over: Partial<HoldingCheckDeps> = {}) =>
+    cycle(async () => pageNaming('X Limited') + table(50), slugs, {
+      pageIsOwn: async (ipoId) => !refuse.includes(ipoId),
+      ...over,
+    });
+
+  it('2A.5: every asked page refused fails the step and names the IPOs not compared', async () => {
+    const { summary } = await judged(['a', 'b', 'c'], ['a', 'b', 'c']);
+    expect(holdingCheckStepResult(summary)).toEqual({
+      success: false,
+      errors: ['promoter holding check: every page asked was refused, 3 not compared: a, b, c'],
+    });
+  });
+
+  it('2A.5: one refused page among many stays green and is recorded', async () => {
+    const { summary } = await judged(['a', 'b', 'c'], ['b']);
+    expect([summary.refused, summary.agrees]).toEqual([['b'], 2]);
     expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('2A.5: a run that asks nothing stays green', async () => {
+    const { summary } = await judged(['a'], ['a'], { triedRecently: async () => true });
+    expect(summary.checked).toBe(0);
+    expect(holdingCheckStepResult(summary)).toEqual({ success: true });
+  });
+
+  it('2A.5: every page not found is not a refusal', async () => {
+    const { summary } = await judged(['a', 'b'], [], {
+      fetchHtml: async () => { throw new Error('Chittorgarh detail https://www.chittorgarh.com/ipo/x/1/ HTTP 404'); },
+    });
+    const errors = holdingCheckStepResult(summary).errors?.join(' ') ?? '';
+    expect(errors).not.toContain('refused');
+    expect(errors).toContain('not counted');
   });
 
   it('2A.5: two real not-found answers then a refusal never reach NO_PAGE', async () => {
