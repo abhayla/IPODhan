@@ -28,7 +28,7 @@ The routine reads the `RESULT_JSON` line in the job log, because a cloud session
   night without it has no rule reading either.
 - `versions` holds the production and staging commit. The workflow cannot read the tracker, so the 07:30 routine
   compares them with `state/current`.
-- The run is **red** when it did not read every current page or the value comparison did not finish. A missing run, or a `generatedAt` older than 24 hours,
+- The run is **red** when it did not read every current page, the value comparison did not finish, or a value has newly gone blank (below). A missing run, or a `generatedAt` older than 24 hours,
   is a failure too; `scheduled-staleness.yml` also watches the workflow.
 
 Manual run: Actions, "Page completeness", or locally:
@@ -47,9 +47,16 @@ Read the advert before correcting anything: OCR can drop digits.
 Every value shown at the last nightly reading is looked for again, table cells one by one, on every IPO page the
 night reads (open, upcoming, closed or listed in the last 30 days). One now blank is listed with the value it had, the night it was first missed and its
 cause (the recorded reason or the page's own words; else "no reason recorded"), and stays listed until it is back or
-the night no longer reads that page. A page not read, a page with no last reading and a night with no earlier result are named
+the night no longer reads that page (an IPO that leaves the list while still current, by the dates on its last
+reading, is named as missing). Dates are IST. A page not read, a page with no last reading and a night with no earlier result are named
 as **not compared**, never as nothing lost. The job log line is `GONE_BLANK_JSON`; the table is in the run summary. A
 changed value is not listed. The comparison inside a release is separate.
+
+**Who reads it.** A new loss is added to `result.json` (`newRows` id `E-npc-gone-blank-<slug>`, one per IPO, and
+`problems`), so the 07:30 IST routine writes its tracker row and reports the run, which is red. A scheduled night marks
+it reported; the next night does not raise it again. Not raised: a value the page withholds as "Not announced yet",
+"Not applicable to this IPO" or "The offer document's own figures do not agree" (listed in the table only). To prove the
+alert, start the workflow by hand with `plant_loss`: the row is marked TEST and the run is never the next baseline.
 
 ## Full page score (row E-page-score-fix)
 
