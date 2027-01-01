@@ -62,6 +62,25 @@ const failureText = (slug: string | null, documentId: string, e: unknown): strin
   return `${slug ?? '?'} ${documentId}: ${e instanceof Error ? e.message : String(e)}${detail}`;
 };
 
+/**
+ * What the admin is told about one repaired document, or null when there is nothing to say. Rows left behind are
+ * said even when nothing was removed: the document is inactive now and no later run looks again. A re-activated
+ * copy with nothing removed and nothing left is deactivated without a second notice.
+ */
+export function foreignDocumentNotice(
+  r: Pick<ForeignDocumentRepairResult, 'deactivated' | 'cleared' | 'held' | 'notClearable' | 'unproven' | 'receiptsDeleted'>
+): string | null {
+  if (!r.deactivated || (r.cleared.length === 0 && r.receiptsDeleted === 0 && r.unproven.length === 0)) return null;
+  // A table whose rows this run removed is not something to check, unless some of its rows are left.
+  const removed = (id: string): boolean => {
+    const table = id.slice(0, id.indexOf('.'));
+    return r.cleared.some((c) => c.startsWith(`${table}[`)) && !r.unproven.some((u) => u.startsWith(`${table}:`));
+  };
+  const byHand = [...r.notClearable.filter((id) => !removed(id)), ...r.unproven];
+  return `Cleared: ${r.cleared.join(', ') || 'no values'}. Kept (admin): ${r.held.join(', ') || 'none'}. ` +
+    `Check by hand: ${byHand.join(', ') || 'none'}.`;
+}
+
 export async function runForeignDocumentJob(deps: ForeignDocumentJobDeps): Promise<ForeignDocumentJobSummary> {
   const { db, apply, now, logger } = deps;
   const found = await findForeignDocuments(db);
@@ -97,17 +116,15 @@ export async function runForeignDocumentJob(deps: ForeignDocumentJobDeps): Promi
       const fields = {
         step: STEP, slug: doc.ipo.slug, documentId: doc.documentId, docType: doc.docType, owner: doc.owner.slug, basis: doc.basis,
         cleared: r.cleared, held: r.held, laterSource: r.laterSource, ownDocumentAgrees: r.ownDocumentAgrees,
-        notClearable: r.notClearable, receipts: r.receiptsDeleted,
+        notClearable: r.notClearable, unproven: r.unproven, receipts: r.receiptsDeleted,
       };
       logger.info(fields, apply ? "Another company's document cleared" : "Another company's document: would clear (switch off, nothing written)");
-      // A re-activated copy with nothing left to remove is deactivated again without a second notice.
-      if (!apply || !r.deactivated || (r.cleared.length === 0 && r.receiptsDeleted === 0)) continue;
+      const notice = apply ? foreignDocumentNotice(r) : null;
+      if (notice === null) continue;
       if (doc.ipo.slug) changed.add(doc.ipo.slug);
       deps.notify(
         `Removed another company's document from ${doc.ipo.companyName ?? doc.ipo.slug}`,
-        `${doc.docType} ${doc.basis}, which is ${owner}. Cleared: ${r.cleared.join(', ') || 'no values'}. ` +
-          `Kept (admin): ${r.held.join(', ') || 'none'}. Check by hand: ${r.notClearable.join(', ') || 'none'}. ` +
-          'Table rows this document may have written (promoters, peers, reservation and others) are not cleared: check them on the page.',
+        `${doc.docType} ${doc.basis}, which is ${owner}. ${notice}`,
         `foreign-document:${doc.documentId}`
       );
     } catch (e) {

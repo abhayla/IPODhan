@@ -1272,6 +1272,17 @@ export async function clearIpoColumnsForRereadAnswer(
   return cleared;
 }
 
+/**
+ * 11.3: the issue size another company's document wrote (foreign-document-repair.ts). A worked-out column, so the
+ * re-read clear above does not list it; the repair calls this only after proving the stored value is that document's.
+ */
+export async function clearForeignDocumentIssueSize(
+  tx: { execute(q: ReturnType<typeof sqlOp>): Promise<{ rows: unknown[] }> },
+  ipoId: string
+): Promise<void> {
+  await tx.execute(sqlOp`UPDATE ipos SET issue_size = NULL, updated_at = now() WHERE id = ${ipoId}::uuid`);
+}
+
 // The canonical company-name normalizer now lives in the shared package so the
 // JS path (here) and the SQL path (ipo-repository) share ONE definition and stay
 // in lock-step (A3 / #6 #8 #16). Imported for local use in upsertIPO AND
