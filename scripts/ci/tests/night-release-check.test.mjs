@@ -2,37 +2,37 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  briefFindings, browserFindings, EXPECTED_CHECKS, inNightWindow, issueAction, main, releaseRunning, report, runner, withoutSecrets,
+  briefFindings, browserFindings, check, EXPECTED_CHECKS, inNightWindow, issueAction, main, releaseRunning, report, runner, withoutSecrets,
 } from '../night-release-check.mjs';
-import { check } from '../release-brief.mjs';
+import { check as releaseCheck } from '../release-brief.mjs';
 
 const NIGHT_INPUTS = [
   'Live values: this version against live (D179)', 'Tracker state names the live version',
   'Code tests on production and the candidate (D178)', 'Changes without a review record',
 ];
-const brief = (over = {}) => EXPECTED_CHECKS.map((n) => over[n] ?? check(n, NIGHT_INPUTS.includes(n) ? 'INPUT MISSING' : 'PASS'));
+const brief = (over = {}) => EXPECTED_CHECKS.map((n) => over[n] ?? releaseCheck(n, NIGHT_INPUTS.includes(n) ? 'INPUT MISSING' : 'PASS'));
 const names = (f) => f.map((x) => x.name);
 
 test('a clean night has no finding: inputs only a release thread has, and what waits on main, are not faults', () => {
   const size = 'Release size and reader split (D180)';
-  assert.deepEqual(briefFindings(brief({ [size]: check(size, 'FAIL', ['31 fixes, at most 10']) })), []);
+  assert.deepEqual(briefFindings(brief({ [size]: releaseCheck(size, 'FAIL', ['31 fixes, at most 10']) })), []);
 });
 
 test('a planted broken check is named with its cause', () => {
   const name = 'No GMP on public surfaces';
-  const got = briefFindings(brief({ [name]: check(name, 'FAIL', ["could not run: Cannot find module 'x'"]) }));
+  const got = briefFindings(brief({ [name]: releaseCheck(name, 'FAIL', ["could not run: Cannot find module 'x'"]) }));
   assert.deepEqual(got, [{ name: `${name}: FAIL`, cause: "could not run: Cannot find module 'x'" }]);
 });
 
 test('a check that is gone, did not run, or lost an input it has at night is named', () => {
-  const got = briefFindings(brief({ Rollback: check('Rollback', 'INPUT MISSING', ['no file']), 'CI on the version': check('CI on the version', 'NOT RUN') })
+  const got = briefFindings(brief({ Rollback: releaseCheck('Rollback', 'INPUT MISSING', ['no file']), 'CI on the version': releaseCheck('CI on the version', 'NOT RUN') })
     .filter((c) => c.name !== 'Secret scan'));
   assert.deepEqual(names(got), ['Check missing from the brief: Secret scan', 'CI on the version: NOT RUN', 'Rollback: INPUT MISSING']);
 });
 
 test('a skipped pre-flight is not a finding, and only then', () => {
   const p = 'Pre-flight (production settings and migration replay)';
-  const checks = brief({ [p]: check(p, 'FAIL', ['no passing run']) });
+  const checks = brief({ [p]: releaseCheck(p, 'FAIL', ['no passing run']) });
   assert.deepEqual(briefFindings(checks, { skipped: [p] }), []);
   assert.equal(briefFindings(checks).length, 1);
 });
@@ -54,19 +54,35 @@ test('a test red on both versions is old; one that passes on live and fails or n
 
 const NOW = Date.parse('2027-01-02T21:45:00Z');
 const run = (over) => ({ id: 2, path: '.github/workflows/release-brief.yml', event: 'workflow_dispatch', head_branch: 'main', triggering_actor: { type: 'User' }, html_url: 'u', ...over });
-const running = (runs, holds = []) => releaseRunning({ holds, runs, ownRunId: '1', now: NOW });
+const running = (runs) => releaseRunning({ runs, ownRunId: '1' });
 
-test('a release is seen by a person’s run, a release branch or a hand hold, never by the night’s or the test site’s own', () => {
+test('a release is seen by a person’s run or a release branch, never by the night’s or the test site’s own', () => {
   assert.equal(running([]), null);
   assert.equal(running([run({ triggering_actor: { type: 'Bot' } }), run({ id: 1 }), run({ event: 'schedule' }), run({ path: '.github/workflows/secret-scan.yml' })]), null);
   assert.match(running([run({})]), /release-brief\.yml is running on main/);
   assert.match(running([run({ event: 'push', head_branch: 'release/prod-2027-01-02', path: '.github/workflows/pr-gate.yml' })]), /release\/prod/);
-  const hold = { number: 9, created_at: '2027-01-02T20:00:00Z', body: 'until: 2027-01-02T23:00:00Z\nheld for a release' };
-  assert.match(running([], [hold]), /issue #9/);
+});
+
+const HOLD = { number: 9, created_at: '2027-01-02T20:00:00Z', body: 'until: 2027-01-02T23:00:00Z\nheld for a release' };
+const holding = ({ holds = [HOLD], runs = [], contains = () => false } = {}) => runner({
+  call: async (path) => (path.startsWith('issues?') ? holds : { workflow_runs: runs }),
+  env: { GITHUB_RUN_ID: '1' }, clock: () => NOW, live: async () => 'l', contains,
+});
+
+test('an open hold alone is no running release: the night does not give way to it', async () => {
+  const night = holding();
+  assert.equal(await night.release(), null);
+  await night.giveWay();
+  assert.match(await night.held(), /issue #9/);
+  assert.equal(await holding({ holds: [] }).held(), null);
   // An automatic hold is a candidate on the test site until live contains it.
-  const auto = { ...hold, body: `${hold.body}\nauto-sha: ${'a'.repeat(40)}` };
-  assert.match(running([], [auto]), /issue #9/);
-  assert.equal(releaseRunning({ holds: [auto], runs: [], ownRunId: '1', now: NOW, inLive: () => true }), null);
+  const auto = { ...HOLD, body: `${HOLD.body}\nauto-sha: ${'a'.repeat(40)}` };
+  assert.match(await holding({ holds: [auto] }).held(), /issue #9/);
+  assert.equal(await holding({ holds: [auto], contains: () => true }).held(), null);
+});
+
+test('a busy release run stops the night under a hold too', async () => {
+  await assert.rejects(holding({ runs: [run({})] }).giveWay(), /release-brief\.yml is running/);
 });
 
 test('the night starts only between 02:30 and 06:30 IST', () => {
@@ -144,6 +160,64 @@ const drive = async (over) => {
 test('a clean night prints one line and writes nothing', async () => {
   const got = await drive({ run: async () => ({ findings: [], what: 'x against live y' }) });
   assert.deepEqual(got, { code: 0, lines: ['Night release check: clean, x against live y'], posts: [] });
+});
+
+const PREFLIGHT = 'Pre-flight (production settings and migration replay)';
+const fakeNight = ({ held = [null], serverFree = true } = {}) => {
+  const started = [];
+  let asked = 0;
+  return {
+    ...idle, started,
+    held: async () => held[Math.min(asked++, held.length - 1)],
+    serverFree: async () => serverFree,
+    start: async (workflow) => { started.push(workflow); return started.length; },
+    ended: async () => [],
+  };
+};
+const drivenCheck = (night) => check(night, {
+  env: {}, git: () => 'h'.repeat(40), live: async () => 'l'.repeat(40),
+  lists: () => ({ live: list(['a', 'passed']), candidate: list(['a', 'passed']) }),
+  brief: () => brief({ [PREFLIGHT]: releaseCheck(PREFLIGHT, 'FAIL', ['no passing run']) }),
+});
+
+test('under a hold the pre-flight is not started and is named with the reason, and the rest runs', async () => {
+  const night = fakeNight({ held: ['issue #9 holds staging until 3 Jan'] });
+  const got = await drivenCheck(night);
+  assert.deepEqual(night.started, ['ci.yml', 'test.yml']);
+  assert.deepEqual(got.findings, []);
+  assert.deepEqual(got.notChecked, [{ name: PREFLIGHT, why: 'a release holds the test site: issue #9 holds staging until 3 Jan' }]);
+});
+
+test('a hold opened while the night waits for the server queue skips the pre-flight too', async () => {
+  const night = fakeNight({ held: [null, 'issue #9 holds staging'] });
+  const got = await drivenCheck(night);
+  assert.deepEqual(night.started, ['ci.yml', 'test.yml']);
+  assert.match(got.notChecked[0].why, /issue #9/);
+});
+
+test('with no hold the pre-flight runs and nothing is left unchecked; a busy server queue is named', async () => {
+  const free = fakeNight();
+  const got = await drivenCheck(free);
+  assert.deepEqual(free.started, ['ci.yml', 'release-preflight.yml', 'test.yml']);
+  assert.deepEqual([got.notChecked, names(got.findings)], [[], [`${PREFLIGHT}: FAIL`]]);
+  const queued = await drivenCheck(fakeNight({ serverFree: false }));
+  assert.deepEqual(queued.notChecked, [{ name: PREFLIGHT, why: 'the server queue stayed busy' }]);
+});
+
+test('a night that skipped a check is never called plainly clean', async () => {
+  const got = await drive({ run: async () => ({ findings: [], what: 'w', notChecked: [{ name: PREFLIGHT, why: 'held' }] }) });
+  assert.deepEqual(got, { code: 0, lines: [`Night release check: clean, not checked: ${PREFLIGHT} (held); w`], posts: [] });
+});
+
+test('a red point of a skipped check stays open: a night that did not look cannot clear it', () => {
+  const made = issueAction({ open: null, findings: [{ name: `${PREFLIGHT}: FAIL`, cause: 'c' }], runUrl: 'r1' });
+  const open = { body: made.body };
+  assert.equal(issueAction({ open, findings: [], runUrl: 'r2', skipped: [PREFLIGHT] }).op, 'none');
+  const more = issueAction({ open, findings: [{ name: 'Rollback: FAIL', cause: 'x' }], runUrl: 'r2', skipped: [PREFLIGHT] });
+  assert.match(more.body, /Rollback: FAIL[\s\S]*Pre-flight[\s\S]*\n {2}c\n/);
+  const other = issueAction({ open: { body: more.body }, findings: [], runUrl: 'r3', skipped: [PREFLIGHT] });
+  assert.equal(other.op, 'update');
+  assert.doesNotMatch(other.body, /Rollback/);
 });
 
 test('a red night, and a night check that crashes, name the point in one line and write one issue', async () => {
