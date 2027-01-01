@@ -135,14 +135,11 @@ async function fetchIPOComparisonData(
   // The P/E is computed now, so the year named beside it is the computed one.
   const periodYears = { ...financialData?.periodYears, peRatio: valuation.peFiscalYear };
 
-  // Only a figure read from the time-series has a reading time to state.
-  const hasReading = [
-    latestSubscription?.qibSubscription,
-    latestSubscription?.niiSubscription,
-    latestSubscription?.retailSubscription,
-    latestSubscription?.totalSubscription,
-  ].some((v) => num(v) !== null);
-  const subscriptionAsAt = hasReading ? await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate) : null;
+  // The time is stated only when the total shown is the reading's own total.
+  const subscriptionAsAt =
+    num(latestSubscription?.totalSubscription) === null
+      ? null
+      : await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate);
 
   // Build comparison object
   const comparison: IPOComparison = {
