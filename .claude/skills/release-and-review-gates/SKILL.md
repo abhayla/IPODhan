@@ -38,6 +38,9 @@ A test that failed only on the candidate in the single run may be proven to fail
    It fails unless the test site finished a data run on exactly this version (requirement 14.7): one that started
    after a deploy of this sha there finished, ran ok with the sources read, and ended before any other test-site
    deploy. It reads the deploy runs and `run-records-readings.yml` (slot=staging); a record it cannot read fails.
+   A version put on the test site outside the 00:00, 08:00 and 14:00 IST slots has no such run by itself: once
+   it is there, run `scraper-run-now.yml` (job=data, staging only), again if it ends red, and let that cycle
+   finish before this stage.
    The value check fails when the deploy or the data run blanks a value (not proven wrong before) or turns one wrong.
    `TO JUDGE` lines (changed, no proven source) are for the release review. Differences from live are listed only.
    No snapshot, one of another version or an IPO missing from it is never a pass. If the data run finds a new IPO,
