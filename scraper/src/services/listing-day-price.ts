@@ -176,6 +176,10 @@ function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
   return !upper(ipo.symbol) || upper(ipo.symbol) === upper(row.symbol);
 }
 
+/** NSE's row for the security a BSE row names, on the listing day. */
+const nseRowOf = (ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): DailyRow | undefined =>
+  files.NSE.state === 'ok' ? findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows) : undefined;
+
 /**
  * What a shortened name proves. Where the IPO lists on NSE, only NSE's previous close (the issue price) inside our band
  * proves it: a missing NSE row, an unread NSE file or an unstored band leaves the value blank. A BSE-only IPO has no
@@ -183,20 +187,30 @@ function readsAsShortened(ipo: ListingDayIpo, row: DailyRow): boolean {
  */
 function cutNameProof(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): 'band' | 'unchecked' | null {
   if (!readsAsShortened(ipo, row)) return null;
-  const nse = files.NSE.state === 'ok' ? findRow({ ...ipo, bseScripCode: null }, row.isin, files.NSE.rows) : undefined;
+  const nse = nseRowOf(ipo, row, files);
   if (nse) return issueFromPreviousClose(nse.prevClose, ipo) !== null ? 'band' : null;
   return listsOn(ipo, 'NSE') ? null : 'unchecked';
 }
 
+/** NSE's previous close for this row's security is outside our stored band: another company, not an unproven one. */
+function isOtherCompany(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  const nse = nseRowOf(ipo, row, files);
+  const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
+  return !!nse && banded && issueFromPreviousClose(nse.prevClose, ipo) === null;
+}
+
 /**
- * A first-day BSE row reads as this IPO's shortened name and nothing proves it yet. Not "no-row": that would send the
- * step looking for a later first day and could move a correct listing date.
+ * A first-day BSE row reads as this IPO's shortened name and nothing proves or refutes it. Not "no-row": that would
+ * send the step looking for a later first day and could move a correct listing date.
  */
 function unprovenCutName(ipo: ListingDayIpo, files: Record<Exchange, DailyFileRead>): ListingDayNone | null {
-  if (files.BSE.state !== 'ok' || !listsOn(ipo, 'NSE')) return null;
-  const seen = files.BSE.rows.some((r) => r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsShortened(ipo, r));
+  if (files.BSE.state !== 'ok') return null;
+  const onNse = listsOn(ipo, 'NSE');
+  const seen = files.BSE.rows.some((r) =>
+    r.date === ipo.listingDate && isFirstDay(r, ipo.issuePrice) && readsAsShortened(ipo, r) &&
+    !isOtherCompany(ipo, r, files) && (onNse || cutNameProof(ipo, r, files) === null));
   if (!seen) return null;
-  return files.NSE.state === 'ok' ? 'cut-name-unproven' : 'own-file-unread';
+  return onNse && files.NSE.state !== 'ok' ? 'own-file-unread' : 'cut-name-unproven';
 }
 
 /** Ids of the companies whose names read the same at BSE's width. */
