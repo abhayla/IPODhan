@@ -205,7 +205,7 @@ export function judgeReleaseSize({ pulls, parts, changed, gone = new Set() }) {
   const problems = [];
   if (count > MAX_FIXES) problems.push(`${count} fixes, at most ${MAX_FIXES} per release: ${capped([...reader, ...other], 40).join(' ')}`);
   if (reader.length && other.length) problems.push(`document reader changes ${reader.join(' ')} ship with other fixes ${capped(other).join(' ')}: reader changes need their own release`);
-  return { ok: !problems.length, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`] };
+  return { ok: !problems.length, lines: problems.length ? problems : [`${count} fixes (at most ${MAX_FIXES}), ${reader.length} of them document reader changes`], reader, other };
 }
 
 /** The size check of a release, read from git: every unit on the line counts, with or without a PR number. */
