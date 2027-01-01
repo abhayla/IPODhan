@@ -192,8 +192,12 @@ function cutNameProof(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange,
   return listsOn(ipo, 'NSE') ? null : 'unchecked';
 }
 
-/** NSE's previous close for this row's security is outside our stored band: another company, not an unproven one. */
+/**
+ * Another company, not an unproven one: the row's BSE code is not the one we store, or NSE's previous close for its
+ * security is outside our stored band.
+ */
 function isOtherCompany(ipo: ListingDayIpo, row: DailyRow, files: Record<Exchange, DailyFileRead>): boolean {
+  if (ipo.bseScripCode && row.scripCode !== ipo.bseScripCode.trim()) return true;
   const nse = nseRowOf(ipo, row, files);
   const banded = Number(ipo.priceBandMin) > 0 && Number(ipo.priceBandMax) > 0;
   return !!nse && banded && issueFromPreviousClose(nse.prevClose, ipo) === null;
