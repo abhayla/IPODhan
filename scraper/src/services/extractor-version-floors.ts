@@ -160,8 +160,10 @@
  *
  * '@2026-12-31b' (2B.11): anchor investor names are read from the row's own cell, and a name whose start is
  * missing is left blank. Only anchor letters: the prospectus readers did not change.
+ *
+ * '@2027-01-01a' (2B.14): an offer document gives the shares the promoters and promoter group hold.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2026-12-31b';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2027-01-01a';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -279,6 +281,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-31a': ['RHP', 'DRHP', 'PROSPECTUS'],
   // Anchor investor names read whole, or blank (2B.11).
   'extract_filing.py@2026-12-31b': ['ANCHOR_ALLOCATION_REPORT'],
+  // E-field-no-program-fills: the offer-document holding reader hands on the promoters' share count.
+  'extract_filing.py@2027-01-01a': ['RHP', 'DRHP', 'PROSPECTUS'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

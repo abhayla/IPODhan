@@ -220,7 +220,7 @@ def decide(doc_type, page_texts, holding, facts):
     """``holding`` is shareholding_tables' result or None. ``facts`` carries shares_pre_issue,
     shares_post_issue, offer {total, fresh, ofs} and sellers, each None when not read.
 
-    Returns {"state": "VALUE"|"REFUSED"|"AWAITS"|"MISSED", "post", "pre", "page", "detail"}.
+    Returns {"state": "VALUE"|"REFUSED"|"AWAITS"|"MISSED", "post", "pre", "pre_shares", "page", "detail"}.
     """
     row = holding["rows"][0] if holding else {}
     page = holding["page"] if holding else None
@@ -239,7 +239,11 @@ def decide(doc_type, page_texts, holding, facts):
             pre_shares, pre_pct, pre_page = total_row
 
     def answer(state, post=None, detail=""):
-        return {"state": state, "post": post, "pre": pre_pct, "page": page, "pre_page": pre_page, "detail": detail}
+        # The count is handed on only when it makes the percentage beside it from the count before the issue.
+        proven = pre_shares if pre_shares and pre_total and pre_pct is not None \
+            and _agrees(pre_shares, pre_pct, pre_total) else None
+        return {"state": state, "post": post, "pre": pre_pct, "pre_shares": proven, "page": page,
+                "pre_page": pre_page, "detail": detail}
 
     if pct is not None:
         if shares and post_total and not _agrees(shares, pct, post_total):
