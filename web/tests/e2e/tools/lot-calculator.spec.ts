@@ -18,6 +18,47 @@
  */
 
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+/** Server-rendered controls ignore clicks until React has attached to them. */
+async function waitForHydration(page: Page, selector: string) {
+  await page.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    return !!el && Object.keys(el).some((k) => k.startsWith('__reactProps'));
+  }, selector);
+}
+
+interface OfferedIpo {
+  priceRangeMax: number;
+  lotSize: number;
+  minRetailLots: number | null;
+}
+
+const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+
+/** Opens the calculator and picks the first IPO offered, returning the figures it calculates with. */
+async function pickFirstCalculatorIpo(page: Page): Promise<OfferedIpo> {
+  const answer = page.waitForResponse('**/api/tools/lot-calculator');
+  await page.goto('/tools/lot-calculator');
+  const { ipos } = await (await answer).json();
+  await page.locator('#ipo-select').click();
+  await page.getByRole('option').first().click();
+  await expect(page.getByRole('option')).toHaveCount(0);
+  return ipos[0];
+}
+
+/** The figure printed under one of the three result labels. */
+const resultFigure = (page: Page, label: 'Number of Lots' | 'Total Shares' | 'Total Investment') =>
+  page.getByText(label, { exact: true }).locator('xpath=following-sibling::p');
+
+/** Types an amount that buys `lots` whole lots with a little left over, and checks all three figures. */
+async function expectCalculation(page: Page, ipo: OfferedIpo, lots: number, extra = 100) {
+  const perLot = ipo.priceRangeMax * ipo.lotSize;
+  await page.locator('#investment-amount').fill(String(perLot * lots + extra));
+  await expect(resultFigure(page, 'Number of Lots')).toHaveText(String(lots));
+  await expect(resultFigure(page, 'Total Shares')).toHaveText((lots * ipo.lotSize).toLocaleString('en-IN'));
+  await expect(resultFigure(page, 'Total Investment')).toHaveText(inr(lots * perLot));
+}
 
 // ==================== TEST CONFIGURATION ====================
 
@@ -49,40 +90,27 @@ test.describe('Lot Calculator - Critical User Journey', () => {
 
   test('should navigate to lot calculator page', async ({ page }) => {
     await page.goto(`${BASE_URL}/dashboard`);
-    await waitForPageLoad(page);
+    await waitForHydration(page, 'header nav button');
 
-    // Hover over Tools menu
-    await page.locator('text=Tools').hover();
+    await page.getByRole('button', { name: 'Tools', exact: true }).hover();
+    await page.getByRole('link', { name: /Lot Size Calculator Calculate lots/ }).click();
 
-    // Click on "Lot Calculator" link
-    await page.locator('text=Lot Calculator').click();
-
-    // Verify navigation to lot calculator page
     await expect(page).toHaveURL(`${BASE_URL}/tools/lot-calculator`);
-    await expect(page.locator('h1')).toContainText(/Lot.*Calculator/i);
-    await expect(page.locator('text=Calculate how many lots')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('IPO Lot Size Calculator');
+    await expect(page.getByText('Calculate how many lots you can buy with your investment amount —')).toBeVisible();
   });
 
   test('should display lot calculator page with all elements', async ({ page }) => {
     await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
 
-    // Verify page title
     await expect(page).toHaveTitle(/Lot.*Calculator/i);
-
-    // Verify main heading
-    await expect(page.locator('h1')).toContainText(/IPO Lot.*Calculator/i);
-
-    // Verify breadcrumbs
-    await expect(page.locator('text=Home')).toBeVisible();
-    await expect(page.locator('text=Tools')).toBeVisible();
-
-    // Verify calculator card is present
-    await expect(page.locator('text=Select IPO')).toBeVisible();
-    await expect(page.locator('text=Investment Amount')).toBeVisible();
-
-    // Verify help section
-    await expect(page.locator('text=How to Use')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('IPO Lot Size Calculator');
+    const breadcrumbs = page.getByRole('navigation', { name: /breadcrumb/i });
+    await expect(breadcrumbs.getByRole('link', { name: 'Home' })).toBeVisible();
+    await expect(breadcrumbs.getByRole('link', { name: 'Tools' })).toBeVisible();
+    await expect(page.getByLabel('Select IPO')).toBeVisible();
+    await expect(page.getByLabel('Investment Amount')).toBeVisible();
+    await expect(page.getByText('How the calculator works')).toBeVisible();
   });
 
   test('should allow IPO selection from dropdown', async ({ page }) => {
@@ -131,90 +159,24 @@ test.describe('Lot Calculator - Critical User Journey', () => {
   });
 
   test('should calculate lot quantity accurately', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
-
-    // Select an IPO
-    const ipoSelect = page.locator('#ipo-select');
-    await ipoSelect.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Enter investment amount
-    const amountInput = page.locator('#investment-amount');
-    await amountInput.fill('50000');
-    await page.waitForTimeout(500); // Wait for debounced calculation
-
-    // Verify results appear
-    await expect(page.locator('text=Number of Lots')).toBeVisible();
-    await expect(page.locator('text=Total Shares')).toBeVisible();
-    await expect(page.locator('text=Total Investment')).toBeVisible();
-
-    // Verify calculation shows numeric results
-    const lotsText = await page
-      .locator('text=Number of Lots')
-      .locator('..')
-      .textContent();
-    expect(lotsText).toMatch(/\d+/);
+    const ipo = await pickFirstCalculatorIpo(page);
+    await expectCalculation(page, ipo, 5);
   });
 
   test('should display results correctly with all metrics', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
+    const ipo = await pickFirstCalculatorIpo(page);
+    await expectCalculation(page, ipo, 7);
 
-    // Select an IPO
-    const ipoSelect = page.locator('#ipo-select');
-    await ipoSelect.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Enter substantial investment amount
-    const amountInput = page.locator('#investment-amount');
-    await amountInput.fill('100000');
-    await page.waitForTimeout(500);
-
-    // Verify all three result metrics are visible
-    const resultsCard = page.locator('.bg-accent\\/50').first();
-    await expect(resultsCard).toBeVisible();
-
-    // Check for Number of Lots
-    await expect(resultsCard.locator('text=Number of Lots')).toBeVisible();
-
-    // Check for Total Shares
-    await expect(resultsCard.locator('text=Total Shares')).toBeVisible();
-
-    // Check for Total Investment
-    await expect(resultsCard.locator('text=Total Investment')).toBeVisible();
-
-    // Verify calculation formula appears
-    await expect(resultsCard.locator('text=Calculation:')).toBeVisible();
+    await expect(page.getByText(`Calculation: 7 lots × ${ipo.lotSize.toLocaleString('en-IN')} shares`)).toBeVisible();
   });
 
   test('should clear/reset when input is cleared', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
+    const ipo = await pickFirstCalculatorIpo(page);
+    await expectCalculation(page, ipo, 5);
 
-    // Select an IPO
-    const ipoSelect = page.locator('#ipo-select');
-    await ipoSelect.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
+    await page.locator('#investment-amount').clear();
 
-    // Enter and verify calculation
-    const amountInput = page.locator('#investment-amount');
-    await amountInput.fill('50000');
-    await page.waitForTimeout(500);
-    await expect(page.getByText('Number of Lots', { exact: true })).toBeVisible();
-
-    // Clear input
-    await amountInput.clear();
-
-    // Verify results disappear
-    const resultsCard = page.locator('.bg-accent\\/50').first();
-    await expect(resultsCard).not.toBeVisible();
+    await expect(page.getByText('Number of Lots', { exact: true })).toHaveCount(0);
   });
 
   test('should show error for negative or zero investment amount', async ({ page }) => {
@@ -364,20 +326,11 @@ test.describe('Lot Calculator - Critical User Journey', () => {
 
   test('should display help section with usage instructions', async ({ page }) => {
     await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
+    await page.getByText('How the calculator works').click();
 
-    // Scroll to help section
-    await page.locator('text=How to Use').scrollIntoViewIfNeeded();
-
-    // Verify help section content
-    await expect(page.locator('text=How to Use')).toBeVisible();
-    await expect(page.locator('text=Step 1: Select IPO')).toBeVisible();
-    await expect(page.locator('text=Step 2: Enter Amount')).toBeVisible();
-    await expect(page.locator('text=Step 3: View Results')).toBeVisible();
-
-    // Verify formula explanation exists
-    await expect(page.locator('text=Calculation Formula')).toBeVisible();
-    await expect(page.locator('text=Example Calculation')).toBeVisible();
+    for (const name of ['Step 1: Select IPO', 'Step 2: Enter Amount', 'Step 3: View Results', 'Calculation Formula', 'Example Calculation']) {
+      await expect(page.getByRole('heading', { name })).toBeVisible();
+    }
   });
 
   test('should display structured data (JSON-LD) for SEO', async ({ page }) => {
@@ -402,19 +355,15 @@ test.describe('Lot Calculator - Mobile Responsive', () => {
 
   test('should work on mobile devices', async ({ page }) => {
     await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
 
-    // Verify page elements are visible on mobile
-    await expect(page.locator('h1')).toBeVisible();
-    await expect(page.locator('text=Select IPO')).toBeVisible();
-    await expect(page.locator('text=Investment Amount')).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    await expect(page.getByLabel('Select IPO')).toBeVisible();
+    await expect(page.getByLabel('Investment Amount')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
 
-    // Open mobile menu
-    const mobileMenuButton = page.locator('[aria-label="Toggle menu"]');
-    if (await mobileMenuButton.count() > 0) {
-      await mobileMenuButton.click();
-      await expect(page.locator('text=Tools')).toBeVisible();
-    }
+    await waitForHydration(page, 'button[aria-label="Open navigation menu"]');
+    await page.getByRole('button', { name: 'Open navigation menu' }).click();
+    await expect(page.getByRole('link', { name: 'Lot Size Calculator' }).filter({ visible: true }).first()).toBeVisible();
   });
 
   test('should display calculator form correctly on mobile', async ({ page }) => {
@@ -436,38 +385,17 @@ test.describe('Lot Calculator - Mobile Responsive', () => {
   });
 
   test('should display results correctly on mobile', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
-
-    // Select IPO
-    const ipoSelect = page.locator('#ipo-select');
-    await ipoSelect.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Enter amount
-    const amountInput = page.locator('#investment-amount');
-    await amountInput.fill('50000');
-    await page.waitForTimeout(500);
-
-    // Verify results are visible and stacked vertically
-    const resultsCard = page.locator('.bg-accent\\/50').first();
-    await expect(resultsCard).toBeVisible();
-    await expect(resultsCard.locator('text=Number of Lots')).toBeVisible();
-    await expect(resultsCard.locator('text=Total Shares')).toBeVisible();
+    const ipo = await pickFirstCalculatorIpo(page);
+    await expectCalculation(page, ipo, 3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   });
 
   test('should show help section on mobile', async ({ page }) => {
     await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
+    await page.getByText('How the calculator works').click();
 
-    // Scroll to help section
-    await page.locator('text=How to Use').scrollIntoViewIfNeeded();
-
-    // Verify help cards stack vertically on mobile
-    await expect(page.locator('text=Step 1: Select IPO')).toBeVisible();
-    await expect(page.locator('text=Step 2: Enter Amount')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Step 1: Select IPO' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Step 2: Enter Amount' })).toBeVisible();
   });
 });
 
@@ -479,25 +407,8 @@ test.describe('Lot Calculator - Edge Cases', () => {
   });
 
   test('should handle exact lot amount (no remainder)', async ({ page }) => {
-    await page.goto(`${BASE_URL}/tools/lot-calculator`);
-    await waitForPageLoad(page);
-
-    // Select an IPO
-    const ipoSelect = page.locator('#ipo-select');
-    await ipoSelect.click();
-    await page.waitForTimeout(500);
-    await page.locator('[role="option"]').first().click();
-    await page.waitForTimeout(500);
-
-    // Enter amount that might be exact multiple
-    const amountInput = page.locator('#investment-amount');
-    await amountInput.fill('20000');
-    await page.waitForTimeout(500);
-
-    // Verify calculation completes
-    if (await page.locator('text=Number of Lots').count() > 0) {
-      await expect(page.locator('text=Number of Lots')).toBeVisible();
-    }
+    const ipo = await pickFirstCalculatorIpo(page);
+    await expectCalculation(page, ipo, 4, 0);
   });
 
   test('should handle partial lot (amount insufficient for additional lot)', async ({ page }) => {
