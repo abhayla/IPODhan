@@ -42,6 +42,13 @@ A test that failed only on the candidate in the single run may be proven to fail
    It refuses without a passed stage 1 of this version from the last 24 h, or when live moved away from this version.
    Its brief carries stage 1's results; the release review reads it.
 
+4. Once live and after the first live data run, the same day (requirement 14.12):
+   `node scripts/ci/release-brief.mjs --after-live <dir2>` (the stage 2 `--out` folder, with its `values/`). It runs
+   `prod-verify.yml`; a failed page check says GO BACK and names the version. It writes `<dir2>/after-live.md`: five
+   values this release changed on live pages, each with the document page or exchange stored for it. Values without
+   one are listed as "source not recorded". The other same-day checks stay. It exits 3 when a value went blank on live
+   (look now), and gives no values (TOO EARLY, exit 2) until a data run started after the deploy has finished.
+
 A command without `--stage` runs everything in one go: only for a release already under way.
 
 ## The two browser-test lists (requirement 14.8)
