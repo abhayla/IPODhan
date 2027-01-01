@@ -142,15 +142,15 @@ test.describe('Journey 2: Calculator', () => {
 
     if (await compareLink.isVisible({ timeout: 2000 }).catch(() => false)) {
       await compareLink.click();
-      await page.waitForLoadState('networkidle');
     } else {
       // Direct navigation if link not found
       await page.goto('/tools/compare');
       await page.waitForLoadState('networkidle');
     }
 
-    // Verify we're on compare page
-    expect(page.url()).toContain('/compare');
+    // Verify we're on compare page. A link click navigates in the browser and the
+    // network is already quiet, so wait for the address itself.
+    await expect(page).toHaveURL(/\/tools\/compare/);
 
     const compareHeading = page.locator('h1').first();
     await expect(compareHeading).toBeVisible({ timeout: 5000 });
