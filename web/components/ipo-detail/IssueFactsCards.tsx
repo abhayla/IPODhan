@@ -6,6 +6,8 @@ interface IssueFactsCardsProps {
   /** Marks by row label, for a row whose source differs from the block's line. */
   marks?: Record<string, string>;
   calculatedWords?: string;
+  /** "From the (draft) offer document" for a printed net offer; null claims no origin. */
+  netOfferPrintedSource?: string | null;
   segment: string | null;
   issueSize: number | null;
   issueType: string | null;
@@ -101,7 +103,7 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
   countRow('Shares before the issue', p.shareCounts?.preIssue);
   countRow('Shares after the issue', p.shareCounts?.postIssue, '', priceNote);
   if (p.expected) {
-    const note = `Expected at the ${fixed ? 'issue' : 'upper'} price of ₹${p.expected.price.toLocaleString('en-IN')}`;
+    const note = `Calculated by IPODhan: expected at the ${fixed ? 'issue' : 'upper'} price of ₹${p.expected.price.toLocaleString('en-IN')}`;
     structure.push({ label: 'Fresh issue shares', value: aboutShares(p.expected.fresh), note });
     if (p.expected.afterIssue) structure.push({ label: 'Shares after the issue', value: aboutShares(p.expected.afterIssue), note });
   }
@@ -109,7 +111,7 @@ export function IssueFactsCards(p: IssueFactsCardsProps) {
     structure.push({
       label: 'Net offer to public',
       value: `${p.netOfferShares.toLocaleString('en-IN')} shares`,
-      note: p.netOfferPrinted ? 'Printed in the offer document' : `${p.calculatedWords ?? 'Calculated by IPODhan'}: issue shares less reserved portions`,
+      note: p.netOfferPrinted ? p.netOfferPrintedSource?.replace('From', 'Printed in') : `${p.calculatedWords ?? 'Calculated by IPODhan'}: issue shares less reserved portions`,
     });
   }
   if (issue.length === 0 && structure.length === 0) return null;

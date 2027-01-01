@@ -29,6 +29,8 @@ interface AnchorInvestorsSectionProps {
   anchorInvestorsCount: number | null;
   /** The figures are still the ones the second-site fill wrote. */
   fromSecondSite?: boolean;
+  /** A stored mark says the anchor allocation report supplied these figures. */
+  fromReport?: boolean;
   lockIn50PercentDate: string | null;
   lockInRemainingDate: string | null;
   /** false hides the 30/90 block: the issue predates that rule. */
@@ -113,6 +115,7 @@ export function AnchorInvestorsSection({
   lockInSplitApplies = true,
   investorList,
   fromSecondSite = false,
+  fromReport = false,
 }: AnchorInvestorsSectionProps) {
   // Where the figures came from (field_sources), never guessed from a blank count.
   const fromExchangeReport = !fromSecondSite;
@@ -345,12 +348,12 @@ export function AnchorInvestorsSection({
           <div className="text-xs text-muted-foreground border-t pt-4 space-y-1">
             <p>
               <strong>Note:</strong>{' '}
-              {fromExchangeReport
-                ? "Anchor investor data is sourced from the company's anchor allotment details published by stock exchanges."
-                : 'From public sources.'}{' '}
+              {fromSecondSite
+                ? 'From public sources. '
+                : fromReport ? "Anchor investor data is sourced from the company's anchor allotment details published by stock exchanges. " : ''}
               Anchor allocation helps assess institutional confidence in the IPO.
             </p>
-            {fromExchangeReport && <p>Source: exchange anchor allocation report</p>}
+            {fromExchangeReport && fromReport && <p>Source: exchange anchor allocation report</p>}
           </div>
         </div>
       </CardContent>

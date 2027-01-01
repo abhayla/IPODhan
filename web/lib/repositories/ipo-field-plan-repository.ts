@@ -34,6 +34,7 @@ import * as schema from '@ipodhan/shared/db/schema';
 import { fieldSources, ipoFieldPlan } from '@ipodhan/shared/db/schema';
 import { BaseRepository } from './base-repository';
 import { getIPOProvenanceKey } from '@/lib/cache/cache-keys';
+import { valueSource, writerSource, type SourcedValue } from '@/lib/services/provenance-field-groups';
 
 export interface FieldProvenance {
   /** `table.column` — the manifest's key and the plan row's own key. */
@@ -167,12 +168,13 @@ export class IpoFieldPlanRepository extends BaseRepository {
     const writerRows = Array.isArray(cached) ? [] : (cached?.writerRows ?? []);
 
     const out: Record<string, FieldProvenance> = {};
-    // Requirement 10.1: a value the plan has no source for takes the source that wrote it. No date:
-    // field_sources records the write, not the read.
+    // Requirement 10.1: the source is the one that wrote the value; the plan adds the read date.
+    const writers: Record<string, SourcedValue> = {};
     for (const row of writerRows) {
       const fieldName = toSnake(row.fieldName);
       const key = `${row.tableName}.${fieldName}`;
-      out[key] = { key, tableName: row.tableName, fieldName, chosenSource: row.source, chosenDocumentType: null, confirmedAt: null };
+      writers[key] = writerSource(row.source as string, row.lineage);
+      out[key] = { key, tableName: row.tableName, fieldName, ...writers[key] };
     }
     for (const row of rows ?? []) {
       if (!row.chosenSource) continue;
@@ -184,14 +186,12 @@ export class IpoFieldPlanRepository extends BaseRepository {
       // same table.field never collapse onto one entry.
       const rowKey: string = (row.rowKey as string | undefined) ?? '';
       const key = rowKey ? `${row.tableName}.${rowKey}.${row.fieldName}` : `${row.tableName}.${row.fieldName}`;
-      out[key] = {
-        key,
-        tableName: row.tableName,
-        fieldName: row.fieldName,
+      const source = valueSource(writers[key], {
         chosenSource: row.chosenSource,
         chosenDocumentType: row.chosenDocumentType ?? null,
         confirmedAt: row.chosenConfirmedAt ? new Date(row.chosenConfirmedAt) : null,
-      };
+      });
+      out[key] = { key, tableName: row.tableName, fieldName: row.fieldName, ...source };
     }
     for (const row of adminRows) {
       const p = adminProvenanceFor(row);

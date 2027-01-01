@@ -89,7 +89,7 @@ export function ListingDetailsSection({
     { label: 'Open', value: listingOpenPrice, mark: marks?.price },
     { label: 'High', value: listingHighPrice, mark: marks?.high },
     { label: 'Low', value: listingLowPrice, mark: marks?.low },
-    { label: 'Close', value: listingClosePrice },
+    { label: 'Close', value: listingClosePrice, mark: marks?.close },
   ].filter((r) => r.value !== undefined && r.value !== null) as {
     label: string;
     value: number;
@@ -223,7 +223,7 @@ export function ListingDetailsSection({
         <div className="mt-4 p-3 bg-muted/50 rounded-lg">
           <p className="text-xs text-muted-foreground">
             <strong>Note:</strong> Listing gain/loss is calculated based on the opening price on the listing day
-            compared to the issue price, from the exchange&apos;s daily price file. Actual gains may vary based on the allotment price and when shares were sold.
+            compared to the issue price{priceExchange?.match(/NSE|BSE/) ? ", from the exchange's daily price file" : ''}. Actual gains may vary based on the allotment price and when shares were sold.
           </p>
         </div>
       </CardContent>

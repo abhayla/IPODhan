@@ -38,10 +38,42 @@ const SOURCE_WORDS: Readonly<Record<string, string>> = {
   PUBLIC_SOURCES: 'From public sources',
 };
 
+/** DOC, and the DRHP writer code, stand for "some offer document": they name none without its type. */
+const UNTYPED_DOCUMENT = new Set(['DOC', 'DRHP']);
+
 export function sourceWords(source: string | null | undefined, documentType?: string | null): string | null {
   const words = source ? (SOURCE_WORDS[source] ?? null) : null;
+  if (words !== 'From the offer document') return words;
+  if (!documentType && UNTYPED_DOCUMENT.has(source!)) return null;
   // A draft is not the final filing: the reader is told which one the figure came from.
-  return words === 'From the offer document' && documentType === 'DRHP' ? 'From the draft offer document' : words;
+  return documentType === 'DRHP' ? 'From the draft offer document' : words;
+}
+
+/** A field_sources row as a value source. The read date is not kept there: it records the write. */
+export function writerSource(source: string, lineage: unknown): SourcedValue {
+  const docType = (lineage as { docType?: unknown } | null | undefined)?.docType;
+  return {
+    chosenSource: source === 'DRHP' ? 'DOC' : source,
+    chosenDocumentType: typeof docType === 'string' ? docType : null,
+    confirmedAt: null,
+  };
+}
+
+const family = (source: string) => (SOURCE_WORDS[source] === 'From the offer document' ? 'DOC' : source);
+
+/**
+ * The source of the value on the page, from who wrote it and what the field plan chose. The plan is settled
+ * once; when a later write came from elsewhere the writer is named, and the plan's read date is dropped.
+ */
+export function valueSource(writer: SourcedValue | undefined, plan: SourcedValue): SourcedValue {
+  if (!writer?.chosenSource || !plan.chosenSource) return plan;
+  if (family(writer.chosenSource) !== family(plan.chosenSource)) return writer;
+  const same = !writer.chosenDocumentType || !plan.chosenDocumentType || writer.chosenDocumentType === plan.chosenDocumentType;
+  return {
+    chosenSource: plan.chosenSource,
+    chosenDocumentType: writer.chosenDocumentType ?? plan.chosenDocumentType,
+    confirmedAt: same ? plan.confirmedAt : null,
+  };
 }
 
 /** For the public API: a third-party source code is never sent out. */
@@ -102,7 +134,7 @@ export function blockSources(
   return { line: parts.join('. '), marks };
 }
 
-type StoredSource = { fieldName: string; source: string; rowKey?: string | null };
+type StoredSource = { fieldName: string; source: string; rowKey?: string | null; dataLineage?: unknown };
 
 const snake = (name: string) => name.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
 
@@ -126,14 +158,49 @@ export function listingSourceMap(
 export const statementCellKey = (fiscalYear: number, basis: string | null | undefined, column: string) =>
   `${fiscalYear}:${(basis ?? '').trim()}|${column}`;
 
-/** The statement cells a second site filled, as `rowKey|column`. */
-export function publicCells(rows: readonly StoredSource[]): Set<string> {
-  return new Set(rows.filter((r) => sourceWords(r.source) === 'From public sources').map((r) => `${r.rowKey}|${r.fieldName}`));
+/** The mark a whole table carries (`rows`), written by the document reader. */
+export function tableSource(rows: readonly StoredSource[]): SourcedValue | undefined {
+  const mark = rows.find((r) => !r.rowKey && r.fieldName === 'rows');
+  return mark ? writerSource(mark.source, mark.dataLineage) : undefined;
 }
 
-/** 10.2: one wording for a worked-out value. The offer document is named only when every input came from it. */
+/** Each statement cell's source: its own field_sources row, else the table's. */
+export function statementCellSources(
+  rows: readonly StoredSource[],
+  statements: readonly { fiscalYear: number; basis?: string | null }[],
+  columns: readonly string[]
+): Record<string, SourcedValue> {
+  const own = new Map(rows.filter((r) => r.rowKey).map((r) => [`${r.rowKey}|${r.fieldName}`, writerSource(r.source, r.dataLineage)]));
+  const table = tableSource(rows);
+  const out: Record<string, SourcedValue> = {};
+  for (const statement of statements) {
+    for (const column of columns) {
+      const key = statementCellKey(statement.fiscalYear, statement.basis, column);
+      const value = own.get(key) ?? table;
+      if (value) out[key] = value;
+    }
+  }
+  return out;
+}
+
+/** The statement card's one sentence: the table's document, and whether any cell came from elsewhere. */
+export function statementsNote(rows: readonly StoredSource[]): string | null {
+  const table = tableSource(rows);
+  const lead = sourceWords(table?.chosenSource, table?.chosenDocumentType);
+  const cells = rows.filter((r) => r.rowKey);
+  const others = [
+    cells.some((r) => sourceWords(r.source) === 'From public sources') ? 'some figures are from public sources' : null,
+    cells.some((r) => r.source === 'ADMIN') ? 'some figures were checked by the IPODhan team' : null,
+  ].filter(Boolean).join('; ');
+  if (lead) return others ? `${lead}; ${others}` : lead;
+  return others ? others[0].toUpperCase() + others.slice(1) : null;
+}
+
+/** 10.2: one wording for a worked-out value. The offer document is named only when every input came from the final one. */
 export function calculatedWords(map: Record<string, SourcedValue>, inputs: readonly string[]): string {
-  const fromDocument = inputs.every((key) => sourceWords(map[key]?.chosenSource) === 'From the offer document');
+  const fromDocument = inputs.length > 0 && inputs.every(
+    (key) => sourceWords(map[key]?.chosenSource, map[key]?.chosenDocumentType) === 'From the offer document'
+  );
   return fromDocument ? 'Calculated by IPODhan from the offer document' : 'Calculated by IPODhan';
 }
 

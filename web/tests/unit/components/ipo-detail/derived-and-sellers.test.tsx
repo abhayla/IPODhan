@@ -29,12 +29,12 @@ describe('calculated fields and sellers source', () => {
     expect(render(<IPOTimelineWidget ipo={ipo} upiCutoffTime="17:00" computedUpiCutoffTime={rule} />).queryByText(rule)).toBeNull();
   });
 
-  it('names Chittorgarh for its rows and the offer document otherwise', () => {
+  it('says public sources for filled rows, and claims no origin where no mark is stored', () => {
     const cg = render(<SellingShareholders sellers={sellers} fromChittorgarh />);
     expect(cg.getByText('From public sources')).toBeTruthy();
     expect(cg.queryByText(/Chittorgarh/)).toBeNull();
     cg.unmount();
-    expect(render(<SellingShareholders sellers={sellers} />).getByText('From the offer document')).toBeTruthy();
+    expect(render(<SellingShareholders sellers={sellers} />).queryByText(/offer document|public sources/)).toBeNull();
   });
 
   it('says a Chittorgarh share count of a rupee-amount offer is at the upper price, and never calls it the most', () => {
@@ -77,6 +77,6 @@ describe('worked-out share counts (D105)', () => {
     );
     expect(getByText('about 1.48 crore')).toBeTruthy();
     expect(getByText('about 6.48 crore')).toBeTruthy();
-    expect(getAllByText('Expected at the upper price of ₹320')).toHaveLength(2);
+    expect(getAllByText('Calculated by IPODhan: expected at the upper price of ₹320')).toHaveLength(2);
   });
 });

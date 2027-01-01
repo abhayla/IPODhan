@@ -363,7 +363,7 @@ export function CategoryReservationSection({
 
           {categories.some((c) => c.allotteesText?.some((line) => line.endsWith('*'))) && (
             <p className="text-xs text-muted-foreground">
-              * Worked out by us: shares reserved divided by the smallest application, rounded down. The offer
+              * Calculated by IPODhan: shares reserved divided by the smallest application, rounded down. The offer
               document gives this rule and prints no number.
               {niiMaxAllottees ? ' sNII and bNII are the smaller and larger parts of the non-institutional portion.' : ''}
             </p>

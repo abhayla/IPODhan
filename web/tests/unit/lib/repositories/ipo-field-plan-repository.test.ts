@@ -158,9 +158,23 @@ describe('10.1: a value the plan has no source for takes the source that wrote i
   });
 
   it('keeps the plan source and its read date when the plan has one', async () => {
-    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize' })]);
+    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize', source: 'DRHP', lineage: { docType: 'RHP' } })]);
     const map = await repo.getIPOProvenanceMap(IPO, SLUG);
     expect(map['ipos.issue_size'].chosenSource).toBe('DOC');
     expect(map['ipos.issue_size'].confirmedAt).not.toBeNull();
+  });
+
+  // B1 of review 20270101-R-PR2607-1: every offer document is stored as writer 'DRHP'.
+  it('keeps the document type of the writer, so a draft is never read as the final filing', async () => {
+    const repo = makeSplitRepo([], [written({ fieldName: 'listingExchanges', source: 'DRHP', lineage: { docType: 'DRHP' } })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.listing_exchanges'].chosenDocumentType).toBe('DRHP');
+  });
+
+  it('names the writer, with no read date, when the value was later written from elsewhere', async () => {
+    const repo = makeSplitRepo([row()], [written({ fieldName: 'issueSize', source: 'CHITTORGARH' })]);
+    const map = await repo.getIPOProvenanceMap(IPO, SLUG);
+    expect(map['ipos.issue_size'].chosenSource).toBe('CHITTORGARH');
+    expect(map['ipos.issue_size'].confirmedAt).toBeNull();
   });
 });

@@ -55,7 +55,7 @@ export default function FinancialPerformanceCharts({
   status,
   adminFinal = [],
   documentTables = false,
-  hasPublicFigures = false,
+  sourceNote = null,
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -86,7 +86,7 @@ export default function FinancialPerformanceCharts({
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
         {cardGrid}
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} hasPublicFigures={hasPublicFigures} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
       </section>
     );
   }
@@ -196,8 +196,7 @@ export default function FinancialPerformanceCharts({
               <div className="text-sm text-blue-900 dark:text-blue-100">
                 <p className="font-medium mb-1">About This Data</p>
                 <p className="text-blue-700 dark:text-blue-300">
-                  Financial data is sourced from the company's filed prospectus and regulatory
-                  disclosures. Figures are presented in Indian Rupees (₹) Crores. YoY growth
+                  Figures are presented in Indian Rupees (₹) Crores. YoY growth
                   percentages are calculated based on fiscal year comparisons.
                 </p>
               </div>
@@ -239,7 +238,7 @@ export default function FinancialPerformanceCharts({
         </div>
       )}
       {cardGrid}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} hasPublicFigures={hasPublicFigures} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
     </section>
   );
 }
@@ -258,11 +257,11 @@ FinancialPerformanceCharts.displayName = 'FinancialPerformanceCharts';
 function RestatedStatementsTable({
   statements: stored,
   priceCap,
-  hasPublicFigures = false,
+  sourceNote = null,
 }: {
   statements: FinancialStatementView[];
   priceCap?: number | null;
-  hasPublicFigures?: boolean;
+  sourceNote?: string | null;
 }): React.ReactElement | null {
   const { years, rows } = restatedStatementTable(stored, priceCap);
   if (rows.length === 0) return null;
@@ -283,7 +282,7 @@ function RestatedStatementsTable({
           : bases === 'STANDALONE'
             ? 'Standalone'
             : bases}{' '}
-        basis, as filed. From the offer document{hasPublicFigures ? '; some figures are from public sources' : ''}
+        basis, as filed{sourceNote ? `. ${sourceNote}` : ''}
       </p>
 
       <div className="mt-4 overflow-x-auto">

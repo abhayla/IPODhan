@@ -128,7 +128,7 @@ import {
   IpoFieldPlanRepository,
   } from '@/lib/repositories/ipo-field-plan-repository';
 import { advertHoldingRange, hasAnyHolding, provenHolding, readHoldingProvenance, withPromoterHoldingBasis } from '@/lib/ipo-detail/promoter-holding-basis';
-import { blockSources, calculatedWords, listingSourceMap, publicCells, sourceWords } from '@/lib/services/provenance-field-groups';
+import { blockSources, calculatedWords, listingSourceMap, sourceWords, statementCellKey, statementsNote, tableSource, writerSource } from '@/lib/services/provenance-field-groups';
 import { getAdminSessionFromCookies } from '@/lib/admin-accounts/admin-session';
 import { IpoPageEditor, AdminEditButton } from '@/components/admin/ipo-editor/IpoPageEditor';
 import { isRealIPO } from '@ipodhan/shared/utils/offering-type';
@@ -543,9 +543,34 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const blank = blankLabels(blankReasons);
 
   // Requirement 10.1: one line per block, read from the stored source of the values the block prints.
+  // Marks kept per table or per row, not per field, join the field map under the keys the lines below use.
+  const marksOf = async (table: string) => safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, table), []);
+  const [valuationMarks, statementSources, shareholdingMarks, anchorMarks] = await Promise.all(
+    ['ipo_valuation', 'financial_statements', 'ipo_shareholding', 'anchor_investors'].map(marksOf)
+  );
+  const sourceMap = { ...fieldProvenance };
+  const valuationEvent = printedValuation(valuationRows)?.pricingEvent;
+  const valuationMark = valuationMarks.find((r) => r.fieldName === valuationEvent);
+  if (valuationMark) sourceMap['ipo_valuation.total_shares_at_cap'] = { key: 'ipo_valuation.total_shares_at_cap', tableName: 'ipo_valuation', fieldName: 'total_shares_at_cap', ...writerSource(valuationMark.source, valuationMark.dataLineage) };
+  // The EPS the P/E divides by: that year's own cell mark, else the table's.
+  if (readTime.peFiscalYear) {
+    const row = financialStatementRows.find((r) => r.fiscalYear === readTime.peFiscalYear && (!readTime.peBasis || (r.basis ?? '') === readTime.peBasis));
+    const cellKey = statementCellKey(readTime.peFiscalYear, row?.basis, 'epsDiluted');
+    const own = statementSources.find((r) => `${r.rowKey}|${r.fieldName}` === cellKey);
+    const eps = own ? writerSource(own.source, own.dataLineage) : tableSource(statementSources);
+    if (eps) sourceMap['financial_statements.eps_diluted'] = { key: 'financial_statements.eps_diluted', tableName: 'financial_statements', fieldName: 'eps_diluted', ...eps };
+  }
   const sourcesFor = (shown: ReadonlyArray<readonly [string, unknown]>) =>
-    blockSources(fieldProvenance, shown.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([key]) => key));
-  const calc = (...inputs: string[]) => calculatedWords(fieldProvenance, inputs);
+    blockSources(sourceMap, shown.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([key]) => key));
+  const calc = (...inputs: string[]) => calculatedWords(sourceMap, inputs);
+  // 10.2: each worked-out figure is checked against its own inputs.
+  const upperPriceKey = ipo.priceRangeMax ? 'ipos.price_range_max' : 'ipos.price_range_min';
+  const lotWords = calc('ipos.lot_size', upperPriceKey);
+  const marketCapInputs = ['ipo_details.shares_post_issue', 'ipos.price_range_max'];
+  const valuationWords = calc(
+    ...(readTime.marketCapCr !== null ? marketCapInputs : []),
+    ...(readTime.peRatio !== null && !readTime.pePrinted ? ['ipos.price_range_max', 'financial_statements.eps_diluted'] : [])
+  );
   const tileSources = sourcesFor([
     ['ipos.price_range_max', ipo.priceRangeMax ?? ipo.priceRangeMin],
     ['ipos.lot_size', ipo.lotSize],
@@ -562,6 +587,15 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     ['Issue size', 'ipos.issue_size', ipo.issueSize],
     ['Fresh issue', 'ipo_details.fresh_issue', ipoDetails?.freshIssue],
     ['Offer for sale', 'ipo_details.ofs_issue', ipoDetails?.ofsIssue],
+    // Worked out from the two amounts above, so it carries the mark of the one that decides it.
+    ['Sale type', ipoDetails?.ofsIssue ? 'ipo_details.ofs_issue' : 'ipo_details.fresh_issue', ipoDetails?.ofsIssue ?? ipoDetails?.freshIssue],
+    ...(switchOn('ENABLE_IPO_SHARE_COUNTS')
+      ? ([
+          ['Issue size in shares', 'ipo_valuation.total_shares_at_cap', printedValuation(valuationRows)?.totalSharesAtCap],
+          ['Shares before the issue', 'ipo_details.shares_pre_issue', ipoDetails?.sharesPreIssue],
+          ['Shares after the issue', 'ipo_details.shares_post_issue', ipoDetails?.sharesPostIssue],
+        ] as const)
+      : []),
   ] as const;
   const cardSources = sourcesFor(issueRows.map(([, key, value]) => [key, value] as const));
   const cardMarks = Object.fromEntries(issueRows.map(([label, key]) => [label, cardSources.marks[key] ?? '']));
@@ -585,9 +619,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
   const subscriptionSource = latestSubscription
     ? await getSubscriptionSource(ipo.id, newestSubscription?.id, (latestSubscription as { scope?: string | null }).scope)
     : null;
-  const publicStatementCells = documentFinancialTablesOn() || financialStatementRows.length > 0
-    ? publicCells(await safeLoad(() => new FieldSourcesRepository(db, redis).findByTable(ipo.id, 'financial_statements'), []))
-    : new Set<string>();
+  const statementsLine = statementsNote(statementSources);
 
   // The prospectus supersedes the price-band ad when both were extracted.
   const valuation = printedValuation(valuationRows, { priceFloor: ipo.priceRangeMin, priceCap: ipo.priceRangeMax });
@@ -881,8 +913,8 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     lot: tileSources.marks['ipos.lot_size'],
                     issueSize: tileSources.marks['ipos.issue_size'],
                   }}
-                  minInvestmentWords={calc('ipos.lot_size', 'ipos.price_range_max')}
-                  marketCapWords={calc('ipo_valuation.total_shares_at_cap', 'ipos.price_range_max')}
+                  minInvestmentWords={lotWords}
+                  marketCapWords={calc(...marketCapInputs)}
                 />
                 <SourceLine line={tileSources.line} />
               </>
@@ -980,8 +1012,13 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     marketMaker: toNum(ipoDetails?.marketMakerShares ?? null),
                 })}
                 netOfferPrinted={printedNetOffer !== null}
+                netOfferPrintedSource={sourceWords(sourceMap['ipo_details.net_offer_shares']?.chosenSource, sourceMap['ipo_details.net_offer_shares']?.chosenDocumentType)}
                 marks={cardMarks}
-                calculatedWords={calc('ipo_valuation.total_shares_at_cap', 'ipos.price_range_max')}
+                calculatedWords={calc(
+                  'ipo_valuation.total_shares_at_cap',
+                  ...(ipoDetails?.marketMakerShares ? ['ipo_details.market_maker_shares'] : []),
+                  ...(ipoDetails?.employeeSharesOffered ? ['ipo_details.employee_shares_offered'] : [])
+                )}
                 isin={ipo.status === 'LISTED' ? ipo.isin ?? ipoDetails?.isin ?? null : null}
               />
               <SourceLine line={cardSources.line} />
@@ -1110,7 +1147,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   category={applicationCategory}
                   fixedPrice={fixedPrice}
                 />
-                <SourceLine line={calc('ipos.lot_size', 'ipos.price_range_max')} />
+                <SourceLine line={lotWords} />
                 <LotCalculator
                   mode="embedded"
                   ipoData={{
@@ -1146,6 +1183,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               rowAmountsWithheld={(anchorInvestor as { rowAmountsWithheld?: boolean } | null)?.rowAmountsWithheld}
               anchorInvestorsCount={anchorInvestor?.anchorInvestorsCount ?? null}
               fromSecondSite={(anchorInvestor as { fromSecondSite?: boolean } | null)?.fromSecondSite}
+              fromReport={anchorMarks.some((r) => (r.dataLineage as { method?: string } | null)?.method === 'ANCHOR_ALLOCATION_REPORT')}
               lockIn50PercentDate={anchorInvestor?.lockIn50PercentDate || null}
               lockInRemainingDate={anchorInvestor?.lockInRemainingDate || null}
               lockInSplitApplies={(anchorInvestor as { lockInSplitApplies?: boolean } | null)?.lockInSplitApplies}
@@ -1204,7 +1242,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   priceCap={ipo.priceRangeMax}
                   adminFinal={adminFinalFigures}
                   documentTables={documentFinancialTablesOn()}
-                  hasPublicFigures={publicStatementCells.size > 0}
+                  sourceNote={statementsLine}
                 />
                 </section>
               )}
@@ -1249,16 +1287,16 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
               </div>
             )}
 
-            {!isFrozen && <ShareholdingSection rows={shareholdingRows} fixedPrice={fixedPrice} />}
+            {!isFrozen && <ShareholdingSection rows={shareholdingRows} fixedPrice={fixedPrice} sourceNote={sourceWords(tableSource(shareholdingMarks)?.chosenSource, tableSource(shareholdingMarks)?.chosenDocumentType)} />}
 
-            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} publicCells={publicStatementCells} />}
+            {!isFrozen && documentFinancialTablesOn() && <DocumentFinancialTables rows={financialStatementRows} sources={statementSources} />}
 
             {/* 13 and 14. Valuation beside the shareholding */}
             {(valuation || showPromoter) && !isFrozen && (
               <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
                 {valuation && (
                   <ValuationSection
-                    calculatedWords={calc('ipo_valuation.total_shares_at_cap', 'ipos.price_range_max')}
+                    calculatedWords={valuationWords}
                     valuation={shareSplitForSale(
                       shownValuation(valuation, readTime, ipo.priceRangeMax, ipo.issueSize),
                       saleType(

@@ -285,7 +285,7 @@ export function KPIHighlightSection({
               icon={Signal}
               title={named('EPS after the issue', earningsYear, earningsBasis)}
               value={formatEPS(num(epsAfterIssue))}
-              tooltip="Worked out by us: profit of the named full year divided by the number of shares after the issue. Not shown for a loss."
+              tooltip="Calculated by IPODhan: profit of the named full year divided by the number of shares after the issue. Not shown for a loss."
             />
           )}
 
@@ -294,7 +294,7 @@ export function KPIHighlightSection({
               icon={BarChart}
               title={named('P/E after the issue', earningsYear, earningsBasis)}
               value={formatPE(num(peAfterIssue))}
-              tooltip={`Worked out by us: the ${priceWord} divided by the named year's profit per share after the issue (the same as market cap divided by that profit).`}
+              tooltip={`Calculated by IPODhan: the ${priceWord} divided by the named year's profit per share after the issue (the same as market cap divided by that profit).`}
             />
           )}
 
@@ -303,7 +303,7 @@ export function KPIHighlightSection({
               icon={BarChart}
               title={named('Price to book', bookYear, bookBasis)}
               value={range(priceToBookFloor, num(priceToBook)!)}
-              tooltip="Worked out by us: price divided by the net asset value per share at the end of the named year, before the money raised in this issue."
+              tooltip="Calculated by IPODhan: price divided by the net asset value per share at the end of the named year, before the money raised in this issue."
             />
           )}
         </div>

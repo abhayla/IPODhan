@@ -5,20 +5,27 @@ import { readAboutSource } from '@/lib/ipo-detail/about-source';
 import { CompanyOverview } from '@/components/ipo/CompanyOverview';
 
 const log = { error: vi.fn() };
-const about = async (source: string | null) =>
+const about = async (source: string | null, dataLineage: { docType: string } | null = null) =>
   render(
     createElement(CompanyOverview, {
       companyName: 'Watrana Rentals',
       companyDescription: 'We rent material handling equipment to industry.',
-      descriptionSource: await readAboutSource(async () => (source ? { source } : null), {}, log),
+      descriptionSource: await readAboutSource(async () => (source ? { source, dataLineage } : null), {}, log),
       riskFactors: [],
     })
   );
 
 describe('the source line under About', () => {
   it('names the offer document for a value read from a filing', async () => {
-    await about('DRHP');
+    await about('DRHP', { docType: 'RHP' });
     expect(screen.getByText('From the offer document')).toBeInTheDocument();
+  });
+
+  it('says draft for a value read from a draft, and nothing when the type is not stored', async () => {
+    await about('DRHP', { docType: 'DRHP' });
+    expect(screen.getByText('From the draft offer document')).toBeInTheDocument();
+    const { container } = await about('DRHP');
+    expect(container.textContent).not.toContain('offer document');
   });
 
   it('never names a third-party site', async () => {
