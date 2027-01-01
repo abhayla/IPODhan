@@ -270,6 +270,7 @@ export type HistoricalIPO = IPO & {
   // empty); distinct names avoid clashing with the IPO row's current* columns.
   currentPriceLive?: number | null;
   currentPriceAsOf?: string | null;
+  currentPriceIsLast?: boolean;
   currentGainLive?: number | null;
   year: number;
 };

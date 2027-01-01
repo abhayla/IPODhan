@@ -16,7 +16,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { DataTable, ColumnDef, renderFunctions } from '@/components/shared/DataTable';
 import { PerformanceCompanyCell } from './PerformanceCompanyCell';
-import { formatInIst } from '@/lib/utils/date-formatter';
+import { QuoteStamp } from '@/components/shared/QuoteStamp';
 
 // ==================== TYPES ====================
 
@@ -37,6 +37,7 @@ export interface PerformanceData {
   currentPrice: number | null;
   /** OD-246: the exchange's own time of the served current price (ISO); null when none is served. */
   currentPriceAsOf: string | null;
+  currentPriceIsLast?: boolean;
   profitLoss: number | null; // Calculated: ((currentPrice - issuePrice) / issuePrice) × 100
   /** Both are needed to decide whether a quote link is safe to show. */
   symbol: string | null;
@@ -121,7 +122,7 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
   },
   {
     key: 'currentPrice',
-    header: 'Current Price',
+    header: 'Current Price / Last Price',
     sortable: true,
     searchable: false,
     align: 'right',
@@ -131,11 +132,7 @@ const performanceColumns: ColumnDef<PerformanceData>[] = [
       return (
         <>
           {`₹${value.toFixed(2)}`}
-          {row.currentPriceAsOf ? (
-            <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
-              as of {formatInIst(row.currentPriceAsOf, 'd MMM HH:mm')} IST
-            </span>
-          ) : null}
+          <QuoteStamp asOf={row.currentPriceAsOf} isLast={row.currentPriceIsLast} />
         </>
       );
     },
@@ -168,6 +165,7 @@ interface HistoricalIPOApiRow {
   listingGainPercent: number | null;
   currentPriceLive: number | null;
   currentPriceAsOf?: string | null;
+  currentPriceIsLast?: boolean;
   currentGainLive: number | null;
   symbol?: string | null;
   listingExchanges?: string[] | null;
@@ -222,6 +220,7 @@ async function fetchMainboardPerformanceData(year: string): Promise<PerformanceD
         listingDayGain: row.listingGainPercent as number,
         currentPrice: row.currentPriceLive,
         currentPriceAsOf: row.currentPriceAsOf ?? null,
+        currentPriceIsLast: row.currentPriceIsLast ?? false,
         profitLoss: row.currentGainLive,
         symbol: row.symbol ?? null,
         listingExchanges: row.listingExchanges ?? null,
