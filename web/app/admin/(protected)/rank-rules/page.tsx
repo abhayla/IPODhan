@@ -10,6 +10,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { adminFetch, adminGet } from '@/lib/admin/admin-api-client';
 
 type Rule = { ruleSet: string; fieldGroup: string; tiers: string[][]; updatedBy: string; updatedAt: string };
+type Change = {
+  id: string; ruleSet: string; fieldGroup: string | null; fieldKey: string | null; companyName: string | null;
+  oldOrder: unknown; newOrder: unknown; changedBy: string; reason: string; changedAt: string;
+};
+type Affected = { total: number; names: string[] };
 type Limits = { ruleSets: string[]; fieldGroups: string[]; sources: string[]; reasonMin: number };
 
 const btn = 'min-h-11 min-w-11 px-4 rounded-lg font-medium';
@@ -19,9 +24,9 @@ const label = (s: string) => s.replace(/_/g, ' ').toLowerCase();
 const key = (r: { ruleSet: string; fieldGroup: string }) => `${r.ruleSet}.${r.fieldGroup}`;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-async function post(body: unknown): Promise<{ oldTiers?: unknown; newTiers?: unknown }> {
+async function post(body: unknown): Promise<{ affected?: Affected }> {
   const res = await adminFetch('/api/admin/rank-rules', { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } });
-  const json = (await res.json().catch(() => ({}))) as { issues?: Array<{ message: string }>; error?: unknown; oldTiers?: unknown; newTiers?: unknown };
+  const json = (await res.json().catch(() => ({}))) as { issues?: Array<{ message: string }>; error?: unknown; affected?: Affected };
   if (json.issues?.length) throw new Error(json.issues.map((i) => i.message).join('; '));
   if (!res.ok) throw new Error(typeof json.error === 'string' ? json.error : `Request failed with status ${res.status}`);
   return json;
@@ -33,6 +38,9 @@ function toTiers(draft: Record<string, number>, sources: string[]): string[][] {
   return levels.map((n) => sources.filter((s) => draft[s] === n));
 }
 const showTiers = (t: string[][]) => t.map((x) => (x.length > 1 ? `(${x.join(' = ')})` : x[0])).join(' > ');
+/** A recorded order is the table's tiers (list of lists) or one IPO's own order (flat list). */
+const showOrder = (o: unknown): string =>
+  Array.isArray(o) && o.length ? showTiers(o.map((x) => (Array.isArray(x) ? x : [String(x)]))) : 'none';
 
 export default function AdminRankRulesPage() {
   const [rules, setRules] = useState<Rule[]>([]);
@@ -40,14 +48,16 @@ export default function AdminRankRulesPage() {
   const [open, setOpen] = useState<Rule | null>(null);
   const [draft, setDraft] = useState<Record<string, number>>({});
   const [reason, setReason] = useState('');
-  const [previewed, setPreviewed] = useState(false);
+  const [affected, setAffected] = useState<Affected | null>(null);
+  const [changes, setChanges] = useState<Change[]>([]);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [editable, setEditable] = useState(true);
 
   const load = useCallback(async () => {
     try {
-      const d = (await adminGet('/api/admin/rank-rules')).data as { rules: Rule[]; limits: Limits; editable: boolean };
+      const d = (await adminGet('/api/admin/rank-rules')).data as { rules: Rule[]; limits: Limits; editable: boolean; changes?: Change[] };
+      setChanges(d.changes ?? []);
       setEditable(d.editable);
       setRules(d.rules);
       setLimits(d.limits);
@@ -62,21 +72,21 @@ export default function AdminRankRulesPage() {
   const ready = !!open && changed && newTiers.length > 0 && reason.trim().length >= limits.reasonMin;
   const body = (action: 'preview' | 'save') => ({ action, ruleSet: open!.ruleSet, fieldGroup: open!.fieldGroup, tiers: newTiers, expectedOldTiers: open!.tiers, reason });
 
-  const start = (r: Rule) => { setOpen(r); setDraft(toDraft(r.tiers)); setReason(''); setPreviewed(false); setMessage(null); };
-  const edit = (next: Record<string, number>) => { setDraft(next); setPreviewed(false); };
+  const start = (r: Rule) => { setOpen(r); setDraft(toDraft(r.tiers)); setReason(''); setAffected(null); setMessage(null); };
+  const edit = (next: Record<string, number>) => { setDraft(next); setAffected(null); };
   const run = async (action: 'preview' | 'save') => {
     setBusy(true);
     setMessage(null);
     try {
-      await post(body(action));
-      if (action === 'preview') setPreviewed(true);
+      const res = await post(body(action));
+      if (action === 'preview') setAffected(res.affected ?? { total: 0, names: [] });
       else {
         setMessage({ ok: true, text: `Saved ${open!.ruleSet} ${label(open!.fieldGroup)}.` });
         setOpen(null);
         await load();
       }
     } catch (e) {
-      setPreviewed(false);
+      setAffected(null);
       setMessage({ ok: false, text: e instanceof Error ? e.message : 'Request failed' });
     } finally {
       setBusy(false);
@@ -134,16 +144,51 @@ export default function AdminRankRulesPage() {
             </div>
           ) : null}
           <p className="text-sm text-gray-300 break-words" data-testid="new-order">New: {newTiers.length ? showTiers(newTiers) : 'nothing ranked'}</p>
-          <textarea aria-label="Reason" className={`${input} py-2 min-h-24`} value={reason} onChange={(e) => { setReason(e.target.value); setPreviewed(false); }} placeholder={`Why (at least ${limits.reasonMin} characters)`} />
+          <textarea aria-label="Reason" className={`${input} py-2 min-h-24`} value={reason} onChange={(e) => { setReason(e.target.value); setAffected(null); }} placeholder={`Why (at least ${limits.reasonMin} characters)`} />
           <p className="text-xs text-gray-400">{reason.trim().length} / {limits.reasonMin} characters</p>
           <div className="flex flex-col sm:flex-row gap-2">
             <button type="button" disabled={!ready || busy} className={`${btn} bg-blue-600 text-white disabled:opacity-40`} onClick={() => void run('preview')}>Check</button>
-            <button type="button" disabled={!ready || !previewed || busy} className={`${btn} bg-green-600 text-white disabled:opacity-40`} onClick={() => void run('save')}>Save</button>
+            <button type="button" disabled={!ready || !affected || busy} className={`${btn} bg-green-600 text-white disabled:opacity-40`} onClick={() => void run('save')}>Save</button>
             <button type="button" className={`${btn} bg-gray-700 text-white`} onClick={() => setOpen(null)}>Cancel</button>
           </div>
-          {previewed ? <p role="status" className="text-sm text-green-300">The table stays valid with this change. Save to apply it.</p> : null}
+          {affected ? (
+            <div role="status" className="text-sm space-y-1" data-testid="rank-affected">
+              <p className="text-green-300">The table stays valid with this change. Save to apply it.</p>
+              <p className="text-gray-200">
+                {affected.total === 0
+                  ? `No open, upcoming or recently closed IPO uses ${open.ruleSet} today.`
+                  : `IPOs it touches (open, upcoming, closed in the last 7 days): ${affected.total}.`}
+              </p>
+              {affected.names.length ? (
+                <p className="text-gray-300 break-words">
+                  {affected.names.join(', ')}
+                  {affected.total > affected.names.length ? ` and ${affected.total - affected.names.length} more` : ''}
+                </p>
+              ) : null}
+              <p className="text-gray-400">Saving rewrites no value. Past IPOs (closed more than 7 days ago) are not changed by this save.</p>
+            </div>
+          ) : null}
         </section>
       ) : null}
+
+      <section className="bg-gray-800 rounded-lg p-4 space-y-2">
+        <h2 className="text-lg font-semibold text-white">List of changes (newest first)</h2>
+        {changes.length === 0 ? <p className="text-gray-400 text-sm">No change recorded yet.</p> : (
+          <ul className="max-h-96 overflow-y-auto divide-y divide-gray-700" data-testid="rank-changes">
+            {changes.map((c) => (
+              <li key={c.id} className="py-2 text-sm text-gray-200 break-words">
+                <div className="font-medium">
+                  {c.companyName ? `${c.companyName} · ${c.fieldKey}` : `Whole table · ${c.ruleSet} ${label(c.fieldGroup ?? '')}`}
+                </div>
+                <div>Old: {showOrder(c.oldOrder)}</div>
+                <div>New: {showOrder(c.newOrder)}</div>
+                <div className="text-gray-400">{c.reason}</div>
+                <div className="text-gray-400 text-xs">{c.changedBy} · {IST.format(new Date(c.changedAt))} IST</div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {limits.ruleSets.map((set) => (
         <section key={set} className="bg-gray-800 rounded-lg p-4 space-y-2" data-testid={`rules-${set}`}>

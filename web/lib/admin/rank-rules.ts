@@ -4,9 +4,10 @@
  * WHOLE edited table passes the loader the resolver uses, and it commits together with its
  * write_path_rule_changes record (old order, new order, reason, who). Nothing here rewrites past IPOs.
  */
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { writePathRankRules } from '@ipodhan/shared/db/schema';
+import { ipoDetails, ipos, writePathRankRules, writePathRuleChanges } from '@ipodhan/shared/db/schema';
+import { REREAD_WINDOW_DAYS_AFTER_CLOSE, inRereadWindow } from '@ipodhan/shared/utils/reread-window';
 import {
   FIELD_GROUPS,
   OVERRIDE_REASON_MIN_CHARS,
@@ -14,6 +15,7 @@ import {
   RULE_SET_KEYS,
   checkRankRuleEdit,
   checkRuleChange,
+  orderRuleSet,
   type OverrideIssue,
   type RankRuleEdit,
 } from '@ipodhan/shared/write-path';
@@ -50,10 +52,80 @@ export async function listRankRules(): Promise<RankRuleView[]> {
 
 const issue = (message: string): OverrideIssue => ({ code: 'OVERRIDE_ORDER_INVALID', message });
 
+export const AFFECTED_NAMES_SHOWN = 20;
+export const RULE_CHANGES_SHOWN = 100;
+
+export interface AffectedIpos {
+  total: number;
+  names: string[];
+}
+
+/** The IPOs a change of this rule set reaches: open, upcoming or closed within 7 days (D177), same rule set as the live decider. */
+async function affectedIpos(ruleSet: string): Promise<AffectedIpos> {
+  const now = new Date();
+  // One spare day: the exact India-date window is applied by inRereadWindow below.
+  const since = new Date(now.getTime() - (REREAD_WINDOW_DAYS_AFTER_CLOSE + 1) * 86_400_000).toISOString().slice(0, 10);
+  const rows = await getDb()
+    .select({
+      name: ipos.companyName,
+      status: ipos.status,
+      closeDate: ipos.closeDate,
+      segment: ipos.segment,
+      listingExchanges: ipos.listingExchanges,
+      offeringType: ipos.offeringType,
+      designatedExchange: ipoDetails.designatedExchange,
+    })
+    .from(ipos)
+    .leftJoin(ipoDetails, eq(ipoDetails.ipoId, ipos.id))
+    .where(or(inArray(ipos.status, ['UPCOMING', 'OPEN']), gte(ipos.closeDate, since)))
+    .orderBy(asc(ipos.companyName));
+  const names = rows.filter((r) => inRereadWindow(r, now) && orderRuleSet({ ...r, bookBuilt: false })?.key === ruleSet).map((r) => r.name);
+  return { total: names.length, names: names.slice(0, AFFECTED_NAMES_SHOWN) };
+}
+
+export interface RuleChangeView {
+  id: string;
+  ruleSet: string;
+  fieldGroup: string | null;
+  fieldKey: string | null;
+  companyName: string | null;
+  oldOrder: unknown;
+  newOrder: unknown;
+  changedBy: string;
+  reason: string;
+  changedAt: string;
+}
+
+/** Whole-table and one-IPO changes together, newest first. A one-IPO row whose IPO is gone still lists. */
+export async function listRankRuleChanges(): Promise<RuleChangeView[]> {
+  const rows = await getDb()
+    .select({
+      id: writePathRuleChanges.id,
+      ruleSet: writePathRuleChanges.ruleSet,
+      fieldGroup: writePathRuleChanges.fieldGroup,
+      fieldKey: writePathRuleChanges.fieldKey,
+      companyName: sql<string | null>`CASE WHEN ${writePathRuleChanges.ipoId} IS NULL THEN NULL ELSE coalesce(${ipos.companyName}, 'an IPO since removed') END`,
+      oldOrder: writePathRuleChanges.oldOrder,
+      newOrder: writePathRuleChanges.newOrder,
+      changedBy: writePathRuleChanges.changedBy,
+      reason: writePathRuleChanges.reason,
+      changedAt: writePathRuleChanges.changedAt,
+    })
+    .from(writePathRuleChanges)
+    .leftJoin(ipos, eq(ipos.id, writePathRuleChanges.ipoId))
+    .orderBy(desc(writePathRuleChanges.changedAt))
+    .limit(RULE_CHANGES_SHOWN);
+  return rows.map((r) => ({ ...r, changedAt: r.changedAt.toISOString() }));
+}
+
 /** Same checks as save, no write: what the admin sees before pressing save. */
-export async function previewRankRuleEdit(edit: RankRuleEdit, reason: string): Promise<{ issues: OverrideIssue[]; oldTiers?: unknown; newTiers?: unknown }> {
+export async function previewRankRuleEdit(
+  edit: RankRuleEdit,
+  reason: string
+): Promise<{ issues: OverrideIssue[]; oldTiers?: unknown; newTiers?: unknown; affected?: AffectedIpos }> {
   const rows = await getDb().select().from(writePathRankRules);
-  return judge(rows, edit, reason);
+  const out = judge(rows, edit, reason);
+  return out.issues.length ? out : { ...out, affected: await affectedIpos(edit.ruleSet) };
 }
 
 function judge(rows: Array<{ ruleSet: string; fieldGroup: string; tiers: unknown }>, edit: RankRuleEdit, reason: string, changedBy = 'preview') {

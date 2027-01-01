@@ -4,11 +4,11 @@
  * untouched) when the whole edited table would fail the resolver's loader.
  */
 import { afterAll, describe, expect, test } from 'vitest';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { getDb } from '@/lib/db';
-import { writePathRankRules, writePathRuleChanges } from '@ipodhan/shared/db/schema';
+import { ipos, writePathRankRules, writePathRuleChanges } from '@ipodhan/shared/db/schema';
 import { createDbRankRulesLoader } from '@ipodhan/shared/write-path';
-import { listRankRules, previewRankRuleEdit, saveRankRuleEdit } from '@/lib/admin/rank-rules';
+import { listRankRuleChanges, listRankRules, previewRankRuleEdit, saveRankRuleEdit } from '@/lib/admin/rank-rules';
 
 const tag = `w10c-${Date.now()}`;
 const admin = { adminId: 'id-1', adminName: tag };
@@ -57,5 +57,47 @@ describe('admin rank rules', () => {
     expect(log[0]).toMatchObject({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', reason, oldOrder: original, newOrder: tiers });
     const snapshot = await createDbRankRulesLoader(getDb()).load();
     expect(snapshot.ruleSets.BSE_MAINBOARD.groups.price).toEqual(tiers);
+  });
+});
+
+describe('what a table change touches, and the list of changes (W8-06, requirement 8.7)', () => {
+  const ids: string[] = [];
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+  afterAll(async () => {
+    await getDb().delete(ipos).where(inArray(ipos.id, ids));
+  });
+
+  test('G3: the preview names open, upcoming and closed-within-7-days IPOs of that rule set only', async () => {
+    const add = async (name: string, over: object) => {
+      const [row] = await getDb()
+        .insert(ipos)
+        .values({ companyName: `${tag} ${name}`, slug: `${tag}-${name}`, segment: 'SME', offeringType: 'IPO', listingExchanges: ['BSE'], ...over } as typeof ipos.$inferInsert)
+        .returning({ id: ipos.id });
+      ids.push(row.id);
+    };
+    await add('open', { status: 'OPEN', closeDate: day(2) });
+    await add('upcoming', { status: 'UPCOMING' });
+    await add('closed-recent', { status: 'CLOSED', closeDate: day(-3) });
+    await add('closed-old', { status: 'LISTED', closeDate: day(-30) });
+    await add('other-board', { status: 'OPEN', closeDate: day(2), listingExchanges: ['NSE'] });
+    const now = (await listRankRules()).find((r) => r.ruleSet === 'BSE_SME' && r.fieldGroup === 'date')!.tiers as string[][];
+    const tiers = [['CHITTORGARH'], ...now.map((t) => t.filter((s) => s !== 'CHITTORGARH')).filter((t) => t.length)];
+    const out = await previewRankRuleEdit({ ruleSet: 'BSE_SME', fieldGroup: 'date', tiers, expectedOldTiers: now }, reason);
+    expect(out.issues).toEqual([]);
+    const mine = out.affected!.names.filter((n) => n.startsWith(tag)).sort();
+    expect(mine).toEqual([`${tag} closed-recent`, `${tag} open`, `${tag} upcoming`]);
+    expect(out.affected!.total).toBeGreaterThanOrEqual(3);
+  });
+
+  test('G4: the list of changes is newest first and carries old, new, admin, reason and time', async () => {
+    const row = (await listRankRules()).find((r) => r.ruleSet === 'BSE_MAINBOARD' && r.fieldGroup === 'price')!;
+    const tiers = (row.tiers as string[][]).slice();
+    [tiers[0], tiers[1]] = [tiers[1], tiers[0]];
+    await saveRankRuleEdit({ ruleSet: row.ruleSet, fieldGroup: row.fieldGroup, tiers, expectedOldTiers: row.tiers }, `${reason} again`, admin);
+    const mine = (await listRankRuleChanges()).filter((c) => c.changedBy === who);
+    expect(mine.length).toBeGreaterThanOrEqual(2);
+    expect(mine[0]).toMatchObject({ ruleSet: 'BSE_MAINBOARD', fieldGroup: 'price', reason: `${reason} again`, oldOrder: row.tiers, newOrder: tiers, companyName: null });
+    expect(Date.parse(mine[0].changedAt)).toBeGreaterThanOrEqual(Date.parse(mine[1].changedAt));
   });
 });

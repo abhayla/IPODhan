@@ -10,9 +10,11 @@ import { getDb } from '@/lib/db';
 import {
   ipoFieldOverrides,
   auditLogs,
+  ipoDetails,
   ipoFieldWinners,
   ipoSourceRows,
   ipos,
+  writePathRankRules,
   writePathRuleChanges,
 } from '@ipodhan/shared/db/schema';
 import {
@@ -22,8 +24,12 @@ import {
   buildAdminClaimRow,
   fileAdminClaim,
   type ExistingOverride,
+  checkOrderBoards,
   checkOverrideRequest,
   checkRuleChange,
+  fieldGroupOf,
+  orderRuleSet,
+  type OrderContext,
   previewOverride,
   splitFieldKey,
   type OverrideIssue,
@@ -57,6 +63,76 @@ export function editableFieldKeys(): string[] {
   return [...new Set(all
     .filter((f) => f.mode === 'panel' && (f.tableName === 'ipos' || f.tableName === 'ipo_details'))
     .map((f) => f.key))];
+}
+
+type Db = ReturnType<typeof getDb>;
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
+
+/** What the board check and the change record need to know about each IPO (same inputs as the live decider). */
+async function orderContexts(ipoIds: string[], db: Db | Tx): Promise<Array<Omit<OrderContext, 'bookBuilt'> & { ipoId: string; companyName: string }>> {
+  return db
+    .select({
+      ipoId: ipos.id,
+      companyName: ipos.companyName,
+      segment: ipos.segment,
+      listingExchanges: ipos.listingExchanges,
+      offeringType: ipos.offeringType,
+      designatedExchange: ipoDetails.designatedExchange,
+    })
+    .from(ipos)
+    .leftJoin(ipoDetails, eq(ipoDetails.ipoId, ipos.id))
+    .where(inArray(ipos.id, ipoIds));
+}
+
+/** The whole table's order for this IPO and field: what applies when the IPO has no order of its own. */
+async function tableOrder(tx: Tx, ipoId: string, column: string): Promise<{ ruleSet: string; tiers: unknown }> {
+  const [ctx] = await orderContexts([ipoId], tx);
+  const set = ctx ? orderRuleSet({ ...ctx, bookBuilt: false }) : null;
+  if (!set) return { ruleSet: 'UNKNOWN', tiers: [] };
+  const [row] = await tx
+    .select({ tiers: writePathRankRules.tiers })
+    .from(writePathRankRules)
+    // D63: a field with no rank group of its own follows the "other" group, as the live decider does.
+    .where(and(eq(writePathRankRules.ruleSet, set.key), eq(writePathRankRules.fieldGroup, fieldGroupOf(column) ?? 'other')));
+  return { ruleSet: set.key, tiers: row?.tiers ?? [] };
+}
+
+/** One lock per IPO, so the "old order" a record holds is the one that was really replaced. */
+const lockIpoOrders = (tx: Tx, ipoId: string) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`ipo-field-order:${ipoId}`}))`);
+
+const ADMIN_VALUE_ORDER = ['ADMIN'];
+const signature = (name: string, id?: string): string => (id ? `${name} (${id})` : name).slice(0, 100);
+
+interface IpoOrderChange {
+  ipoId: string;
+  table: string;
+  column: string;
+  before: { decision: string; sourceOrder: unknown } | undefined;
+  after: { decision: string; sourceOrder: unknown } | null;
+  reason: string;
+  changedBy: string;
+}
+
+/** Records a change of one IPO's source order. A change between two typed values touches no order: nothing to record. */
+async function recordIpoOrderChange(tx: Tx, c: IpoOrderChange): Promise<void> {
+  if (c.before?.decision !== 'SOURCE_ORDER' && c.after?.decision !== 'SOURCE_ORDER') return;
+  const fromTable = await tableOrder(tx, c.ipoId, c.column);
+  const orderOf = (d: IpoOrderChange['before'] | null): unknown =>
+    !d ? fromTable.tiers : d.decision === 'SOURCE_ORDER' ? d.sourceOrder : ADMIN_VALUE_ORDER;
+  const out = await recordRuleChange(
+    {
+      ruleSet: fromTable.ruleSet,
+      fieldGroup: fieldGroupOf(c.column) ?? undefined,
+      ipoId: c.ipoId,
+      fieldKey: `${c.table}.${c.column}`,
+      reason: c.reason,
+      changedBy: c.changedBy,
+      oldOrder: orderOf(c.before),
+      newOrder: orderOf(c.after),
+    },
+    tx
+  );
+  if (out.issues.length) throw new Error(`rule change record refused: ${out.issues.map((i) => i.message).join('; ')}`);
 }
 
 async function currentValues(ipoIds: string[], fieldKey: string): Promise<Map<string, unknown>> {
@@ -109,6 +185,10 @@ export async function buildPreview(req: OverrideRequest): Promise<{ issues: Over
   const found = new Set(ipoRows.map((r) => r.id));
   const missing = req.ipoIds.filter((i) => !found.has(i));
   if (missing.length) return { issues: [{ code: 'OVERRIDE_NO_IPO', message: `unknown IPO id: ${missing[0]}` }], rows: [] };
+  if (req.decision === 'SOURCE_ORDER') {
+    const wrongBoard = checkOrderBoards(req.sourceOrder ?? [], await orderContexts(req.ipoIds, db));
+    if (wrongBoard.length) return { issues: wrongBoard, rows: [] };
+  }
   const rows = previewOverride(
     ipoRows.map((r) => ({
       ipoId: r.id,
@@ -126,7 +206,7 @@ export async function buildPreview(req: OverrideRequest): Promise<{ issues: Over
  * Saves after re-running the preview (so the saved set is exactly what was checked). A typed value is
  * filed as an ADMIN source row (D13, one row per IPO and field) and the override row points at it.
  */
-export async function saveOverrides(req: OverrideRequest, adminName: string): Promise<{ issues: OverrideIssue[]; saved: number }> {
+export async function saveOverrides(req: OverrideRequest, adminName: string, adminId?: string): Promise<{ issues: OverrideIssue[]; saved: number }> {
   const { issues, rows } = await buildPreview(req);
   if (issues.length) return { issues, saved: 0 };
   const { table, column } = splitOk(req.fieldKey);
@@ -136,7 +216,13 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
   const toolName = adminOverrideToolName(table, column);
   const db = getDb();
   await db.transaction(async (tx) => {
-    for (const r of todo) {
+    // Sorted so two group saves cannot deadlock on each other's locks.
+    for (const r of [...todo].sort((a, b) => a.ipoId.localeCompare(b.ipoId))) {
+      await lockIpoOrders(tx, r.ipoId);
+      const [before] = await tx
+        .select({ decision: ipoFieldOverrides.decision, sourceOrder: ipoFieldOverrides.sourceOrder })
+        .from(ipoFieldOverrides)
+        .where(and(eq(ipoFieldOverrides.ipoId, r.ipoId), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.rowKey, ''), eq(ipoFieldOverrides.fieldName, column)));
       let adminSourceRowId: string | null = null;
       if (req.decision === 'ADMIN_WINS') {
         const claim = { ipoId: r.ipoId, toolName, fields: { [column]: { value: req.value, reason: req.reason.trim() } }, now: await databaseNow(tx) };
@@ -166,6 +252,15 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
           target: [ipoFieldOverrides.ipoId, ipoFieldOverrides.tableName, ipoFieldOverrides.rowKey, ipoFieldOverrides.fieldName],
           set: data,
         });
+      await recordIpoOrderChange(tx, {
+        ipoId: r.ipoId,
+        table,
+        column,
+        before,
+        after: { decision: data.decision, sourceOrder: data.sourceOrder },
+        reason: data.reason,
+        changedBy: signature(adminName, adminId),
+      });
       if (req.decision === 'SOURCE_ORDER') {
         // Switching away from ADMIN_WINS: retire this field's ADMIN row, else it stays a live claim the ranking could still pick.
         await tx
@@ -182,12 +277,13 @@ export async function saveOverrides(req: OverrideRequest, adminName: string): Pr
  * A reason of the same minimum length as a save is required, and it is recorded (who, why, what was removed) in the
  * same transaction as the delete, so a removal can never happen unexplained.
  */
-export async function removeOverride(ipoId: string, fieldKey: string, reason: string, adminName: string): Promise<{ issues: OverrideIssue[]; removed: number }> {
+export async function removeOverride(ipoId: string, fieldKey: string, reason: string, adminName: string, adminId?: string): Promise<{ issues: OverrideIssue[]; removed: number }> {
   if (typeof reason !== 'string' || reason.trim().length < OVERRIDE_REASON_MIN_CHARS) {
     return { issues: [{ code: 'OVERRIDE_REASON_SHORT', message: `a reason of at least ${OVERRIDE_REASON_MIN_CHARS} characters is required` }], removed: 0 };
   }
   const { table, column } = splitOk(fieldKey);
   const removed = await getDb().transaction(async (tx) => {
+    await lockIpoOrders(tx, ipoId);
     const gone = await tx
       .delete(ipoFieldOverrides)
       .where(and(eq(ipoFieldOverrides.ipoId, ipoId), eq(ipoFieldOverrides.tableName, table), eq(ipoFieldOverrides.fieldName, column)))
@@ -195,6 +291,7 @@ export async function removeOverride(ipoId: string, fieldKey: string, reason: st
     const rowIds = gone.map((g) => g.adminRow).filter((i): i is string => !!i);
     if (rowIds.length) await tx.delete(ipoSourceRows).where(inArray(ipoSourceRows.id, rowIds));
     for (const g of gone) {
+      await recordIpoOrderChange(tx, { ipoId, table, column, before: g, after: null, reason: reason.trim(), changedBy: signature(adminName, adminId) });
       await tx.insert(auditLogs).values({
         adminUser: adminName,
         actionType: 'FIELD_OVERRIDE_REMOVED',
@@ -306,7 +403,10 @@ export async function ipoFieldView(ipoId: string) {
 }
 
 /** D31: the record of a rank-rule-set change. `db` is the caller's transaction, so the edit and its record commit together. */
-export async function recordRuleChange(c: RuleChangeInput & { fieldGroup?: string }, db: Pick<ReturnType<typeof getDb>, 'insert'> = getDb()): Promise<{ issues: OverrideIssue[] }> {
+export async function recordRuleChange(
+  c: RuleChangeInput & { fieldGroup?: string; ipoId?: string; fieldKey?: string },
+  db: Pick<ReturnType<typeof getDb>, 'insert'> = getDb()
+): Promise<{ issues: OverrideIssue[] }> {
   const issues = checkRuleChange(c);
   if (issues.length) return { issues };
   await db.insert(writePathRuleChanges).values({
@@ -316,6 +416,8 @@ export async function recordRuleChange(c: RuleChangeInput & { fieldGroup?: strin
     changedBy: c.changedBy,
     oldOrder: c.oldOrder,
     newOrder: c.newOrder,
+    ipoId: c.ipoId ?? null,
+    fieldKey: c.fieldKey ?? null,
   });
   return { issues: [] };
 }
