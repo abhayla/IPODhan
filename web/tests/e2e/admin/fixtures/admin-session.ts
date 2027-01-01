@@ -61,7 +61,7 @@ export interface LoginAccount {
 }
 
 /**
- * An owner account that can sign in through the login form. The password is made up for this run and
+ * An admin account that can sign in through the login form. The password is made up for this run and
  * exists only in the TEST database. A fresh address per call keeps the per-email sign-in limit from
  * failing a rerun.
  */

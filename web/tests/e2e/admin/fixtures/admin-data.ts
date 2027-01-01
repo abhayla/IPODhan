@@ -41,8 +41,8 @@ export async function seedAdminData(): Promise<AdminData> {
       (await db.query<{ id: string }>(sql, values)).rows[0].id;
     // Closed long ago, so the row does not surface on the reader pages other specs assert on.
     const ipoId = await one(
-      `INSERT INTO ipos (company_name, slug, status, offering_type, open_date, close_date)
-       VALUES ($1, $2, 'CLOSED', 'IPO', '2019-01-07', '2019-01-09') RETURNING id`,
+      `INSERT INTO ipos (company_name, slug, status, offering_type, segment, open_date, close_date)
+       VALUES ($1, $2, 'CLOSED', 'IPO', 'SME', '2019-01-07', '2019-01-09') RETURNING id`,
       [companyName, slug]
     );
     const financialId = await one(

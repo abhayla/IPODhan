@@ -89,6 +89,7 @@ test.describe('Admin IPO Edit - Basic Information', () => {
     await expect(field(page, 'Company Name')).toHaveValue(adminData.companyName);
     await expect(field(page, 'URL Slug')).toHaveValue(adminData.slug);
     await expect(field(page, 'IPO Status')).toHaveValue('CLOSED');
+    await expect(field(page, 'Exchange Segment')).toHaveValue('SME');
     await expect(field(page, 'Open Date')).toHaveValue('2019-01-07');
     await expect(field(page, 'Close Date')).toHaveValue('2019-01-09');
   });
