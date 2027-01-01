@@ -16,6 +16,14 @@ The test site takes a release version only after its stage 1 passed, and is then
 (run `--complete` with its record) or going live ends the hold. If you give a candidate up, close its `staging-hold`
 issue (or deploy the head of main to staging). `.claude/rules/staging-deploy-cadence.md` R3.
 
+## A release starts by itself (requirement 14.2)
+
+`release-next.mjs` (job `release` in `staging-auto.yml`) records the next version and its fixes in one issue labelled
+`release-preparing` and starts `release-brief.yml` stage 1. It never deploys. It works out no history: any take-out or
+put-back, or a commit no merged PR made, between live and main stops it (issue labelled `release-stopped`, red run).
+Then the coordinator decides what ships and prepares that release by hand. Close the record to give a version up.
+Dry run: `STAGING_GUARD_TOKEN=... node scripts/ci/release-next.mjs --dry-run`.
+
 ## Order of a release: two stages (D289, requirement 14.3)
 
 The test site is held only for what needs it. `release-brief.mjs` runs from a checkout of main; `--reviews`, `--known-red`,
