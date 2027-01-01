@@ -1,4 +1,4 @@
-/** Row E-nse-empty-list-alarm: is an empty NSE issue list a quiet day or a failed read? */
+/** Is an empty exchange issue list (NSE's, BSE's) a quiet day or a failed read? */
 import { istDateIso, istMinutesOfDay } from '../scheduler/due-step-cycle.js';
 import { readNseIssueRecords } from './nse-issue-records.js';
 
@@ -35,15 +35,40 @@ export function issuesExpectedOnNseList(rows: NseIssueRecord[], now: Date): NseI
   });
 }
 
-/** Null when the empty list is believable; otherwise why the read failed. */
-export async function checkEmptyNseList(now: Date): Promise<string | null> {
+/** The rows BSE's issue board must carry at `now`: those bidding on BSE. */
+export function issuesExpectedOnBseList(rows: NseIssueRecord[], now: Date): NseIssueRecord[] {
+  const today = istDateIso(now);
+  const biddingStarted = istMinutesOfDay(now) >= BIDDING_STARTS_IST_MINUTES;
+  return rows.filter((row) => {
+    if (row.offeringType !== 'IPO' && row.offeringType !== 'FPO') return false;
+    if (PULLED.has(row.status) || !row.listingExchanges?.includes('BSE')) return false;
+    const { openDate, closeDate } = row;
+    if (!openDate || (closeDate ? closeDate < today : openDate < today && row.status !== 'OPEN')) return false;
+    return openDate < today || (openDate === today && biddingStarted);
+  });
+}
+
+async function checkEmptyList(
+  exchange: 'NSE' | 'BSE',
+  expectedOnList: (rows: NseIssueRecord[], now: Date) => NseIssueRecord[],
+  now: Date
+): Promise<string | null> {
   let expected: NseIssueRecord[];
   try {
-    expected = issuesExpectedOnNseList(await readNseIssueRecords(istDateIso(now)), now);
+    expected = expectedOnList(await readNseIssueRecords(istDateIso(now)), now);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    return `NSE returned no IPO rows, and our record could not be checked: ${message}`;
+    return `${exchange} returned no IPO rows, and our record could not be checked: ${message}`;
   }
   if (expected.length === 0) return null;
-  return `NSE returned no IPO rows, though it should be listing: ${expected.map((row) => row.companyName).join(', ')}`;
+  return `${exchange} returned no IPO rows, though it should be listing: ${expected.map((row) => row.companyName).join(', ')}`;
+}
+
+/** Null when the empty list is believable; otherwise why the read failed. */
+export async function checkEmptyNseList(now: Date): Promise<string | null> {
+  return checkEmptyList('NSE', issuesExpectedOnNseList, now);
+}
+
+export async function checkEmptyBseList(now: Date): Promise<string | null> {
+  return checkEmptyList('BSE', issuesExpectedOnBseList, now);
 }

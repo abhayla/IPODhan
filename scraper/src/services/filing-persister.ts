@@ -197,6 +197,9 @@ export interface FilingExtraction {
   fields: Record<string, ExtractedField>;
 }
 
+/** ipo_intermediaries roles a price band advert prints and a prospectus often does not; BRLM and registrar follow `ipos`. */
+const ADVERT_PRINTED_ROLES: ReadonlySet<string> = new Set([...BANK_ROLES, 'SYNDICATE', 'SUB_SYNDICATE']);
+
 export type FilingDocType = 'PRICE_BAND_AD' | 'RHP' | 'DRHP' | 'PROSPECTUS';
 
 export interface PersistFilingOptions {
@@ -1431,6 +1434,70 @@ export async function persistFilingExtraction(
       );
       return undefined;
     }
+  };
+
+  /**
+   * The price band adverts of the offering on the page now, with their `ipos` receipts. A cancelled offering that is
+   * filed again on the same page has a new window or band (§2.9), so an advert counts only when its printed open date
+   * and price cap do not differ from the stored ones and at least one of them confirms.
+   */
+  const advertsOfThisOffering = async (): Promise<Map<string, TableReceipt[]>> => {
+    const stored: Record<string, string | null> = {
+      openDate: toIsoOrUndefined(existing.openDate) ?? null,
+      priceRangeMax: existing.priceRangeMax == null ? null : normalizeReceiptValue(Number(existing.priceRangeMax)),
+    };
+    const confirmed = new Map<string, boolean>();
+    const receipts = new Map<string, TableReceipt[]>();
+    for (const r of (await tableReceipts('ipos')) ?? []) {
+      const id = r.document.documentId;
+      if (!id || r.document.docType !== 'PRICE_BAND_AD') continue;
+      receipts.set(id, [...(receipts.get(id) ?? []), r]);
+      if (r.value == null || stored[r.fieldName] == null) continue;
+      confirmed.set(id, (confirmed.get(id) ?? true) && r.value === stored[r.fieldName]);
+    }
+    return new Map([...confirmed].filter(([, same]) => same).map(([id]) => [id, receipts.get(id) as TableReceipt[]]));
+  };
+
+  /**
+   * What the newest text-layer advert of this offering printed in a table. The advert is chosen from every text-layer
+   * read of the offering, also one that listed nothing in this table: its silence means blank. A receipt is never
+   * removed when a later read drops the value, so an older advert's record proves nothing. Adverts of one date: at
+   * least one gives the value and none contradicts it (another value, or another name list for the same role). An
+   * advert with no filing date cannot be ordered, so then every candidate must give the value.
+   */
+  const newestTextAdvert = async (tableName: string): Promise<(rowKey: string, fieldName: string) => string | undefined> => {
+    const adverts = await advertsOfThisOffering();
+    const read = ((await tableReceipts(tableName)) ?? []).filter((r) => adverts.has(r.document.documentId ?? ''));
+    const textAdverts = [...adverts]
+      .map(([id, ipos]) => [id, [...ipos, ...read.filter((r) => r.document.documentId === id)]] as const)
+      .flatMap(([id, all]) => (all.some((r) => r.sourceText === 'TEXT') ? [{ id, filed: all[0].document.filingDate }] : []));
+    const newestDate = textAdverts.flatMap((a) => a.filed ?? []).sort().at(-1);
+    const newest = textAdverts.filter((a) => a.filed === null || a.filed === newestDate);
+    const unordered = newest.length > 1 && newest.some((a) => a.filed === null);
+    return (rowKey, fieldName) => {
+      const role = tableName === 'ipo_intermediaries' ? `${rowKey.split(':')[0]}:` : null;
+      const printed = newest.map(({ id }) => {
+        const own = read.filter((r) => r.document.documentId === id && r.sourceText === 'TEXT');
+        const value = own.find((r) => r.rowKey === rowKey && r.fieldName === fieldName)?.value ?? undefined;
+        const otherList = value === undefined && role !== null && own.some((r) => r.rowKey.startsWith(role));
+        return { value, contradicts: otherList || (unordered && value === undefined) };
+      });
+      const given = new Set(printed.flatMap((p) => p.value ?? []));
+      return given.size === 1 && !printed.some((p) => p.contradicts) ? [...given][0] : undefined;
+    };
+  };
+
+  /**
+   * The stored bank and syndicate rows a prospectus read must not remove: its role is one this read carries no row
+   * of, and the newest text-layer read of this offering's price band advert printed the row. A row only a scanned page gave
+   * is not kept, because a blank is better than a garbled name.
+   */
+  const advertOnlyIntermediaries = async (rolesRead: ReadonlySet<string>): Promise<IpoIntermediaryInsert[]> => {
+    if (options.docType !== 'PROSPECTUS') return [];
+    const printed = await newestTextAdvert('ipo_intermediaries');
+    return ((await deps.intermediaries.listByIpo?.(ipoId)) ?? [])
+      .filter((r) => ADVERT_PRINTED_ROLES.has(r.role) && !rolesRead.has(r.role) && printed(`${r.role}:${r.normalizedName}`, 'name') !== undefined)
+      .map(({ id: _id, createdAt: _c, updatedAt: _u, ...row }) => row);
   };
 
   /** The value the checked Chittorgarh fill marked on a cell (D94), or null. */
@@ -4641,6 +4708,17 @@ export async function persistFilingExtraction(
         row.waca ??= advertWaca?.find((r) => r.rowKey === namesWithKeys[i].key)?.value ?? null;
       });
     }
+    // A prospectus read keeps a cost only while it is stored and the newest advert still prints that same figure.
+    if (options.docType === 'PROSPECTUS' && deps.promoters.listPromotersByIpo) {
+      const printed = await newestTextAdvert('promoters');
+      const stored = await deps.promoters.listPromotersByIpo(ipoId);
+      rows.forEach((row, i) => {
+        const key = namesWithKeys[i].key as string;
+        const held = stored.find((r) => rowKeyForName(r.name) === key)?.waca;
+        const cost = printed(key, 'waca');
+        if (held != null && cost !== undefined && normalizeReceiptValue(Number(held)) === cost) row.waca ??= cost;
+      });
+    }
     if (
       promoterAction === 'write' &&
       !(await keptForHigherDocument(
@@ -5120,7 +5198,11 @@ export async function persistFilingExtraction(
           ['name', 'role', 'sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail'],
           ['sebiRegNo', 'contactPerson', 'phone', 'email', 'grievanceEmail']
         );
-        await deps.intermediaries.replaceForIpo(ipoId, intermediariesWithKey);
+        await deps.intermediaries.replaceForIpo(ipoId, [
+          ...intermediariesWithKey,
+          // Not consolidated above: a kept row's provenance stays with the advert that printed it.
+          ...(await advertOnlyIntermediaries(new Set(intermediariesWithKey.map((row) => row.role)))),
+        ]);
         await trackField('ipo_intermediaries', 'rows');
       }
       bump(written, 'ipo_intermediaries', intermediariesWithKeys.length);
@@ -5523,6 +5605,8 @@ export async function persistFilingExtraction(
       skippedLowerPriority.push('ipo_reservation (a final document is on file)');
     } else if (await replaceAllowed('ipo_reservation', { reservation: true })) {
       const rows = shareFacts.reservation.filter((r) => !keptCategories.includes(r.category));
+      // Which document printed each category (11.3: a foreign document's rows are found by this record).
+      for (const row of rows) childReceipts('ipo_reservation', row.category, row as unknown as Record<string, unknown>, ['shares']);
       // With a count kept, a stored row this document has no figure for is left alone, never deleted.
       if (apply) await deps.reservation.replaceForIpo(ipoId, rows, { keepOthers: keptCategories.length > 0 });
       bump(written, 'ipo_reservation', rows.length);

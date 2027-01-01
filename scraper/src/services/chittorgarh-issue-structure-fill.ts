@@ -27,6 +27,7 @@ import { readChittorgarhAnchor } from '../scrapers/chittorgarh-detail-anchor.js'
 import { planAnchorFill, anchorFingerprint, type AnchorContext, type AnchorFill } from './chittorgarh-anchor-plan.js';
 import type { ReportPage } from './chittorgarh-page-link-plan.js';
 import {
+  impossibleTimetableDate,
   planIssueStructureFill,
   reservationFingerprint,
   type ColumnPlan,
@@ -92,6 +93,13 @@ export interface StructureFillSummary {
 
 /** The new-field write check (D53/D55): a value that fails is left out of the plan. */
 export function gatePlan(plan: ColumnPlan, stored: StoredStructure, ipoId: string, companyName: string): string[] {
+  const impossible: string[] = [];
+  for (const column of ['initiationOfRefundsDate', 'creditOfSharesDate'] as const) {
+    const why = impossibleTimetableDate(column, plan.ipo_details[column], stored.ipos);
+    if (why === null) continue;
+    delete plan.ipo_details[column];
+    impossible.push(`${column}: ${why}`);
+  }
   const values: Record<string, unknown> = { ...plan.ipo_details };
   if (plan.ipos.companyWebsite) values.companyWebsite = plan.ipos.companyWebsite;
   // An empty set takes this job's own rows back; there is no value to check.
@@ -101,6 +109,7 @@ export function gatePlan(plan: ColumnPlan, stored: StoredStructure, ipoId: strin
     companyName,
     // Refund and credit dates are ordered against these (D16, D60); the refund date is this write's, else the stored one.
     closeDate: stored.ipos.closeDate ?? null,
+    allotmentDate: stored.ipos.allotmentDate ?? null,
     refundDate: (plan.ipo_details.initiationOfRefundsDate ?? stored.details?.initiationOfRefundsDate ?? null) as string | null,
   } });
   for (const field of gate.refused) {
@@ -109,7 +118,7 @@ export function gatePlan(plan: ColumnPlan, stored: StoredStructure, ipoId: strin
     if (field === 'reservation') plan.reservationSet = null;
     if (field === 'sellingShareholders') plan.sellerSet = null;
   }
-  return gate.findings.filter((f) => gate.refused.includes(f.field)).map((f) => `${f.field}: ${f.message}`);
+  return [...impossible, ...gate.findings.filter((f) => gate.refused.includes(f.field)).map((f) => `${f.field}: ${f.message}`)];
 }
 
 export async function runIssueStructureFillJob(
@@ -227,7 +236,7 @@ async function readStored(dbx: any, ipoId: string) {
   );
   const stored: StoredStructure = {
     receipts: receipted.rows as NonNullable<StoredStructure['receipts']>,
-    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate },
+    ipos: { objectives: ipo.objectives, companyName: ipo.companyName, companyWebsite: ipo.companyWebsite, closeDate: ipo.closeDate, allotmentDate: ipo.allotmentDate },
     details: details ?? null,
     valuation,
     reservation,

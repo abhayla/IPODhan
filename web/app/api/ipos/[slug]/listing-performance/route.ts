@@ -110,7 +110,8 @@ export async function GET(
       servedListingDay(
         hideNotApplicableRows(ipo, 'listing_performance', await listingPerformanceRepository.findByIPO(ipo.id))
       ),
-      new Date()
+      new Date(),
+      ipo.listingDate
     );
 
     if (!listingPerformance) {

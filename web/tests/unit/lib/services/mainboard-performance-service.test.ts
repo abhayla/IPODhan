@@ -21,6 +21,9 @@ vi.mock('@/lib/repositories/listing-performance-repository', () => ({
 
 import { getMainboardPerformanceData, getSMEPerformanceData } from '@/lib/services/mainboard-performance-service';
 
+/** Inside the 90-day price window (requirement 10.7), where a fresh quote can exist. */
+const RECENT_LISTING = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
+
 describe('getMainboardPerformanceData', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -34,7 +37,7 @@ describe('getMainboardPerformanceData', () => {
           companyName: 'Real Mainboard Co Ltd',
           slug: 'real-mainboard-co-ltd',
           segment: 'MAINBOARD',
-          listingDate: '2026-01-10',
+          listingDate: RECENT_LISTING,
           issuePrice: '120.00',
           listingClose: '130.50',
           listingGainPercent: 8.75,

@@ -10,7 +10,7 @@ import React, { useState } from 'react';
 import { IpoPageLink } from '@/components/shared/IpoPageLink';
 import { format } from 'date-fns';
 import { formatIssueSizeCrores } from '@/lib/utils';
-import { formatInIst } from '@/lib/utils/date-formatter';
+import { QuoteStamp } from '@/components/shared/QuoteStamp';
 import {
   Table,
   TableBody,
@@ -66,17 +66,13 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
     return new Intl.NumberFormat('en-IN').format(num);
   };
 
-  // OD-246: a served quote always carries the exchange's own time; with no fresh quote the cell is blank.
-  const formatQuote = (num: number | null, asOf: string | null) => {
+  // OD-246: a served quote carries the exchange's own time; with no servable quote the cell is blank.
+  const formatQuote = (num: number | null, asOf: string | null, isLast?: boolean, isHeld?: boolean) => {
     if (num === null || num === undefined) return '-';
     return (
       <>
         {formatNumber(num)}
-        {asOf ? (
-          <span className="block whitespace-nowrap text-xs font-normal text-muted-foreground">
-            as of {formatInIst(asOf, 'd MMM HH:mm')} IST
-          </span>
-        ) : null}
+        <QuoteStamp asOf={asOf} isLast={isLast} isHeld={isHeld} />
       </>
     );
   };
@@ -181,10 +177,10 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                 </button>
               </TableHead>
               <TableHead className="text-right min-w-[160px]">
-                Current Price BSE (₹)
+                Current Price / Last Price BSE (₹)
               </TableHead>
               <TableHead className="text-right min-w-[160px]">
-                Current Price NSE (₹)
+                Current Price / Last Price NSE (₹)
               </TableHead>
               <TableHead className="text-right min-w-[100px]">
                 <button
@@ -244,8 +240,8 @@ export function IPOListingsTable({ data, onSort, currentSort }: IPOListingsTable
                   {ipo.listingCloseExchange && <span className="block text-xs text-muted-foreground">From {ipo.listingCloseExchange}</span>}
                 </TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.listingDayGainPercent)}</TableCell>
-                <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf)}</TableCell>
-                <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceBSE, ipo.currentPriceBSEAsOf, ipo.currentPriceIsLast, ipo.currentPriceBSEIsHeld)}</TableCell>
+                <TableCell className="text-right">{formatQuote(ipo.currentPriceNSE, ipo.currentPriceNSEAsOf, ipo.currentPriceIsLast, ipo.currentPriceNSEIsHeld)}</TableCell>
                 <TableCell className="text-right">{formatPercent(ipo.currentGainPercent)}</TableCell>
                 <TableCell className="text-right">{formatNumber(ipo.marketCap)}</TableCell>
               </TableRow>

@@ -35,6 +35,7 @@ import { formatPriceBand } from '@/lib/utils/kpi-formatters';
 import { AdminRowEditLink } from '@/components/admin/AdminRowEditLink';
 import { useAdminSession } from '@/hooks/useAdminSession';
 import { IpoStatusChip, StatusDot, StatusSrLabel, getDisplayStatus, useCutoffNow } from './ipo-status';
+import { LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
 import { ListingKpiRibbon, type RibbonCell } from './ListingKpiRibbon';
 
 const PAGE_SIZE = 25;
@@ -72,8 +73,13 @@ function gainCell(gain: number | null | undefined) {
 }
 
 /** Subscription heat-bar + multiple (x) — real value or an honest em dash. */
-function subCell(sub: number | null | undefined) {
-  return <SubscriptionBar value={sub} />;
+function subCell(sub: number | null | undefined, asAt: string | null | undefined) {
+  return (
+    <>
+      <SubscriptionBar value={sub} />
+      {sub != null && <LiveFigureAsAt compact at={asAt} />}
+    </>
+  );
 }
 
 
@@ -335,7 +341,7 @@ export function ListingIndexClient({
     sortable: true,
     searchable: false,
     align: 'right',
-    render: (_v, row) => subCell(liveMetricsMap[row.id]?.totalSubscription),
+    render: (_v, row) => subCell(liveMetricsMap[row.id]?.totalSubscription, liveMetricsMap[row.id]?.subscriptionAsAt),
   };
 
   const listingDateCol: ColumnDef<IPO> = {

@@ -56,11 +56,13 @@ export async function getHistoricalIPOsData(
     const enrichedData = result.data.map((ipo) => {
       const lp = lpByIpo.get(ipo.id);
       // OD-246: no quote without a fresh exchange as-of.
-      const quotes = servedCurrentQuotes(lp, now);
+      const quotes = servedCurrentQuotes(lp && { ...lp, listingDate: ipo.listingDate }, now);
       return {
         ...ipo,
         currentPriceLive: quotes.price,
         currentPriceAsOf: quotes.asOf,
+        currentPriceIsLast: quotes.isLast ?? false,
+        currentPriceIsHeld: quotes.isHeld ?? false,
         currentGainLive: quotes.gainPercent,
       };
     });
