@@ -7,7 +7,7 @@ on:
   # Manual-only by choice (see ci.yml note): run the full test suite from the
   # Actions tab when wanted, not automatically on every push / PR / merge.
   # With candidate + live set, only the release browser lists run (requirement 14.8):
-  #   gh workflow run test.yml --ref main -f candidate=<sha> -f live=<sha>
+  #   gh workflow run test.yml --ref main -f candidate=<sha> -f live=<sha> [-f tests_commit=<main sha>]
   #   node scripts/ci/release-e2e-lists.mjs fetch --run <run id> --candidate <sha> --live <sha> --out <dir>
   # Both commits must be on a branch of this repository.
   workflow_dispatch:
@@ -18,6 +18,10 @@ on:
         default: ''
       live:
         description: 'Release browser lists: full sha the live site serves'
+        type: string
+        default: ''
+      tests_commit:
+        description: 'Release browser lists: full sha on main whose browser tests and sample data BOTH versions use (empty = each its own)'
         type: string
         default: ''
 
@@ -64,6 +68,7 @@ jobs:
     env:
       SHA: ${{ matrix.side == 'live' && inputs.live || inputs.candidate }}
       SIDE: ${{ matrix.side }}
+      TESTS: ${{ inputs.tests_commit }}
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/ipodhan_test
       PGPASSWORD: postgres
       REDIS_URL: redis://localhost:6379
@@ -76,8 +81,8 @@ jobs:
         run: |
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::$SIDE needs a full 40-character sha, got '$SHA'"; exit 1; }
 
-      # The test files come from the version under test; the sample data, config and list builder from the branch
-      # this run was started on, so both versions are judged by the same ones.
+      # The config and list builder come from the branch this run was started on. The test files come from the version
+      # under test and the sample data from that branch, unless tests_commit names one main commit for both.
       - name: Checkout the tools
         uses: actions/checkout@v4
         with:
@@ -90,6 +95,14 @@ jobs:
         run: |
           branches="$(git -C tools for-each-ref --contains="$SHA" --format='%(refname)' refs/remotes/origin 2>/dev/null || true)"
           [ -n "$branches" ] || { echo "::error::$SHA is not on a branch of this repository, so none of its code is run"; exit 1; }
+
+      - name: Take the tests of the named main commit
+        # Refuses a commit that is not on main or does not contain both versions. It takes test files and sample data only.
+        if: inputs.tests_commit != ''
+        env:
+          LIVE: ${{ inputs.live }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: node tools/scripts/ci/release-e2e-lists.mjs take-tests --repo tools --commit "$TESTS" --live "$LIVE" --candidate "$CANDIDATE" --out "$RUNNER_TEMP/tests"
 
       - name: Checkout the version to test
         uses: actions/checkout@v4
@@ -111,10 +124,19 @@ jobs:
           (cd packages/shared && npx tsc)
           cp ../tools/scripts/ci/release-e2e/playwright.release.config.ts web/
           touch web/.env.local
-          pg_restore -h localhost -U postgres -d ipodhan_test ../tools/scripts/ci/release-e2e/seed.dump
+          data=../tools
+          if [ -n "$TESTS" ]; then
+            data="$RUNNER_TEMP/tests"
+          fi
+          pg_restore -h localhost -U postgres -d ipodhan_test "$data/scripts/ci/release-e2e/seed.dump"
           (cd web && npx drizzle-kit migrate)
-          psql -v ON_ERROR_STOP=1 -q -h localhost -U postgres -d ipodhan_test -f ../tools/scripts/tests/refresh-sample-dates.sql
+          psql -v ON_ERROR_STOP=1 -q -h localhost -U postgres -d ipodhan_test -f "$data/scripts/tests/refresh-sample-dates.sql"
           (cd web && npm run build)
+          # After the build, so the app is built from the version's own files only.
+          if [ -n "$TESTS" ]; then
+            rm -rf web/tests/e2e
+            cp -r "$data/web/tests/e2e" web/tests/e2e
+          fi
           (cd web && npx playwright install --with-deps chromium)
 
       # A failing test is a result, not a failed run. Whether the run finished is judged by the next step.
@@ -130,7 +152,7 @@ jobs:
 
       - name: Write the result list
         run: |
-          node tools/scripts/ci/release-e2e-lists.mjs convert --listing "$RUNNER_TEMP/listing.json" --run "$RUNNER_TEMP/run.json" --sha "$(git -C app rev-parse HEAD)" --out "$RUNNER_TEMP/$SIDE.json"
+          node tools/scripts/ci/release-e2e-lists.mjs convert --listing "$RUNNER_TEMP/listing.json" --run "$RUNNER_TEMP/run.json" --sha "$(git -C app rev-parse HEAD)" --tests-from "$TESTS" --out "$RUNNER_TEMP/$SIDE.json"
 
       - name: Print the list into the log
         if: always()

@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { buildList, fetchLists, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
+import { dirname, join } from 'node:path';
+import { buildList, fetchLists, incomplete, pack, takeTests, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
 const OLD = 'a'.repeat(40);
@@ -98,8 +98,9 @@ test('the release browser job points every browser test at the version it built'
   assert.match(job, /Run the browser tests to the end[\s\S]*PROD_BASE_URL: http:\/\/localhost:3000/);
 });
 
+const releaseWorkflow = () => readFileSync(new URL('../../../.github/workflows/test.yml', import.meta.url), 'utf8');
 const releaseJob = () => {
-  const workflow = readFileSync(new URL('../../../.github/workflows/test.yml', import.meta.url), 'utf8');
+  const workflow = releaseWorkflow();
   return workflow.slice(workflow.indexOf('  release-browser:'), workflow.indexOf('\n  lint:'));
 };
 
@@ -225,4 +226,91 @@ test('the full-run log fetch writes lets the repeat rule read an unstable test a
   const real = judge(LIVE, cand, { repeat });
   assert.equal(real.ok, false);
   assert.match(real.lines.join('\n'), /newly broken.*phone \| a\.spec\.ts > Group > t2/);
+});
+
+// E-release-scan-1930: a named main commit gives BOTH versions their browser tests and sample data.
+const PICKED = ['web/tests/e2e/a.spec.ts', 'scripts/ci/release-e2e/seed.dump', 'scripts/tests/refresh-sample-dates.sql'];
+function history() {
+  const repo = mkdtempSync(join(tmpdir(), 'tests-from-'));
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim();
+  const commit = (text, files = PICKED) => {
+    for (const f of [...files, 'web/app/page.tsx']) {
+      mkdirSync(dirname(join(repo, f)), { recursive: true });
+      writeFileSync(join(repo, f), text);
+    }
+    git('add', '-A');
+    git('commit', '-q', '-m', text);
+    return git('rev-parse', 'HEAD');
+  };
+  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+  const live = commit('live');
+  const candidate = commit('candidate');
+  const repaired = commit('repaired');
+  git('update-ref', 'refs/remotes/origin/main', repaired);
+  git('checkout', '-q', '-b', 'side');
+  const offMain = commit('not on main');
+  return { repo, live, candidate, repaired, offMain };
+}
+const take = (h, commit, versions = {}) => {
+  const out = join(mkdtempSync(join(tmpdir(), 'taken-')), 'tests');
+  return { out, go: () => takeTests({ repo: h.repo, commit, live: h.live, candidate: h.candidate, out, ...versions }) };
+};
+
+test('the tests and sample data of a named main commit are taken, never app code', () => {
+  const h = history();
+  for (const commit of [h.candidate, h.repaired]) {
+    const { out, go } = take(h, commit);
+    go();
+    for (const f of PICKED) assert.equal(readFileSync(join(out, f), 'utf8'), commit === h.repaired ? 'repaired' : 'candidate');
+    assert.equal(existsSync(join(out, 'web/app')), false);
+  }
+});
+
+test('a named tests commit that is short, unknown, off main or older than a version is refused', () => {
+  const h = history();
+  const refused = [
+    [h.repaired.slice(0, 12), /full 40-character sha/],
+    ['main', /full 40-character sha/],
+    ['c'.repeat(40), /not on main/],
+    [h.offMain, /not on main/],
+    [h.live, /older than the candidate/],
+  ];
+  for (const [commit, why] of refused) {
+    const { out, go } = take(h, commit);
+    assert.throws(go, why);
+    assert.equal(existsSync(out), false);
+  }
+  assert.throws(take(h, h.candidate, { live: h.repaired }).go, /older than the live/);
+  assert.throws(take(h, h.repaired, { live: h.offMain }).go, /older than the live/);
+});
+
+test('the named tests commit is written into the list and both lists must name the same one', () => {
+  const named = (sha, testsFrom) => buildList({ listing: listing(run({ t1: 'passed' })), run: report(run({ t1: 'passed' })), sha, testsFrom });
+  const THIRD = 'd'.repeat(40);
+  assert.equal(named(NEW, THIRD).tests_from, THIRD);
+  assert.equal('tests_from' in named(NEW, ''), false);
+  const both = fetchInto(github({ live: named(OLD, THIRD), cand: named(NEW, THIRD) }), { testsFrom: THIRD });
+  both.go();
+  assert.equal(JSON.parse(readFileSync(join(both.out, 'candidate.json'), 'utf8')).tests_from, THIRD);
+  for (const [live, cand, over] of [
+    [named(OLD, THIRD), named(NEW), {}],
+    [named(OLD, THIRD), named(NEW, 'e'.repeat(40)), {}],
+    [named(OLD), named(NEW), { testsFrom: THIRD }],
+    [named(OLD, 'e'.repeat(40)), named(NEW, 'e'.repeat(40)), { testsFrom: THIRD }],
+  ]) {
+    const { out, go } = fetchInto(github({ live, cand }), over);
+    assert.throws(go, /tests from/);
+    assert.equal(existsSync(out), false);
+  }
+});
+
+test('the release browser job takes the named tests before either version is built; without the input it takes none', () => {
+  const job = releaseJob();
+  assert.match(releaseWorkflow(), /tests_commit:[\s\S]{0,300}default: ''/);
+  const taken = job.indexOf('release-e2e-lists.mjs take-tests');
+  assert.ok(taken > 0 && taken < job.indexOf('- name: Checkout the version to test'));
+  assert.match(job, /name: Take the tests of the named main commit\n(\s+#.*\n)?\s+if: inputs\.tests_commit != ''/);
+  for (const path of ['$data/web/tests/e2e', '$data/scripts/ci/release-e2e/seed.dump', '$data/scripts/tests/refresh-sample-dates.sql']) assert.ok(job.includes(path), path);
+  assert.match(job, /data=\.\.\/tools\n\s+if \[ -n "\$TESTS" \]; then/);
+  assert.match(job, /--tests-from "\$TESTS"/);
 });
