@@ -17,7 +17,7 @@ import {
   summarize, withheldRows,
   SNAPSHOT_META, deployChanges, deployFails, deployProblems, inReleaseScope, liveOnTest, snapshotScope, toJudge,
 } from '../lib/release-values.mjs';
-import { afterLive, liveChanges, parseStoredSources, pickSample, renderSample, sourceOf } from '../lib/release-sample.mjs';
+import { afterLive, liveChanges, notCompared, parseStoredSources, pickSample, renderSample, sourceOf } from '../lib/release-sample.mjs';
 
 const socialWorth = {
   ipo: { status: 'LISTED', priceRangeMax: 179, closeDate: '2026-12-16' },
@@ -636,6 +636,7 @@ function releaseDir() {
 const deps = (conclusion, over = {}) => ({
   served: async () => 'cccccccccccc',
   pageCheck: async () => ({ conclusion, url: 'https://github.com/run/1' }),
+  dataRun: async () => ({ deployedAt: '2027-01-01T04:00:00Z', finished: '2027-01-01 10:00:05' }),
   snapshot: async () => live.after,
   readSources: async (slugs) => Object.fromEntries(slugs.map((s) => [s, byExchange[s]])),
   ...over,
@@ -675,4 +676,49 @@ test('the release script judges the pages by the browser step only, and reads st
   await assert.rejects(deps.readSources(Array.from({ length: 9 }, (_, i) => `ipo-${i}`)), /stop/);
   assert.equal(asked[0][0], 'provenance-readings.yml');
   assert.deepEqual([asked[0][2].slot, asked[0][2].slugs.split(',').length, asked[0][2].tables], ['prod', 8, 'all']);
+});
+
+test('a value gone blank on live is listed to look at now, fails the step, and is never "no value changed"', async () => {
+  const gone = { ...live.before, main: { ...live.before.main, ipo: { ...live.before.main.ipo, lotSize: null } } };
+  // The test site never showed this blank: it is listed all the same.
+  const got = await afterLive(releaseDir(), deps('success', { snapshot: async () => gone }));
+  assert.equal(got.exit, 3);
+  assert.match(got.text, /## Went blank: look now \(1\)/);
+  assert.match(got.text, /main ipo\.lotSize: 100 -> \(blank\)/);
+  assert.doesNotMatch(got.text, /no value changed/);
+  // A page failure still comes first.
+  assert.equal((await afterLive(releaseDir(), deps('failure', { snapshot: async () => gone }))).exit, 1);
+});
+
+test('with no finished live data run since the deploy it says too early and gives no result', async () => {
+  let read = false;
+  const got = await afterLive(releaseDir(), deps('success', {
+    dataRun: async () => ({ deployedAt: '2027-01-01T04:00:00Z', finished: null }),
+    snapshot: async () => { read = true; return live.before; },
+  }));
+  assert.equal(got.exit, 2);
+  assert.match(got.text, /TOO EARLY: run again after a live data run that started after 2027-01-01 09:30 IST has finished/);
+  assert.doesNotMatch(got.text, /no value changed|Values this release changed/);
+  assert.equal(read, false);
+});
+
+test('an IPO not read on live is named and stops "no value changed"', async () => {
+  const short = { ...live.before, nsme: null };
+  assert.deepEqual(notCompared(live.before, short), ['nsme']);
+  const got = await afterLive(releaseDir(), deps('success', { snapshot: async () => short }));
+  assert.equal(got.exit, 2);
+  assert.match(got.text, /Not compared, not read on live: nsme/);
+  assert.doesNotMatch(got.text, /no value changed/);
+});
+
+test('only an ok data job that started after the deploy counts as a finished live data run', async () => {
+  const { firstDataRunAfter } = await import('../lib/release-sample.mjs');
+  const log = [
+    '2027-01-01T05:00:00.1Z RUN 2027-01-01 09:00:05 job:data ok 87430 ',
+    '2027-01-01T05:00:00.2Z RUN 2027-01-01 10:00:11 job:data failed 998236 discovery:NSE: read failed',
+    '2027-01-01T05:00:00.3Z RUN 2027-01-01 10:10:00 job:price ok 129698 ',
+    '2027-01-01T05:00:00.4Z RUN 2027-01-01 10:30:00 job:data running 0 started',
+  ];
+  assert.equal(firstDataRunAfter(log.join('\n'), '2027-01-01T04:00:00Z'), null);
+  assert.equal(firstDataRunAfter([...log, 'x RUN 2027-01-01 11:00:02 job:data ok 5 '].join('\n'), '2027-01-01T04:00:00Z'), '2027-01-01 11:00:02');
 });

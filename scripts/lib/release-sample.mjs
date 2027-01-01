@@ -16,19 +16,34 @@ const ipoType = (detail) => {
   return (detail.ipo.listingExchanges ?? []).includes('NSE') ? 'NSE SME' : 'BSE SME';
 };
 
-/** Live values that moved since before the release AND that the test site showed with that value under this version.
- *  Without the second half an ordinary scraper run on live would read as the release's doing. */
+/** Live values that moved since before the release AND that the test site showed with that value under this version
+ *  (without the second half an ordinary scraper run on live would read as the release's doing), plus every value that
+ *  went blank on live, shown by the test site or not: a blank is looked at whoever caused it. */
 export function liveChanges(before, after, shown) {
   const out = [];
   for (const [slug, was] of Object.entries(before)) {
     const is = after[slug];
     if (slug === SNAPSHOT_META || !was || !is) continue;
     for (const c of diffCells(was, is, { sameSite: true })) {
-      if (!shown.some((s) => s.slug === slug && s.key === c.key && sameValue(s.after, c.after))) continue;
+      if (c.change !== 'blanked' && !shown.some((s) => s.slug === slug && s.key === c.key && sameValue(s.after, c.after))) continue;
       out.push({ slug, type: ipoType(is), key: c.key, before: c.before, after: c.after });
     }
   }
   return out;
+}
+
+/** IPOs read before the release and not read on live now: nothing can be said about their values. */
+export const notCompared = (before, after) => Object.keys(before).filter((slug) => slug !== SNAPSHOT_META && before[slug] && !after[slug]).sort();
+
+const IST = 330 * 60_000;
+const istText = (iso) => new Date(Date.parse(iso) + IST).toISOString().slice(0, 16).replace('T', ' ');
+
+/** IST start of the first data job that started after the deploy and finished ok, from run-records-readings.yml (part=db); null when none. */
+export function firstDataRunAfter(log, deployedAt) {
+  for (const [, at] of String(log).matchAll(/RUN (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) job:data ok /g)) {
+    if (Date.parse(`${at.replace(' ', 'T')}+05:30`) > Date.parse(deployedAt)) return at;
+  }
+  return null;
 }
 
 const dated = (v) => /^\d{4}-\d\d-\d\d(T|$)/.test(String(v));
@@ -96,25 +111,29 @@ export function pickSample(changes, stored, size = SAMPLE_SIZE) {
 const cell = (v) => (v === null ? '(blank)' : (typeof v === 'object' ? JSON.stringify(v) : String(v)).replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 80));
 const listed = (rows, line, max = 20) => [...rows.slice(0, max).map(line), ...(rows.length > max ? [`- and ${rows.length - max} more`] : [])];
 
-export function renderSample({ picked, changed, recorded, unrecorded, blanked }, size = SAMPLE_SIZE) {
-  const out = ['## Values this release changed on live pages'];
-  if (!changed) out.push('', 'no value changed');
+export function renderSample({ picked, changed, recorded, unrecorded, blanked }, size = SAMPLE_SIZE, unread = []) {
+  const line = (c) => `- ${c.slug} ${c.key}: ${cell(c.before)} -> ${cell(c.after)} (${SITE}/ipos/${c.slug})`;
+  const out = [];
+  if (blanked.length) out.push(`## Went blank: look now (${blanked.length})`, '', ...listed(blanked, line), '');
+  if (unread.length) out.push(`Not compared, not read on live: ${unread.join(', ')}`, '');
+  out.push('## Values this release changed on live pages');
+  if (!changed) out.push('', blanked.length || unread.length ? 'No new value to sample; see above.' : 'no value changed');
   else if (changed < size && recorded === changed) out.push('', `Only ${changed} values changed; all are below.`);
   else if (picked.length < size) out.push('', `Only ${picked.length} changed values have a recorded source (${changed} changed).`);
   if (picked.length) {
     out.push('', '| IPO type | IPO | Field | Old | New | Source | Page |', '|---|---|---|---|---|---|---|',
       ...picked.map((p) => `| ${p.type} | ${p.slug} | ${p.key} | ${cell(p.before)} | ${cell(p.after)} | ${p.source} | ${SITE}/ipos/${p.slug} |`));
   }
-  const line = (c) => `- ${c.slug} ${c.key}: ${cell(c.before)} -> ${cell(c.after)} (${SITE}/ipos/${c.slug})`;
   if (unrecorded.length) out.push('', `## Source not recorded (${unrecorded.length})`, '', ...listed(unrecorded, line));
-  if (blanked.length) out.push('', `## Went blank, nothing to check against (${blanked.length})`, '', ...listed(blanked, line));
   return `${out.join('\n')}\n`;
 }
 
 /**
  * After the live deploy: the page check decides go back or not, then the sample. dir is the --out folder of the
- * release's stage 2 run. deps: served(), pageCheck() -> {conclusion, url}, snapshot(), readSources(slugs).
- * Exit 0 = page check passed, 1 = it failed (go back), 2 = it did not run or the sample was not written.
+ * release's stage 2 run. deps: served(), pageCheck() -> {conclusion, url}, dataRun() -> {deployedAt, finished},
+ * snapshot(), readSources(slugs).
+ * Exit 0 = passed, 1 = page check failed (go back), 2 = no result (page check not run, too early, values not read),
+ * 3 = values went blank (look now).
  */
 export async function afterLive(dir, deps) {
   const json = (path) => {
@@ -134,20 +153,34 @@ export async function afterLive(dir, deps) {
   else out.push(`Page check NOT RUN, which is not a pass: run it again. ${page.url}`);
   let exit = { success: 0, failure: 1 }[page.conclusion] ?? 2;
 
+  const write = () => {
+    const text = out.join('\n');
+    writeFileSync(join(dir, 'after-live.md'), text);
+    return { exit, text };
+  };
   try {
+    const data = await deps.dataRun();
+    if (!data.finished) {
+      out.push('', `TOO EARLY: run again after a live data run that started after ${istText(data.deployedAt)} IST has finished. No values are given before that.`, '');
+      exit ||= 2;
+      return write();
+    }
     // Subscription moves all day while an IPO is open, so the difference from live says nothing about the release there.
     const shown = [...(report.deploy?.rows ?? []), ...(report.rows ?? []).filter((r) => r.change !== 'same' && !r.key.startsWith('subscription.'))];
-    const changes = liveChanges(before, await deps.snapshot(), shown);
+    const after = await deps.snapshot();
+    const changes = liveChanges(before, after, shown);
+    const unreadLive = notCompared(before, after);
     const slugs = [...new Set(changes.filter((c) => c.after !== null && address(c.key)).map((c) => c.slug))];
     const stored = slugs.length ? await deps.readSources(slugs) : {};
     const unread = slugs.filter((s) => !stored[s]);
     if (unread.length) throw new Error(`stored sources not read for ${unread.join(', ')}`);
-    out.push('', renderSample(pickSample(changes, stored)));
+    const sample = pickSample(changes, stored);
+    out.push('', renderSample(sample, SAMPLE_SIZE, unreadLive));
+    if (unreadLive.length) exit ||= 2;
+    if (sample.blanked.length && exit !== 1) exit = 3;
   } catch (error) {
     out.push('', `The five values NOT WRITTEN: ${error.message}. Run --after-live again.`, '');
     exit ||= 2;
   }
-  const text = out.join('\n');
-  writeFileSync(join(dir, 'after-live.md'), text);
-  return { exit, text };
+  return write();
 }

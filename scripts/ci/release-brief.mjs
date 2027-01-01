@@ -41,7 +41,8 @@
 //   --after-live <--out folder of the stage 2 run>   once the version is live (14.12): runs the browser page check
 //             (a failure says go back, and names the version) and writes five values the release changed on live
 //             pages, each with its stored document page or exchange, to <folder>/after-live.md. Deploys nothing.
-//             Exit 0 = page check passed, 1 = go back, 2 = check not run or values not written.
+//             Values that went blank are listed to look at. Before a live data run has finished since the deploy it
+//             gives no values. Exit 0 = passed, 1 = go back, 2 = no result (run again), 3 = values went blank.
 import { execFile, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -55,7 +56,7 @@ import { judgeAuditFailures, judgeRollback, judgeSecretScan, judgeSiteFailures, 
 import { freeHold, recordStage1 } from '../deploy/staging-due.mjs';
 import { cancelledByRevert, findPicks, judgePick, pickReviewRecord, resolvePicks } from './release-picks.mjs';
 import { judgeLiveState } from './release-state.mjs';
-import { afterLive, parseStoredSources } from '../lib/release-sample.mjs';
+import { afterLive, firstDataRunAfter, parseStoredSources } from '../lib/release-sample.mjs';
 import { exportProblem, groupMembers, latestFor, newestRecord, readReviews, reviewOf, staleExportWarning } from './release-reviews.mjs';
 
 const REPO = process.env.GITHUB_REPOSITORY || 'abhayla/IPODhan';
@@ -929,6 +930,20 @@ export function afterLiveDeps(dir, { run = runNode, start = dispatch, free = liv
       const { jobs } = await api(`actions/runs/${done.id}/jobs?per_page=50`);
       const step = jobs.flatMap((j) => j.steps ?? []).find((s) => s.name === PAGE_STEP);
       return { conclusion: ['success', 'failure'].includes(step?.conclusion) ? step.conclusion : null, url: done.html_url };
+    },
+    dataRun: async () => {
+      let deployedAt = null;
+      for (const r of await runsOf('deploy-linux.yml', '&status=success')) {
+        const { jobs } = await api(`actions/runs/${r.id}/jobs`);
+        deployedAt = jobs.find((j) => j.name === 'Deploy (prod)' && j.conclusion === 'success')?.completed_at ?? null;
+        if (deployedAt) break;
+      }
+      if (!deployedAt) throw new Error('no successful live deploy run found');
+      await free();
+      const done = await start('run-records-readings.yml', 'main', { slot: 'prod', part: 'db', days: '2' });
+      if (done.conclusion !== 'success') throw new Error(`the run records were not read: ${done.html_url}`);
+      const logs = (await jobLogs(done.id)).map((j) => j.log).join('\n');
+      return { deployedAt, finished: firstDataRunAfter(logs, deployedAt) };
     },
     snapshot: async () => {
       const file = `${dir}/live-after.json`;
