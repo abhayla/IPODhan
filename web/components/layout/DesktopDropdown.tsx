@@ -39,9 +39,16 @@ export function DesktopDropdown({ label, items, basePath, isOpen = false, onOpen
 
   // Touch and pen also report "entering" the button, just before the tap. Only a mouse hovers.
   const handlePointerEnter = (e: React.PointerEvent) => {
-    if (e.pointerType !== 'mouse' || isOpen) return;
-    openedByHover.current = true;
+    if (e.pointerType !== 'mouse') return;
+    if (!isOpen) openedByHover.current = true;
     onOpenChange?.(true);
+  };
+
+  // Both ends of a move must use pointer events: a browser sends them before the mouse events, so
+  // closing on mouseleave would undo the open that moving from the panel to a button just asked for.
+  // A lifted finger also "leaves", so only a mouse closes the menu this way.
+  const handlePointerLeave = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') onOpenChange?.(false);
   };
 
   const handleClick = () => {
@@ -113,7 +120,7 @@ export function DesktopDropdown({ label, items, basePath, isOpen = false, onOpen
         className={`absolute right-0 top-full mt-2 w-64 rounded-xl border bg-popover p-2 text-popover-foreground shadow-2xl transition-all duration-200 ${
           isOpen ? 'visible opacity-100 translate-y-0' : 'invisible opacity-0 -translate-y-2'
         }`}
-        onMouseLeave={() => onOpenChange?.(false)}
+        onPointerLeave={handlePointerLeave}
       >
         {items.map((item) => {
           const IconComponent = Icons[item.iconName] as React.ComponentType<{ className?: string }>;

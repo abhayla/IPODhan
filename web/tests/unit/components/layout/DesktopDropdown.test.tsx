@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { render, screen } from '@testing-library/react';
+import { createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { DesktopDropdown } from '@/components/layout/DesktopDropdown';
@@ -25,6 +25,21 @@ function Header() {
       ))}
     </>
   );
+}
+
+// A real browser sends the pointer events for a move before the mouse events; user-event and
+// Playwright both interleave them, which hides faults that depend on the order.
+function realMouseMove(from: Element, to: Element) {
+  for (const [type, node, relatedTarget] of [
+    ['pointerOut', from, to],
+    ['pointerOver', to, from],
+  ] as const) {
+    const event = createEvent[type](node, { relatedTarget });
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+    fireEvent(node, event);
+  }
+  fireEvent.mouseOut(from, { relatedTarget: to });
+  fireEvent.mouseOver(to, { relatedTarget: from });
 }
 
 const setup = () => {
@@ -63,6 +78,34 @@ describe('header dropdown', () => {
     expect(expanded()).toBe(false);
     await user.click(button);
     expect(expanded()).toBe(true);
+  });
+
+  it('stays open when a mouse moves from the panel back up to its button', async () => {
+    const { user, button, expanded } = setup();
+    await user.hover(button);
+    const link = screen.getAllByRole('link', { name: /SME IPO Prospectus/ })[0];
+    realMouseMove(button, link);
+    realMouseMove(link, button);
+    expect(expanded()).toBe(true);
+  });
+
+  it('opens the other menu when a mouse moves from the panel to its button', async () => {
+    const { user, button, other, expanded } = setup();
+    await user.hover(button);
+    const link = screen.getAllByRole('link', { name: /SME IPO Prospectus/ })[0];
+    realMouseMove(button, link);
+    realMouseMove(link, other);
+    expect(expanded()).toBe(false);
+    expect(other.getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('closes when a mouse leaves the panel for the page', async () => {
+    const { user, button, expanded } = setup();
+    await user.hover(button);
+    const link = screen.getAllByRole('link', { name: /SME IPO Prospectus/ })[0];
+    realMouseMove(button, link);
+    realMouseMove(link, document.body);
+    expect(expanded()).toBe(false);
   });
 
   it('opens and closes by tap on a touch screen', async () => {
