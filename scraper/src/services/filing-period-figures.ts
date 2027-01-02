@@ -15,7 +15,12 @@ export const PERIOD_FIGURE_COLUMNS = ['periodEnd', 'isConsolidated', ...MONEY, .
 /** Profit and loss of a part period (OD-348). A full year's come from the statement series, never from here. */
 const PART_PNL = ['revenue', 'totalIncome', 'ebitda', 'pat'] as const;
 const AMOUNTS = [...MONEY, ...PART_PNL] as const;
-type Column = (typeof PERIOD_FIGURE_COLUMNS)[number] | (typeof PART_PNL)[number];
+/** A part period's earnings per share, in rupees: never converted with the row's unit. */
+const PART_PER_SHARE = ['epsBasic', 'epsDiluted'] as const;
+type Column =
+  | (typeof PERIOD_FIGURE_COLUMNS)[number]
+  | (typeof PART_PNL)[number]
+  | (typeof PART_PER_SHARE)[number];
 
 /** Written as null when this document read the year but not the value, so no other basis' total stays. */
 const EXPLICIT_NULL: ReadonlySet<Column> = new Set<Column>(['totalLiabilities', 'isConsolidated']);
@@ -25,7 +30,7 @@ export interface PeriodFigures {
   periodEnd: string;
   partYear: boolean;
   isConsolidated: boolean | null;
-  values: Partial<Record<(typeof AMOUNTS)[number] | (typeof RATIOS)[number], number>>;
+  values: Partial<Record<(typeof AMOUNTS)[number] | (typeof RATIOS)[number] | (typeof PART_PER_SHARE)[number], number>>;
 }
 
 /** One row per fiscal year for the basis the statements were read on; a full year beats a part year. */
@@ -40,7 +45,7 @@ export function periodFiguresFor(value: unknown, basis: 'RESTATED' | 'STANDALONE
     // A standalone statements row never takes consolidated figures.
     if (basis === 'STANDALONE' && isConsolidated === true) continue;
     const values: PeriodFigures['values'] = {};
-    for (const c of [...(raw.partYear === true ? AMOUNTS : MONEY), ...RATIOS]) {
+    for (const c of [...(raw.partYear === true ? [...AMOUNTS, ...PART_PER_SHARE] : MONEY), ...RATIOS]) {
       const v = raw[c];
       if (typeof v === 'number' && Number.isFinite(v)) values[c] = v;
     }
@@ -91,7 +96,7 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
   const rows = periodFiguresFor(value, ctx.basis);
   if (rows.length === 0) return 0;
   const stored = (await ctx.listByIpo(ctx.ipoId)) as Record<string, unknown>[];
-  const allowed = await ctx.writable(Object.fromEntries([...PERIOD_FIGURE_COLUMNS, ...PART_PNL].map((c) => [c, null])));
+  const allowed = await ctx.writable(Object.fromEntries([...PERIOD_FIGURE_COLUMNS, ...PART_PNL, ...PART_PER_SHARE].map((c) => [c, null])));
   let written = 0;
   for (const row of rows) {
     const prior = stored.find((r) => r.fiscalYear === row.fiscalYear && r.basis === ctx.basis);
@@ -100,14 +105,16 @@ export async function persistPeriodFigures(value: unknown, ctx: PeriodFigureCont
     const unit = priorUnit as FilingUnit;
     const rowKey = financialStatementsRowKey(row.fiscalYear, ctx.basis);
     // The profit and loss columns are this writer's only on a part year's row.
-    const columns: readonly Column[] = row.partYear ? [...PERIOD_FIGURE_COLUMNS, ...PART_PNL] : PERIOD_FIGURE_COLUMNS;
+    const columns: readonly Column[] = row.partYear
+      ? [...PERIOD_FIGURE_COLUMNS, ...PART_PNL, ...PART_PER_SHARE]
+      : PERIOD_FIGURE_COLUMNS;
     const printed: Record<string, unknown> = { periodEnd: row.periodEnd };
     if (row.isConsolidated !== null) printed.isConsolidated = row.isConsolidated;
     for (const c of AMOUNTS) {
       const v = row.values[c];
       if (v !== undefined) printed[c] = (Math.round(ctx.convert(v, 'CRORE', unit) * 100) / 100).toString();
     }
-    for (const c of RATIOS) {
+    for (const c of [...RATIOS, ...PART_PER_SHARE]) {
       const v = row.values[c];
       if (v !== undefined) printed[c] = v.toString();
     }

@@ -37,8 +37,10 @@ describe('#1247 extractor version floors are derived from one changelog', () => 
   });
 
   it('2B.12 re-opens the prospectus family; 2B.11 names anchor letters only, in a later version; adverts keep 30a', () => {
-    for (const type of ['RHP', 'DRHP', 'PROSPECTUS']) {
-      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2026-12-31a');
+    // A later version ('@2027-01-02a') re-opens RHP and DRHP; PROSPECTUS keeps 31a.
+    expect(persist.rereadSinceFor('PROSPECTUS')).toBe('extract_filing.py@2026-12-31a');
+    for (const type of ['RHP', 'DRHP']) {
+      expect(persist.rereadSinceFor(type)).toBe('extract_filing.py@2027-01-02a');
     }
     expect(persist.rereadSinceFor('PRICE_BAND_AD')).toBe('extract_filing.py@2026-12-30a');
     expect(persist.rereadSinceFor('ANCHOR_ALLOCATION_REPORT')).toBe('extract_filing.py@2026-12-31b');

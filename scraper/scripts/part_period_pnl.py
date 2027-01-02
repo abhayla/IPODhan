@@ -75,6 +75,10 @@ def read(page_texts, pnl):
         end = _period_end(text)
         if end:
             anchors[index] = (end, parsed["partColumns"])
+    # A table's second page carries the first page's columns.
+    continued, first = pnl.get("continuedPage") or (None, None)
+    if first in anchors:
+        anchors[continued] = anchors[first]
     if not anchors or len(set(anchors.values())) != 1:
         return []
     (year, month), parts = next(iter(anchors.values()))

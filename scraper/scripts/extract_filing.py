@@ -102,6 +102,7 @@ try:
         extract_from_texts as extract_pnl_from_texts,
         prove_eps,
         prove_diluted_eps,
+        prove_part_period_eps,
         prove_diluted_eps_by_pe,
         prove_basis_basic_eps,
         check_pat_not_above_revenue,
@@ -4088,21 +4089,22 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
         # No statement EPS survived (no row, or a plausibility check rejected the one read): the
         # Basis for Issue Price table, which has its own proof, is used in both cases.
         if key == "eps" and not metrics.get("eps"):
-            basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years)
+            basic, basic_page = prove_basis_basic_eps(own_cleaned, fiscal_years, metrics.get("profit"))
             if basic:
                 series, page, from_basis = {str(k): v for k, v in basic.items()}, basic_page, True
-                years = fiscal_years or list(basic)
+                # Fewer than the statement years only beside a not-applicable predecessor year.
+                years = list(basic)
         emit.put_c_money(unit, name, series or None, page, "%s_year_series" % name,
                           check_fy_series(series, years))
         if series and not from_basis and emit.fields[name]["value"] is not None:
             emit.fields[name]["quote"] = (pnl.get("metricQuotes") or {}).get(key)
 
     # The P&L reader above takes basic EPS only; diluted comes from the Basis for Issue Price table.
-    diluted, diluted_page = prove_diluted_eps(own_cleaned, fiscal_years)
+    diluted, diluted_page = prove_diluted_eps(own_cleaned, fiscal_years, metrics.get("profit"))
     if diluted:
         emit.put_c_money(unit, "eps_diluted_by_fy", {str(k): v for k, v in diluted.items()},
                          diluted_page, "eps_diluted_by_fy_year_series",
-                         check_fy_series(diluted, fiscal_years or list(diluted)))
+                         check_fy_series(diluted, list(diluted)))
     else:
         # A table the column reader does not take: the latest year only, proven by the printed P/E.
         cap = (emit.fields.get("price_band_cap") or {}).get("value")
@@ -4277,6 +4279,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
                          else kpi_table.period_rows(own_texts))
     figures = [f for f in figures if f["cells"]]
     figures = part_period_pnl.merge(figures, part_period_pnl.read(own_texts, pnl))
+    _add_part_period_eps(figures, own_texts, emit)
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
@@ -4435,6 +4438,24 @@ def read_advert_cover_fields(page_texts, emit):
 
 # F-242: the offer documents in the PRICE_BAND_AD field family (document-families.json).
 OFFER_TERM_DOC_TYPES = ("DRHP", "RHP", "PROSPECTUS")
+
+
+def _add_part_period_eps(figures, own_texts, emit):
+    """Earnings per share of a part period, onto its period row (OD-348 reads the profit there)."""
+    basic = (emit.fields.get("eps_basic_by_fy") or {}).get("value") or {}
+    diluted = (emit.fields.get("eps_diluted_by_fy") or {}).get("value") or {}
+    if not basic:
+        return
+    latest = max(basic, key=int)
+    for row in figures:
+        if not row.get("partYear") or row["fiscalYear"] != int(latest) + 1:
+            continue
+        value = prove_part_period_eps(own_texts, row["periodEnd"], basic[latest])
+        if value is None:
+            continue
+        row["epsBasic"] = value
+        if diluted.get(latest) == basic[latest]:
+            row["epsDiluted"] = value
 
 
 def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=None,
