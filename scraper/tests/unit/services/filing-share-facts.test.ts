@@ -154,3 +154,37 @@ describe('completing the fresh, sold and total share counts (D105, row E-share-c
     expect(complete({ freshSharesAtCap: 60000, ofsShares: 40000 })).toEqual({ freshSharesAtCap: 60000, ofsShares: 40000, totalSharesAtCap: 100000 });
   });
 });
+
+describe('4.4: a share set that does not give the rupee issue size is not saved in part', () => {
+  // The paptech counts add up among themselves; only the rupee size can tell that they are wrong.
+  const total = (cells['paptech-corp-ltd-rhp'] as unknown as { offer_shares_total: { value: number } }).offer_shares_total.value;
+  const at = (issueSizeInr: number) =>
+    run('paptech-corp-ltd-rhp', { docType: 'RHP', context: { segment: 'SME', priceMax: 100, lotSize: 1200, issueSizeInr } });
+
+  it('saves the set when the counts give the rupee size', () => {
+    const got = at(total * 100);
+    expect(got.reservation).toContainEqual({ category: 'MARKET_MAKER', shares: 204000 });
+    expect(got.details.marketMakerShares).toBe(204000);
+    expect(got.details.qibSharesOffered).toBeDefined();
+  });
+
+  it('saves no category, offered column or market maker count when the issue was resized', () => {
+    const got = at(Math.round(total * 100 * 1.25));
+    expect(got.reservation).toEqual([]);
+    expect(got.details.marketMakerShares).toBeUndefined();
+    expect(got.details.qibSharesOffered).toBeUndefined();
+    expect(got.details.retailSharesOffered).toBeUndefined();
+    expect(got.valuation).toEqual({});
+    expect(got.refused.join()).toContain('do not give the issue size');
+    // The counts outside the set are judged on their own.
+    expect(got.details.sharesPostIssue).toBe(14095899);
+  });
+
+  it('keeps a mainboard set whose size is lower by the employee discount', () => {
+    const got = run('hd-fire-protect-ltd-prospectus', {
+      context: { segment: 'MAINBOARD', priceMax: 300, lotSize: 50, issueSizeInr: 26284500 * 300 - 71138 * 25 },
+    });
+    expect(got.details).toMatchObject({ qibSharesOffered: 13106680, employeeSharesOffered: 71138 });
+    expect(got.reservation).toContainEqual({ category: 'EMPLOYEE', shares: 71138 });
+  });
+});

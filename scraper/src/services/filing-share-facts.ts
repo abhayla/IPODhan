@@ -5,7 +5,7 @@
  * Each group writes only while its switch is on (`switchOn`, OD-302). A value read off a scanned page is never used: one misread digit in a share count
  * is a wrong figure on the page.
  */
-import { gateNewFields, type FieldCell, type NewFieldContext } from '@ipodhan/shared/write-path';
+import { gateNewFields, shareCountsGiveIssueSize, type FieldCell, type NewFieldContext } from '@ipodhan/shared/write-path';
 import { switchOn } from '@ipodhan/shared/utils/slot-switches';
 import type { ExtractedField } from './filing-persister';
 
@@ -135,10 +135,21 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     if (passed(key)) out.details[column] = cells[key].value as number;
   };
 
+  // 4.4: the categories are only checked against the total of their own table. A table whose total does not
+  // give the rupee size is not this issue's (a resized or older offer), so none of its parts is saved; what
+  // an earlier read saved stays.
+  const employees = rows.find((r) => r.category === 'EMPLOYEE')?.shares ?? 0;
+  const setFits = !total || shareCountsGiveIssueSize(total.value, employees, input.context, input.docType === 'PROSPECTUS' ? input.context.priceMin : null) !== false;
+  if (!setFits) {
+    out.refused.push(
+      `share set: ${total!.value} shares at ${input.context.priceMax} do not give the issue size ${input.context.issueSizeInr}, so no category, offered or market maker count is saved`
+    );
+  }
+
   const on = input.switches;
   // A draft's counts are tentative: they must never replace a later document's or a website's figure.
   const draft = input.docType === 'DRHP';
-  if (on.marketMaker) {
+  if (on.marketMaker && setFits) {
     detail('market_maker_shares', 'marketMakerShares');
     out.fillOnly.push('marketMakerShares');
   }
@@ -151,16 +162,16 @@ export function shareFactsFromExtraction(input: ShareFactsInput): ShareFacts {
     detail('shares_post_issue', 'sharesPostIssue');
     // The reader keeps the printed row only when it is the offer less the reservations the table prints.
     const net = read('net_offer_shares');
-    if (net && total && net.value <= total.value) out.details.netOfferShares = net.value;
+    if (net && total && setFits && net.value <= total.value) out.details.netOfferShares = net.value;
   }
-  if (on.reservation && passed('reservation')) {
+  if (on.reservation && passed('reservation') && setFits) {
     out.reservation = rows.map(({ category, shares }) => ({ category, shares }));
     for (const [category, column] of OFFERED_COLUMNS) {
       const row = rows.find((r) => r.category === category);
       if (row) out.details[column] = row.shares;
     }
   }
-  if (on.issueSizeShares && !draft && passed('issue_size_shares')) {
+  if (on.issueSizeShares && !draft && setFits && passed('issue_size_shares')) {
     out.valuation.totalSharesAtCap = total!.value;
     if (ofs) out.valuation.ofsShares = ofs.value;
     if (fresh) out.valuation.freshSharesAtCap = fresh.value;
