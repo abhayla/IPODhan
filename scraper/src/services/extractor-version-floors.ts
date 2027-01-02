@@ -163,8 +163,11 @@
  *
  * '@2027-01-02a' (E-nexa-profit-eps-blank): profit from the second page of a KPI table, and per-share figures
  * beside a proprietorship predecessor. RHP and DRHP only: a prospectus re-read still drops advert-only facts.
+ *
+ * '@2027-01-02b' (E-predecessor-figures-note): the filing's statement of whose business each year's figures are.
+ * RHP and DRHP only, for the same reason.
  */
-export const EXTRACTOR_VERSION = 'extract_filing.py@2027-01-02a';
+export const EXTRACTOR_VERSION = 'extract_filing.py@2027-01-02b';
 
 /**
  * #771 round 3 review (MAJOR): a version bump re-opens a COMPLETED document
@@ -284,6 +287,8 @@ export const EXTRACTOR_VERSION_CHANGES: Readonly<Record<string, readonly string[
   'extract_filing.py@2026-12-31b': ['ANCHOR_ALLOCATION_REPORT'],
   // Continued KPI tables and predecessor per-share figures.
   'extract_filing.py@2027-01-02a': ['RHP', 'DRHP'],
+  // The predecessor statement.
+  'extract_filing.py@2027-01-02b': ['RHP', 'DRHP'],
 };
 
 function deriveRereadFloors(changes: Readonly<Record<string, readonly string[]>>): Record<string, string> {

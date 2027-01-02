@@ -1,4 +1,5 @@
 import React from 'react';
+import { PredecessorNote } from './PredecessorNote';
 
 /**
  * Valuation figures from the price-band advertisement / prospectus (`ipo_valuation`), with the
@@ -118,6 +119,7 @@ export function ValuationSection({
   peFiscalYear,
   printedPe,
   fixedPrice = false,
+  entityNote = null,
 }: {
   calculatedWords?: string;
   valuation: IssueValuation | null;
@@ -128,6 +130,8 @@ export function ValuationSection({
   printedPe?: { value: number; note: string };
   /** A fixed-price offer has one price, so one column. */
   fixedPrice?: boolean;
+  /** Said beside the P/E when its earnings include an earlier business. */
+  entityNote?: string | null;
 }) {
   if (!valuation) return null;
 
@@ -247,6 +251,8 @@ export function ValuationSection({
           )}
         </div>
       )}
+
+      {rows.some((r) => r.label.startsWith('P/E ratio')) && <PredecessorNote text={entityNote} />}
 
       {printedPe && num(valuation.peAtCap) === null && (
         <p className="mt-2 text-xs text-muted-foreground">† P/E at the {fixedPrice ? 'issue price' : 'cap'}. {printedPe.note}</p>

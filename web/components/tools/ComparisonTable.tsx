@@ -28,6 +28,7 @@ import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import type { IPOComparison } from '@/lib/types/comparison';
+import { PredecessorNote } from '@/components/ipo/PredecessorNote';
 import { LiveFigureAsAt } from '@/components/ipo-detail/FieldProvenanceLine';
 import { cn } from '@/lib/utils';
 
@@ -244,6 +245,7 @@ export function ComparisonTable({
                 );
               })}
             </dl>
+            <PredecessorNote text={ipo.entityNote} />
           </div>
         ))}
       </div>
@@ -494,6 +496,17 @@ export function ComparisonTable({
                 </TableCell>
               ))}
             </TableRow>
+
+            {comparisonData.some((c) => c.entityNote) && (
+              <TableRow>
+                <TableCell className="sticky left-0 bg-background font-medium">About these figures</TableCell>
+                {comparisonData.map((ipo) => (
+                  <TableCell key={ipo.slug} className="align-top whitespace-normal">
+                    <PredecessorNote text={ipo.entityNote} />
+                  </TableCell>
+                ))}
+              </TableRow>
+            )}
             </>)}
 
             {/* Rating (Highlighted) */}

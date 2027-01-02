@@ -4,7 +4,7 @@
  * Handles financial data access with upsert operations.
  * Implements caching for frequently accessed financial metrics.
  */
-import type { KpiStamp, PeriodStamps, StampField } from '../utils/kpi-period';
+import type { EntityBasis, KpiStamp, PeriodStamps, StampField } from '../utils/kpi-period';
 
 import { filterPatchUnderHold } from '../services/field-hold';
 import { logger } from '../logger';
@@ -84,6 +84,36 @@ export class FinancialDataRepository
       await this.deleteCache(getFinancialDataKey(ipoId));
     } catch (error) {
       throw new DatabaseError('Failed to stamp financial data periods', undefined, error);
+    }
+  }
+
+  /** Keep the filing's predecessor statement in `kpi_periods`, beside the stamps already there. */
+  async setEntityBasis(ipoId: string, entityBasis: EntityBasis): Promise<void> {
+    const patch = JSON.stringify({ entityBasis });
+    try {
+      await this.db
+        .insert(financialData)
+        .values({ ipoId, kpiPeriods: { entityBasis } })
+        .onConflictDoUpdate({
+          target: financialData.ipoId,
+          set: { kpiPeriods: sql`coalesce(${financialData.kpiPeriods}, '{}'::jsonb) || ${patch}::jsonb` },
+        });
+      await this.deleteCache(getFinancialDataKey(ipoId));
+    } catch (error) {
+      throw new DatabaseError('Failed to store the predecessor statement', undefined, error);
+    }
+  }
+
+  /** Take the predecessor statement out of `kpi_periods`, leaving the stamps. */
+  async clearEntityBasis(ipoId: string): Promise<void> {
+    try {
+      await this.db
+        .update(financialData)
+        .set({ kpiPeriods: sql`${financialData.kpiPeriods} - 'entityBasis'` })
+        .where(eq(financialData.ipoId, ipoId));
+      await this.deleteCache(getFinancialDataKey(ipoId));
+    } catch (error) {
+      throw new DatabaseError('Failed to clear the predecessor statement', undefined, error);
     }
   }
 

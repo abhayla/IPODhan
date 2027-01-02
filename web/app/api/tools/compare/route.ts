@@ -18,6 +18,8 @@
  * }
  */
 
+import { predecessorNote } from '@/lib/ipo-detail/predecessor-note';
+import type { KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
 import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { statementsOf } from '@/lib/services/financial-statements-read';
@@ -141,6 +143,21 @@ async function fetchIPOComparisonData(
       ? null
       : await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate);
 
+  // Return on equity divides the same profit, so it carries the note too. The note names the years behind the
+  // figures shown; with one of them unknown, every year the filing names.
+  const noteYears = [
+    ...(valuation.peRatio !== null ? [periodYears.peRatio] : []),
+    ...(financialData?.eps ? [periodYears.eps] : []),
+    ...(financialData?.roe ? [periodYears.roe] : []),
+  ];
+  const entityNote =
+    noteYears.length > 0
+      ? predecessorNote(
+          (rawFinancialData as { kpiPeriods?: KpiPeriods | null } | null)?.kpiPeriods?.entityBasis,
+          noteYears.every((y) => typeof y === 'number') ? noteYears : undefined
+        )
+      : null;
+
   // Build comparison object
   const comparison: IPOComparison = {
     slug: ipo.slug,
@@ -179,6 +196,7 @@ async function fetchIPOComparisonData(
         }
       : null,
     rating: ipo.rating ?? null,
+    entityNote,
   };
 
   return comparison;

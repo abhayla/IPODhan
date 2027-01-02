@@ -28,7 +28,16 @@ export interface KpiStamp {
 }
 /** `checkedAt` (epoch ms) is when the page was last read for this row. */
 export type PeriodStamps = Partial<Record<StampField, KpiStamp>>;
-export type KpiPeriods = PeriodStamps & { checkedAt?: number };
+/** The filing's own statement of whose business some years' figures are (E-predecessor-figures-note). */
+export interface EntityBasis {
+  predecessorYears: number[];
+  combinedYears: number[];
+  predecessor: string;
+  page: number;
+  /** The document that made the statement; a lower-ranked one neither replaces nor clears it. */
+  docType?: string;
+}
+export type KpiPeriods = PeriodStamps & { checkedAt?: number; entityBasis?: EntityBasis };
 export type PeriodYears = Partial<Record<StampField, number>>;
 
 export interface PeriodStatementRow {

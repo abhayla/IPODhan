@@ -5,6 +5,8 @@
  * All interfaces match the database schema (camelCase) from packages/shared/src/db/schema.ts
  */
 
+import type { EntityBasis } from '@ipodhan/shared/utils/kpi-period';
+
 /**
  * Financial data structure from database (camelCase)
  * Matches `financialData` table schema (lines 356-413)
@@ -187,6 +189,8 @@ export interface FinancialRatioItem {
 export interface FinancialPerformanceChartsProps {
   /** Where the statement figures came from, read from their stored sources; null claims no origin. */
   sourceNote?: string | null;
+  /** The filing's statement of whose business some years' figures are. */
+  entityBasis?: EntityBasis | null;
   /**
    * Per-year restated statements from the RHP. When present they render as a
    * table beneath the charts; the charts keep using `financialData`.

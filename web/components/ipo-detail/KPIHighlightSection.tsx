@@ -13,6 +13,7 @@
 import { Building2, TrendingUp, DollarSign, BarChart, Signal, AlertCircle } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { fiscalYearEnded, partYearLabel, showableRows } from '@ipodhan/shared/utils/statement-period';
+import { PredecessorNote } from '@/components/ipo/PredecessorNote';
 import { KPICard } from './KPICard';
 import { KPIComparisonCard } from './KPIComparisonCard';
 import {
@@ -87,6 +88,8 @@ export interface KPIHighlightSectionProps {
   concentrationKpis?: ConcentrationKpiView[];
   /** A fixed-price offer has one price: tooltips name it, not a band. */
   fixedPrice?: boolean;
+  /** Said beside the EPS and P/E tiles when their earnings include an earlier business. */
+  entityNote?: string | null;
 }
 
 function toNumberOrNull(v: string | null): number | null {
@@ -105,6 +108,7 @@ export function KPIHighlightSection({
   concentrationKpis = [],
   stated = null,
   fixedPrice = false,
+  entityNote = null,
 }: KPIHighlightSectionProps) {
   const priceWord = fixedPrice ? 'issue price' : 'upper price';
   const statements = allStatements.filter(hasStatementFigure);
@@ -307,6 +311,8 @@ export function KPIHighlightSection({
             />
           )}
         </div>
+
+        {(showEps || showPe || showEpsAfter || showPeAfter) && <PredecessorNote text={entityNote} />}
 
         {/* Extras the offer document publishes that the six cards above do not
             carry: debt service cover, rent, the reporting basis, and the

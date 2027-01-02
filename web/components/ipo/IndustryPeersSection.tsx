@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { PredecessorNote } from './PredecessorNote';
 import { formatIssueSizeCrores } from '@/lib/utils';
 import { summarizeIndustryPeers, type IndustryPeer } from '@/lib/services/industry-peers-summary';
 
@@ -25,6 +26,7 @@ export function IndustryPeersSection({
   peRatio,
   listed,
   peers,
+  entityNote = null,
 }: {
   sector: string | null;
   companyName: string;
@@ -32,6 +34,8 @@ export function IndustryPeersSection({
   peRatio: number | null;
   listed: boolean;
   peers: IndustryPeer[];
+  /** Said beside this IPO's P/E when its earnings include an earlier business. */
+  entityNote?: string | null;
 }) {
   const summary = summarizeIndustryPeers(peers);
   if (!summary || !sector) return null;
@@ -46,6 +50,7 @@ export function IndustryPeersSection({
         {medianPe && ` Median P/E at issue price ${figure(medianPe.median)}x (${medianPe.from} of ${count}).`}
         {peRatio !== null && ` ${companyName} ${listed ? 'was' : 'is'} priced at ${figure(peRatio)}x earnings.`}
       </p>
+      {peRatio !== null && <PredecessorNote text={entityNote} />}
       <div className="overflow-x-auto">
         <table className="ds-table">
           <thead>

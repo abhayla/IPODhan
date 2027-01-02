@@ -15,6 +15,7 @@
  * @example /ipos/swiggy-ipo
  */
 
+import { predecessorNote } from '@/lib/ipo-detail/predecessor-note';
 import { getPublicCategories, getSubscriptionFinality, getSubscriptionSource } from '@/lib/services/subscription-finality';
 import { pageSubscriptionFinality } from '@/lib/ipo-detail/page-subscription-finality';
 import { hasExchangeListingDay } from '@ipodhan/shared/utils/listing-day';
@@ -507,6 +508,10 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
     logger
   );
   const financialData = withReadTimeValuation(withPromoterHoldingBasis(printable, holdingProvenance), readTime);
+  // E-predecessor-figures-note: years the filing says are an earlier business's, or combined with it.
+  const entityBasis = (storedFinancialData as { kpiPeriods?: KpiPeriods | null } | null | undefined)?.kpiPeriods?.entityBasis ?? null;
+  // Where the year behind a P/E is not known (a printed one), every year the filing names is mentioned.
+  const peEntityNote = predecessorNote(entityBasis, [readTime.peFiscalYear]);
   const aboutSource = ipo.companyDescription
     ? await readAboutSource(
         () => new FieldSourcesRepository(db, redis).findByField(ipo.id, 'ipos', 'companyDescription'),
@@ -1235,6 +1240,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                   adminFinal={adminFinalFigures}
                   documentTables={documentFinancialTablesOn()}
                   sourceNote={statementsLine}
+                  entityBasis={entityBasis}
                 />
                 </section>
               )}
@@ -1272,6 +1278,11 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     }}
                     statements={financialStatementRows}
                     fixedPrice={fixedPrice}
+                    entityNote={predecessorNote(entityBasis, [
+                      readTime.peFiscalYear,
+                      financialData?.periodYears?.preIpoEps,
+                      financialData?.periodYears?.postIpoEps,
+                    ])}
                     stated={stated}
                     concentrationKpis={concentrationKpis}
                   />
@@ -1301,6 +1312,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                     printedPe={pagePe && peNote ? { value: pagePe.peRatio, note: peNote } : undefined}
                     faceValue={ipo.faceValue ?? null}
                     fixedPrice={fixedPrice}
+                    entityNote={peEntityNote}
                   />
                 )}
                 {showPromoter && (
@@ -1340,6 +1352,7 @@ export default async function IPODetailPage({ params, searchParams }: PageProps)
                 sector={ipo.sector}
                 companyName={ipo.companyName}
                 peRatio={readTime.peRatio}
+                entityNote={peEntityNote}
                 listed={ipo.status === 'LISTED'}
                 peers={industryPeers}
               />

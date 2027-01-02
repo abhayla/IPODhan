@@ -280,3 +280,18 @@ describe('reading time beside subscription (requirement 10.10)', () => {
     expect(screen.queryByText(/As at/)).not.toBeInTheDocument();
   });
 });
+
+describe('ComparisonTable predecessor note', () => {
+  const NOTE = "FY2026 profit and loss figures combine an earlier proprietorship with the company.";
+
+  it('is beside the ratios for the IPO that has it, on the phone cards and the desktop table', () => {
+    render(<ComparisonTable comparisonData={[{ ...mockComparisonData[0], entityNote: NOTE }, mockComparisonData[1]]} />);
+    expect(screen.getAllByTestId('predecessor-note')).toHaveLength(2);
+  });
+
+  it('is absent when no compared IPO has one', () => {
+    render(<ComparisonTable comparisonData={mockComparisonData} />);
+    expect(screen.queryByTestId('predecessor-note')).toBeNull();
+    expect(screen.queryByText('About these figures')).toBeNull();
+  });
+});
