@@ -1,9 +1,11 @@
 // Requirement 14.8: the two browser-test lists release-brief.mjs reads (--tests-prod, --tests-candidate) are made by a
 // workflow run (test.yml, inputs candidate + live). A list has the shape the hand run wrote:
-// {sha, listed, declared_skipped, results:[{size, name, status}]}, plus tests_from when a main commit was named. `listed` comes from `playwright test --list`, not
+// {sha, listed, declared_skipped, results:[{size, name, status}]}, plus tests_from when a main commit was named, and then
+// not_in_tests_commit: [{size, name, renamed_to?}], the tests this version has and that commit does not (they did not run). `listed` comes from `playwright test --list`, not
 // from the run's own report, so a run that stopped early shows tests that never ran instead of a shorter list.
 //
-//   convert --listing <list.json> --run <report.json> --sha <sha> --out <file> [--tests-from <sha>]
+//   convert --listing <list.json> --run <report.json> --sha <sha> --out <file>
+//           [--tests-from <sha> --own-listing <list.json of the version's own tests> [--renames <git name-status>]]
 //   pack <side> <file>                     prints the list into the job log (artifacts cannot be downloaded from cloud)
 //   fetch --run <run id> --candidate <sha> --live <sha> --out <dir> [--tests-from <sha>]
 //     writes <dir>/live.json, <dir>/candidate.json and <dir>/candidate-full-run.log (the full_run_log the repeat rule
@@ -46,7 +48,30 @@ function statusOf(t) {
   return t.status === 'expected' ? 'passed' : 'failed';
 }
 
-export function buildList({ run, listing, sha, testsFrom }) {
+/** The version's own tests that the named commit does not have. `renamed_to` only for a file rename git reported. */
+function leftOut(own, named, renames) {
+  if (own.errors?.length) throw new Error(`the listing of the version's own tests reported an error: ${own.errors[0].message}`);
+  const ownTests = testsOf(own);
+  if (!ownTests.size) throw new Error("the listing of the version's own tests names no test");
+  const files = new Map([...renames.matchAll(/^R\d*\tweb\/tests\/e2e\/([^\t\n]+)\tweb\/tests\/e2e\/([^\t\n]+)$/gm)].map(([, from, to]) => [from, to]));
+  const out = [];
+  for (const [key, { size, name }] of ownTests) {
+    if (named.has(key)) continue;
+    const at = name.indexOf(' > ');
+    const to = files.get(name.slice(0, at));
+    const moved = to ? `${to}${name.slice(at)}` : '';
+    out.push({ size, name, ...(named.has(`${size} | ${moved}`) ? { renamed_to: moved } : {}) });
+  }
+  return out.sort((a, b) => `${a.size} | ${a.name}`.localeCompare(`${b.size} | ${b.name}`));
+}
+
+function printLeftOut(label, list) {
+  if (!list.not_in_tests_commit?.length) return;
+  console.log(`${label}: ${list.not_in_tests_commit.length} test(s) of this version are not in the named tests commit and did not run:`);
+  for (const r of list.not_in_tests_commit) console.log(`  ${r.size} | ${r.name}${r.renamed_to ? ` (renamed to ${r.renamed_to})` : ''}`);
+}
+
+export function buildList({ run, listing, sha, testsFrom, ownListing, renames = '' }) {
   if (listing.errors?.length) throw new Error(`the test listing reported an error: ${listing.errors[0].message}`);
   const listedTests = testsOf(listing);
   if (!listedTests.size) throw new Error('the test listing names no test');
@@ -58,8 +83,9 @@ export function buildList({ run, listing, sha, testsFrom }) {
     if (declaredSkip(got?.results?.length ? got : test)) skipped += 1;
     else results.push({ size, name, status: statusOf(got) });
   }
+  const left = ownListing ? { not_in_tests_commit: leftOut(ownListing, listedTests, renames) } : {};
   const errors = (run.errors ?? []).map((e) => String(e.message ?? e).split('\n')[0].slice(0, 200));
-  return { sha, ...(testsFrom ? { tests_from: testsFrom } : {}), listed: results.length, declared_skipped: skipped, ...(errors.length ? { run_errors: errors } : {}), results };
+  return { sha, ...(testsFrom ? { tests_from: testsFrom, ...left } : {}), listed: results.length, declared_skipped: skipped, ...(errors.length ? { run_errors: errors } : {}), results };
 }
 
 /** Why this list is not a finished run, or null. */
@@ -135,6 +161,9 @@ export function fetchLists({ runId, candidate, live, out, testsFrom }, api = gh)
   const [liveFrom, candidateFrom] = SIDES.map((side) => lists[side].tests_from);
   if (liveFrom !== candidateFrom) throw new Error(`the two lists took their tests from different commits: live ${liveFrom ?? 'its own'}, candidate ${candidateFrom ?? 'its own'}`);
   if (testsFrom && candidateFrom !== testsFrom) throw new Error(`the lists did not take their tests from ${testsFrom} but from ${candidateFrom ?? 'each version itself'}`);
+  for (const side of SIDES) {
+    if (candidateFrom && !Array.isArray(lists[side].not_in_tests_commit)) throw new Error(`the ${side} list does not say which of the version's tests the named commit left out`);
+  }
   mkdirSync(out, { recursive: true });
   const files = SIDES.map((side) => [`${side}.json`, JSON.stringify(lists[side]), `${lists[side].sha}, ${lists[side].listed} tests`]);
   files.push(['candidate-full-run.log', logs.candidate.replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z /gm, ''), 'full_run_log for --repeat-runs']);
@@ -143,6 +172,7 @@ export function fetchLists({ runId, candidate, live, out, testsFrom }, api = gh)
     console.log(`${join(out, name)}: ${note}`);
   }
   if (candidateFrom) console.log(`both lists took their browser tests and sample data from ${candidateFrom}`);
+  for (const side of SIDES) printLeftOut(side, lists[side]);
 }
 
 function main([command, ...rest]) {
@@ -151,13 +181,24 @@ function main([command, ...rest]) {
     if (at < 0 || !rest[at + 1]) throw new Error(`--${name} is required`);
     return rest[at + 1];
   };
-  const optional = (name) => (rest.includes(`--${name}`) ? rest[rest.indexOf(`--${name}`) + 1] : '');
+  // An empty value is a caller whose variable was not set: taking it as "not given" would change which tests are judged.
+  const optional = (name) => {
+    const at = rest.indexOf(`--${name}`);
+    if (at < 0) return '';
+    if (!rest[at + 1] || rest[at + 1].startsWith('--')) throw new Error(`--${name} is given without a value`);
+    return rest[at + 1];
+  };
   const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
   if (command === 'convert') {
-    const list = buildList({ run: json(arg('run')), listing: json(arg('listing')), sha: arg('sha'), testsFrom: optional('tests-from') });
+    const testsFrom = optional('tests-from');
+    const own = optional('own-listing');
+    const renames = optional('renames');
+    if (testsFrom && !own) throw new Error('--tests-from needs --own-listing: without it a test the named commit dropped is not seen');
+    const list = buildList({ run: json(arg('run')), listing: json(arg('listing')), sha: arg('sha'), testsFrom, ownListing: own ? json(own) : null, renames: renames ? readFileSync(renames, 'utf8') : '' });
     writeFileSync(arg('out'), JSON.stringify(list));
     const count = (status) => list.results.filter((r) => r.status === status).length;
     console.log(`${list.sha}: listed ${list.listed}, passed ${count('passed')}, failed ${count('failed')}, flaky ${count('flaky')}, declared skips ${list.declared_skipped}`);
+    printLeftOut(list.sha, list);
     const why = incomplete(list);
     if (why) throw new Error(`not a finished run: ${why}`);
   } else if (command === 'pack') {

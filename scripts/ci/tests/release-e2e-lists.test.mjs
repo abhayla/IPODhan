@@ -2,9 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildList, fetchLists, incomplete, pack, unpack } from '../release-e2e-lists.mjs';
 import { judgeTests } from '../release-d178.mjs';
 
@@ -291,7 +292,8 @@ test('a named tests commit that is short, unknown, off main or older than a vers
 });
 
 test('the named tests commit is written into the list and both lists must name the same one', () => {
-  const named = (sha, testsFrom) => buildList({ listing: listing(run({ t1: 'passed' })), run: report(run({ t1: 'passed' })), sha, testsFrom });
+  const own = listing(run({ t1: 'passed' }));
+  const named = (sha, testsFrom) => buildList({ listing: own, run: report(run({ t1: 'passed' })), sha, testsFrom, ...(testsFrom ? { ownListing: own } : {}) });
   const THIRD = 'd'.repeat(40);
   assert.equal(named(NEW, THIRD).tests_from, THIRD);
   assert.equal('tests_from' in named(NEW, ''), false);
@@ -318,5 +320,108 @@ test('the release browser job takes the named tests before either version is bui
   assert.match(job, /name: Take the tests of the named main commit\n(\s+#.*\n)?\s+if: inputs\.tests_commit != ''/);
   for (const path of ['$data/web/tests/e2e', '$data/scripts/ci/release-e2e/seed.dump', '$data/scripts/tests/refresh-sample-dates.sql']) assert.ok(job.includes(path), path);
   assert.match(job, /data=\.\.\/tools\n\s+if \[ -n "\$TESTS" \]; then/);
-  assert.match(job, /--tests-from "\$TESTS"/);
+  assert.match(job, /named=\(--tests-from "\$TESTS"/);
+});
+
+// E-tests-from-empty-ignored: a test of the version that the named commit no longer has is named, never dropped.
+const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), '..', 'release-e2e-lists.mjs');
+const inFile = (file, titles) => ({
+  errors: [],
+  suites: [{ title: file, specs: titles.map((title) => ({ title, file, tests: Object.keys(SIZE).map((p) => ({ projectName: p, status: 'expected', annotations: [], results: [{ status: 'passed' }] })) })) }],
+});
+const both = (...reports) => ({ errors: [], suites: reports.flatMap((r) => r.suites) });
+function convert(files, args) {
+  const dir = mkdtempSync(join(tmpdir(), 'convert-'));
+  for (const [name, value] of Object.entries(files)) writeFileSync(join(dir, name), typeof value === 'string' ? value : JSON.stringify(value));
+  const got = spawnSync('node', [SCRIPT, 'convert', '--listing', 'listing.json', '--run', 'run.json', '--sha', NEW, '--out', 'out.json', ...args], { cwd: dir, encoding: 'utf8' });
+  const out = join(dir, 'out.json');
+  return { status: got.status, said: got.stdout + got.stderr, list: existsSync(out) ? JSON.parse(readFileSync(out, 'utf8')) : null };
+}
+const NAMED = { 'listing.json': inFile('a.spec.ts', ['kept']), 'run.json': inFile('a.spec.ts', ['kept']) };
+
+test('an empty --tests-from, --own-listing or --renames value is refused', () => {
+  for (const args of [['--tests-from', ''], ['--tests-from'], ['--tests-from', '--own-listing', 'own.json'], ['--own-listing', ''], ['--renames', '']]) {
+    const got = convert(NAMED, args);
+    assert.equal(got.status, 1, `${args}: ${got.said}`);
+    assert.match(got.said, /is given without a value/);
+    assert.equal(got.list, null);
+  }
+});
+
+test('a named tests commit without the version\'s own test listing is refused, and so is a broken listing', () => {
+  const alone = convert(NAMED, ['--tests-from', OLD]);
+  assert.equal(alone.status, 1, alone.said);
+  assert.match(alone.said, /--own-listing/);
+  const broken = convert({ ...NAMED, 'own.json': { errors: [{ message: 'cannot load' }], suites: [] } }, ['--tests-from', OLD, '--own-listing', 'own.json']);
+  assert.equal(broken.status, 1, broken.said);
+  assert.match(broken.said, /cannot load/);
+});
+
+test('every test of the version that the named commit lacks is in the record and printed, at both sizes', () => {
+  const own = both(inFile('a.spec.ts', ['kept', 'removed']), inFile('gone.spec.ts', ['g1']));
+  const got = convert({ ...NAMED, 'own.json': own }, ['--tests-from', OLD, '--own-listing', 'own.json']);
+  assert.equal(got.status, 0, got.said);
+  assert.deepEqual(got.list.not_in_tests_commit, ['desktop', 'phone'].flatMap((size) => [{ size, name: 'a.spec.ts > removed' }, { size, name: 'gone.spec.ts > g1' }]).sort((a, b) => (a.size + a.name).localeCompare(b.size + b.name)));
+  assert.match(got.said, /not in the named tests commit.*\n.*a\.spec\.ts > removed/s);
+  const none = convert({ ...NAMED, 'own.json': NAMED['listing.json'] }, ['--tests-from', OLD, '--own-listing', 'own.json']);
+  assert.deepEqual(none.list.not_in_tests_commit, []);
+});
+
+test('a test in a file git says was renamed is named as renamed; one that is not there after the rename is only missing', () => {
+  const files = {
+    'listing.json': inFile('new.spec.ts', ['t1', 'added']),
+    'run.json': inFile('new.spec.ts', ['t1', 'added']),
+    'own.json': inFile('old.spec.ts', ['t1', 'dropped']),
+    'renames.tsv': 'R087\tweb/tests/e2e/old.spec.ts\tweb/tests/e2e/new.spec.ts\n',
+  };
+  const got = convert(files, ['--tests-from', OLD, '--own-listing', 'own.json', '--renames', 'renames.tsv']);
+  assert.equal(got.status, 0, got.said);
+  assert.deepEqual(got.list.not_in_tests_commit.filter((r) => r.size === 'phone'), [
+    { size: 'phone', name: 'old.spec.ts > dropped' },
+    { size: 'phone', name: 'old.spec.ts > t1', renamed_to: 'new.spec.ts > t1' },
+  ]);
+});
+
+test('fetch refuses a named-commit list that does not say what it left out, and prints what was left out', () => {
+  const own = inFile('a.spec.ts', ['kept', 'removed']);
+  const list = (sha, ownListing) => buildList({ listing: NAMED['listing.json'], run: NAMED['run.json'], sha, testsFrom: NEW, ownListing });
+  const silent = fetchInto(github({ live: list(OLD), cand: list(NEW) }), { testsFrom: NEW });
+  assert.throws(silent.go, /does not say which of the version's tests/);
+  const said = [];
+  const log = console.log;
+  console.log = (line) => said.push(line);
+  try {
+    fetchInto(github({ live: list(OLD, own), cand: list(NEW, own) }), { testsFrom: NEW }).go();
+  } finally {
+    console.log = log;
+  }
+  assert.match(said.join('\n'), /live: 2 test\(s\).*not in the named tests commit/);
+  assert.match(said.join('\n'), /candidate: 2 test\(s\)/);
+});
+
+// The step's own shell is run, with this script, as on the runner.
+function write(tests, sides) {
+  const root = mkdtempSync(join(tmpdir(), 'write-'));
+  const h = history();
+  mkdirSync(join(h.repo, 'scripts/ci'), { recursive: true });
+  writeFileSync(join(h.repo, 'scripts/ci/release-e2e-lists.mjs'), readFileSync(SCRIPT));
+  // A real directory, not a link: the script runs nothing when reached through a linked path.
+  renameSync(h.repo, join(root, 'tools'));
+  symlinkSync(join(root, 'tools'), join(root, 'app'));
+  for (const [name, value] of Object.entries(sides)) writeFileSync(join(root, name), JSON.stringify(value));
+  const step = releaseJob().split('- name: Write the result list')[1].split('      - name:')[0];
+  const script = step.split('run: |\n')[1].split('\n').map((l) => l.slice(10)).join('\n');
+  const got = spawnSync('bash', ['-e', '-c', script], { cwd: root, encoding: 'utf8', env: { ...process.env, RUNNER_TEMP: root, SIDE: 'candidate', SHA: h.candidate, TESTS: tests ? h.repaired : '' } });
+  assert.equal(got.status, 0, got.stdout + got.stderr);
+  return JSON.parse(readFileSync(join(root, 'candidate.json'), 'utf8'));
+}
+
+test('the workflow step passes no tests commit when there is none, and the own listing when there is one', () => {
+  const plain = write(false, NAMED);
+  assert.equal('tests_from' in plain || 'not_in_tests_commit' in plain, false);
+  const named = write(true, { ...NAMED, 'own-listing.json': inFile('a.spec.ts', ['kept', 'removed']) });
+  assert.deepEqual(named.not_in_tests_commit.map((r) => r.name), ['a.spec.ts > removed', 'a.spec.ts > removed']);
+  const job = releaseJob();
+  const listed = job.indexOf('PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/own-listing.json"');
+  assert.ok(listed > 0 && listed < job.indexOf('rm -rf web/tests/e2e'), 'the own tests are listed before they are replaced');
 });
