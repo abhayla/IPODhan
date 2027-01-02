@@ -3,8 +3,10 @@
 // 14.5), so a fault in one of our own checks is met at night and not while a release holds the test site.
 // It builds no check of its own: it starts ci.yml, the pre-flight and the two browser lists (test.yml), runs
 // release-brief.mjs --stage 1 --shadow over them, and turns what is red into ONE GitHub issue labelled night-check.
-// It never asks the test site for anything, and it gives way to a release: none is running when it starts, and it
-// cancels only the runs it started itself when one begins. No AI runs. It prints one line.
+// It never asks the test site for anything, and it gives way to a release at work: no release run is busy when it
+// starts, and it cancels only the runs it started itself when one begins. A hold on the test site with no busy run
+// does not stop it: the one step on the server's runner (the pre-flight) is left out and named as not checked.
+// No AI runs. It prints one line.
 //
 //   GH_TOKEN=... node scripts/ci/night-release-check.mjs     (GitHub Actions: test.yml, job night)
 // Exit 0 = clean or skipped, 1 = red.
@@ -41,12 +43,10 @@ const NO_INPUT_AT_NIGHT = new Set([
 ]);
 
 /**
- * A release shows on GitHub as a hold on the test site, a run on a release branch, or a run a person started. An
- * automatic hold is a release candidate on the test site, and is over once live contains it.
+ * A release at work shows on GitHub as a run on a release branch or a run a person started. A hold on the test site
+ * alone is not one: it can last a day while nothing runs (row E-night-check-under-hold).
  */
-export function releaseRunning({ holds, runs, ownRunId, now, inLive = () => false }) {
-  const held = activeHold(holds.filter((i) => !autoSha(i) || !inLive(autoSha(i))), now);
-  if (held) return held;
+export function releaseRunning({ runs, ownRunId }) {
   const watched = /\/(release-brief|release-preflight|deploy-linux|test|ci|reference-diff-guard|audit-readings|scraper-run-now)\.yml$/;
   const run = runs.find((r) => String(r.id) !== String(ownRunId) && (r.head_branch?.startsWith('release/')
     // What the night run and the test site's own updates start is the bot's; a release thread starts runs as a person.
@@ -95,9 +95,17 @@ export function briefFindings(checks, { skipped = [] } = {}) {
   return out;
 }
 
-/** One open issue holds the red points; it is written only when they change, and closed by a clean night. */
-export function issueAction({ open, findings, runUrl }) {
-  if (!findings.length) return open ? { op: 'close', comment: `Clean night: ${runUrl}` } : { op: 'none' };
+/**
+ * One open issue holds the red points; it is written only when they change, and closed by a clean night. A point of
+ * a check this night skipped stays: a night that did not look cannot clear it.
+ */
+export function issueAction({ open, findings: seen, runUrl, skipped = [] }) {
+  const kept = [...(open?.body ?? '').matchAll(/^- \*\*(.+)\*\*\r?\n {2}(.*)$/gm)]
+    .map(([, name, cause]) => ({ name, cause }))
+    .filter((p) => skipped.some((s) => p.name.startsWith(`${s}:`)));
+  const findings = [...seen, ...kept];
+  const notChecked = skipped.length ? `, not checked: ${skipped.join('; ')}` : '';
+  if (!findings.length) return open ? { op: 'close', comment: `Clean night${notChecked}: ${runUrl}` } : { op: 'none' };
   const points = findings.map((f) => `- **${f.name}**\n  ${f.cause}`).join('\n');
   const body = `${points}\n\nRun: ${runUrl}\nOpened by the night release check (scripts/ci/night-release-check.mjs).`;
   if (!open) return { op: 'create', title: `Night release check: ${findings[0].name}`.slice(0, 200), body };
@@ -117,9 +125,9 @@ export function withoutSecrets(findings, env = process.env) {
   });
 }
 
-export async function report(findings, { call = api, runUrl }) {
+export async function report(findings, { call = api, runUrl, skipped }) {
   const open = (await call(`issues?state=open&labels=${LABEL}&per_page=10`)).find((i) => !i.pull_request) ?? null;
-  const act = issueAction({ open, findings, runUrl });
+  const act = issueAction({ open, findings, runUrl, skipped });
   if (act.op === 'create') return (await call('issues', { method: 'POST', body: { title: act.title, body: act.body, labels: [LABEL] } })).number;
   if (act.comment) await call(`issues/${open.number}/comments`, { method: 'POST', body: { body: act.comment } });
   if (act.op === 'update') await call(`issues/${open.number}`, { method: 'PATCH', body: { body: act.body } });
@@ -136,10 +144,12 @@ const git = (...args) => spawnSync('git', args, { encoding: 'utf8' }).stdout.tri
 
 export function runner({ call = api, env = process.env, wait = sleep, clock = Date.now, live = servedSha, contains = isAncestor }) {
   const busyRuns = async () => (await Promise.all(BUSY.map(async (s) => (await call(`actions/runs?status=${s}&per_page=100`)).workflow_runs))).flat();
-  const release = async () => {
+  const release = async () => releaseRunning({ runs: await busyRuns(), ownRunId: env.GITHUB_RUN_ID });
+  // An automatic hold is a release candidate on the test site, and is over once live contains it.
+  const held = async () => {
     const holds = await call(`issues?state=open&labels=${HOLD_LABEL}&per_page=30`);
     const served = holds.some(autoSha) ? await live() : null;
-    return releaseRunning({ holds, runs: await busyRuns(), ownRunId: env.GITHUB_RUN_ID, now: clock(), inLive: (sha) => contains(sha, served) });
+    return activeHold(holds.filter((i) => !autoSha(i) || !contains(autoSha(i), served)), clock());
   };
   const started = [];
 
@@ -207,7 +217,7 @@ export function runner({ call = api, env = process.env, wait = sleep, clock = Da
     return true;
   }
 
-  return { release, giveWay, start, ended, serverFree, cancelStarted, started };
+  return { release, held, giveWay, start, ended, serverFree, cancelStarted, started };
 }
 
 async function servedSha() {
@@ -218,34 +228,49 @@ async function servedSha() {
   return sha;
 }
 
-async function check(night, { env = process.env } = {}) {
-  const head = git('rev-parse', 'HEAD');
-  const live = await servedSha();
+/** The stage 1 brief, in shadow: it reads the runs started here and starts, records and frees nothing. */
+function stage1Brief({ head, ref, out }) {
+  const brief = spawnSync('node', ['scripts/ci/release-brief.mjs', '--stage', '1', '--shadow', '--candidate', head, '--ref', ref, '--out', join(out, 'brief')], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20 * 60_000 });
+  const file = join(out, 'brief', 'checks.json');
+  if (!existsSync(file)) throw new Error(`exit ${brief.status}: ${String(brief.stderr).trim().slice(-400)}`);
+  return JSON.parse(readFileSync(file, 'utf8')).checks;
+}
+
+export async function check(night, { env = process.env, git: run = git, live: served = servedSha, lists = fetchLists, brief = stage1Brief } = {}) {
+  const head = run('rev-parse', 'HEAD');
+  const live = await served();
   const ref = env.GITHUB_REF_NAME || 'main';
   const out = mkdtempSync(join(tmpdir(), 'night-'));
-  const skipped = [];
-  // With nothing waiting on main there is no pull request to scan, which the release script reads as a failure.
-  if (head === live) skipped.push('Secret scan');
+  const notChecked = [];
   const ids = [await night.start('ci.yml', ref, {}, head)];
-  if (await night.serverFree()) ids.push(await night.start('release-preflight.yml', ref, { slot: 'prod' }, head));
-  else skipped.push(PREFLIGHT);
+  // The pre-flight is the one step on the server's runner, which a release holding the test site may need any moment.
+  const holdWhy = async () => {
+    const hold = await night.held();
+    return hold && `a release holds the test site: ${hold}`;
+  };
+  let why = await holdWhy();
+  if (!why && !(await night.serverFree())) why = 'the server queue stayed busy';
+  why ||= await holdWhy(); // the wait for the queue can be long
+  if (why) notChecked.push({ name: PREFLIGHT, why });
+  else ids.push(await night.start('release-preflight.yml', ref, { slot: 'prod' }, head));
   const browser = await night.start('test.yml', 'main', { candidate: head, live }, head);
   await night.ended([...ids, browser], 160);
 
   const findings = [];
   try {
-    const lists = fetchLists({ runId: String(browser), candidate: head, live, out });
-    findings.push(...browserFindings(lists));
+    findings.push(...browserFindings(lists({ runId: String(browser), candidate: head, live, out })));
   } catch (err) {
     findings.push({ name: 'Browser test lists could not be read', cause: err.message.slice(0, 400) });
   }
-  // --shadow: it reads the runs above and starts, records and frees nothing.
-  const brief = spawnSync('node', ['scripts/ci/release-brief.mjs', '--stage', '1', '--shadow', '--candidate', head, '--ref', ref, '--out', join(out, 'brief')], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: 20 * 60_000 });
-  const file = join(out, 'brief', 'checks.json');
-  if (!existsSync(file)) findings.push({ name: 'The release script could not build the brief', cause: `exit ${brief.status}: ${String(brief.stderr).trim().slice(-400)}` });
-  else findings.push(...briefFindings(JSON.parse(readFileSync(file, 'utf8')).checks, { skipped }));
-  const note = skipped.includes(PREFLIGHT) ? ', pre-flight skipped because the server queue stayed busy' : '';
-  return { findings, what: `${head.slice(0, 12)} against live ${live.slice(0, 12)}${note}` };
+  const skipped = notChecked.map((c) => c.name);
+  // With nothing waiting on main there is no pull request to scan, which the release script reads as a failure.
+  if (head === live) skipped.push('Secret scan');
+  try {
+    findings.push(...briefFindings(await brief({ head, ref, out }), { skipped }));
+  } catch (err) {
+    findings.push({ name: 'The release script could not build the brief', cause: err.message });
+  }
+  return { findings, notChecked, what: `${head.slice(0, 12)} against live ${live.slice(0, 12)}` };
 }
 
 export async function main(env = process.env, { night = runner({ env }), run = check, call = api, log = console.log, now = Date.now(), wait = sleep } = {}) {
@@ -274,9 +299,11 @@ export async function main(env = process.env, { night = runner({ env }), run = c
     result = { findings: [{ name: 'The night check itself could not run', cause: `${err.message}${err.cause ? ` (${err.cause.code ?? err.cause.message})` : ''}`.slice(0, 400) }], what: 'not finished' };
   }
   const findings = withoutSecrets(result.findings, env);
-  const issue = await report(findings, { call, runUrl });
-  if (!findings.length) log(`Night release check: clean, ${result.what}`);
-  else log(`Night release check: ${findings.length} red point(s), ${result.what}, issue #${issue}: ${findings.map((f) => f.name).join('; ')}`);
+  const skipped = result.notChecked ?? [];
+  const issue = await report(findings, { call, runUrl, skipped: skipped.map((c) => c.name) });
+  const missed = skipped.map((c) => `${c.name} (${c.why})`).join('; ');
+  if (!findings.length) log(`Night release check: clean, ${missed ? `not checked: ${missed}; ` : ''}${result.what}`);
+  else log(`Night release check: ${findings.length} red point(s), ${result.what}, issue #${issue}: ${findings.map((f) => f.name).join('; ')}${missed ? `. Not checked: ${missed}` : ''}`);
   return findings.length ? 1 : 0;
 }
 
