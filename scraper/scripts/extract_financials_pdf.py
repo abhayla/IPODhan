@@ -1211,6 +1211,32 @@ def _basis_diluted_eps(page_texts):
     return diluted, page
 
 
+_NOT_APPLICABLE_YEAR = re.compile(
+    r"(?:march\s*31|31(?:st)?\s*march|fiscal|FY)\s*,?\s*(20\d\d)[*^#\s)]*\s"
+    r"(?:N\s*\.?\s*/?\s*A\b\.?|not\s+applicable)", re.I)
+
+
+def _not_applicable_years(page_texts, page):
+    """Years the Basis for Issue Price section prints as having no per-share figure (the business was
+    then a proprietorship or firm with no share capital)."""
+    texts = dict(page_texts)
+    return {int(m.group(1)) for k in (page, page + 1)
+            for ln in (texts.get(k) or "").split("\n") for m in [_NOT_APPLICABLE_YEAR.search(ln)] if m}
+
+
+def _years_the_table_answers(page_texts, table, page, annual_years, profit):
+    """(table, statement years) less the years printed as not applicable. Beside such a predecessor, a
+    year whose per-share figure has the opposite sign to that year's profit is another entity's
+    figure (the new company's first weeks) and is left out too."""
+    absent = _not_applicable_years(page_texts, page)
+    if not absent or not annual_years:
+        return table, annual_years
+    wrong = {y for y, v in (profit or {}).items() if y in table and table[y] * v < 0}
+    years = [y for y in annual_years if int(y) not in absent | wrong]
+    latest = max(int(y) for y in annual_years)
+    return table, years if latest in years else annual_years
+
+
 def _proven_years(page_texts, table, page, annual_years):
     """The table's figures for the statement years, when another EPS row of the document prints them
     side by side; {} otherwise. Full years only."""
@@ -1227,9 +1253,11 @@ def _proven_years(page_texts, table, page, annual_years):
     return {}
 
 
-def prove_diluted_eps(page_texts, annual_years):
+def prove_diluted_eps(page_texts, annual_years, profit=None):
     """({year: diluted EPS}, page) from the Basis for Issue Price table, proven by a second row."""
     table, page = _basis_diluted_eps(page_texts)
+    if table:
+        table, annual_years = _years_the_table_answers(page_texts, table, page, annual_years, profit)
     proven = _proven_years(page_texts, table, page, annual_years)
     return (proven, page) if proven else ({}, None)
 
@@ -1258,10 +1286,12 @@ def _statement_contradicts(page_texts, values, skip):
     return differs
 
 
-def prove_basis_basic_eps(page_texts, annual_years):
+def prove_basis_basic_eps(page_texts, annual_years, profit=None):
     """({year: basic EPS}, page) for a document whose profit and loss reader found no EPS row: the
     Basis for Issue Price table, proven by a second row and not contradicted by a statement."""
     table, _diluted, page = _basis_eps_columns(page_texts)
+    if table:
+        table, annual_years = _years_the_table_answers(page_texts, table, page, annual_years, profit)
     proven = _proven_years(page_texts, table, page, annual_years)
     if not proven:
         return {}, None
@@ -1309,6 +1339,54 @@ def _printed_pe(lines, at, printed):
 def _gives_pe(eps, price, pe):
     """True when price / EPS prints as this P/E, allowing for both being rounded to two places."""
     return eps > 0.005 and price / (eps + 0.005) - 0.005 <= pe <= price / (eps - 0.005) + 0.005
+
+
+_STUB_EPS_ROW = re.compile(
+    r"\bmonths?\s+(?:period\s+)?ended\s+(?:on\s+)?(June|September|December)\s+(?:30|31)(?:st|th)?\s*,?\s*(20\d\d)"
+    r"[^\d%]*?(\(\s*[\d,]*\.\d+\s*\)|-?[\d,]*\.\d+)\s*$", re.I)
+
+
+def prove_part_period_eps(page_texts, period_end, latest_eps):
+    """Basic and diluted EPS of the part period ending `period_end`, or None. Taken only from the one
+    combined "Basic & Diluted" table of the Basis for Issue Price section, and only when a profit and
+    loss statement prints it immediately before the proven latest full year's figure."""
+    table, diluted, page = _basis_eps_columns(page_texts)
+    if latest_eps is None:
+        return None
+    texts = dict(page_texts)
+    if not page:
+        page = next((i for i, t in page_texts if _BASIS_HEADING.search(t or "")), None)
+    if page is None:
+        return None
+    lines = [ln for k in range(page, page + 2) for ln in (texts.get(k) or "").split("\n")]
+    found = set()
+    for at, ln in enumerate(lines):
+        row = _STUB_EPS_ROW.search(ln)
+        above = lines[max(0, at - 10):at]
+        if not row or not any(_EPS_YEAR_ROW.match(a) for a in above):
+            continue
+        # The nearest table title above must be the EPS one: NAV and return tables list periods too.
+        titles = [a for a in above if _EPS_WORDS.search(a) or _EPS_TABLE_END.search(a)]
+        if not titles or _EPS_TABLE_END.search(titles[-1]) or not any(_ONE_EPS_COLUMN.search(a) for a in above):
+            continue
+        month = {"june": "06-30", "september": "09-30", "december": "12-31"}[row.group(1).lower()]
+        if "%s-%s" % (row.group(2), month) == period_end:
+            found.add(_signed(row.group(3)))
+    if len(found) != 1:
+        return None
+    value = found.pop()
+    for _index, text in page_texts:
+        if not _STATEMENT_PAGE.search(text or ""):
+            continue
+        rows = (text or "").split("\n")
+        for at, ln in enumerate(rows):
+            if not any(re.search(r"\bbasic\b", a, re.I) for a in rows[max(0, at - 2):at + 1]):
+                continue
+            cells = [_signed(t) for t in _DECIMAL.findall(ln)]
+            if any(abs(a - value) <= _EPS_TOLERANCE and abs(b - latest_eps) <= _EPS_TOLERANCE
+                   for a, b in zip(cells, cells[1:])):
+                return value
+    return None
 
 
 def prove_diluted_eps_by_pe(page_texts, annual_years, price_cap=None):
@@ -2064,6 +2142,52 @@ def _without_standalone_statements(page_texts):
     return [(i, "" if bases[i] == {"standalone"} else t) for i, t in page_texts]
 
 
+_TOP_OF_PAGE = 15
+_TABLE_UNIT_LINE = re.compile(r"\b(?:lakhs?|lacs?|millions?|crores?)\b", re.I)
+
+
+def _column_header(text):
+    """The column titles of a KPI table: the lines above its revenue row, up from the last one that
+    carries a figure (a section sub-heading below them is dropped) to the unit line."""
+    lines = [ln.strip() for ln in (text or "").split("\n")]
+    end = next((i for i, ln in enumerate(lines)
+                if re.search(r"revenue\s+from\s+operations|total\s+income", ln, re.I)), 0)
+    while end and not re.search(r"\d", lines[end - 1]):
+        end -= 1
+    start = end
+    while start and end - start < 8 and not _TABLE_UNIT_LINE.search(lines[start - 1]):
+        start -= 1
+    return lines[start:end]
+
+
+def _fill_profit_from_continuation(result, best, texts):
+    """A KPI table that runs onto the next page repeats its column titles there but not its revenue
+    row, so that page is not read on its own (Nexa Defence p221). Its PAT row is read with the first
+    page's columns, only when the titles repeat line for line."""
+    if not best.get("isKpiTable") or "profit" in result["metrics"]:
+        return
+    header = _column_header(texts.get(best["page"]))
+    index = best["page"] + 1
+    lines = [ln.strip() for ln in (texts.get(index) or "").split("\n")]
+    at = next((i for i in range(min(_TOP_OF_PAGE, len(lines))) if lines[i:i + len(header)] == header), None)
+    if len(header) < 2 or at is None:
+        return
+    rx = next(pattern for pattern, key in PNL_METRICS if key == "profit")
+    for ln in lines[at + len(header):]:
+        if not rx.search(ln) or _NOT_THE_METRIC_ROW.search(ln) or _SEGMENT_PROFIT.search(ln):
+            continue
+        if re.search(r"\bbefore\b", ln, re.I):
+            continue
+        mapped = best["align"](ln)
+        if mapped:
+            result["metrics"]["profit"] = mapped
+            result["metricPages"]["profit"] = index
+            result["metricQuotes"]["profit"] = ln
+            # (page, page whose column titles it repeats): part_period_pnl.py reads its stub column.
+            result["continuedPage"] = (index, best["page"])
+            return
+
+
 def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     """Pure core: given [(page_index, text)], return the extracted financials.
 
@@ -2125,6 +2249,7 @@ def extract_from_texts(page_texts, issue_size_rupees=None, segment="MAINBOARD"):
     result["metricPages"] = {k: best["page"] for k in best["metrics"]}
     result["metricQuotes"] = dict(best["quotes"])
     align = best["align"]
+    _fill_profit_from_continuation(result, best, dict(page_texts))
 
     # 2. EBITDA + Net Worth searched doc-wide, aligned to the chosen page's columns.
     previous_lines, previous_index = [], None

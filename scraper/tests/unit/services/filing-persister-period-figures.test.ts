@@ -161,3 +161,17 @@ describe('part period profit and loss (OD-348)', () => {
     expect(row).toMatchObject({ periodEnd: '2026-09-30', revenue: null, pat: '44.23' });
   });
 });
+
+describe('a part period carries its earnings per share (E-nexa-profit-eps-blank)', () => {
+  const PART = { fiscalYear: 2027, periodEnd: '2026-09-30', partYear: true, isConsolidated: null, pat: 4.5807, epsBasic: 5.66, epsDiluted: 5.66 };
+
+  it('writes the printed per-share figures as rupees, never converted like an amount', async () => {
+    const row = (await persist(extraction([PART]))).find((r) => r.fiscalYear === 2027)!;
+    expect(row).toMatchObject({ epsBasic: '5.66', epsDiluted: '5.66' });
+  });
+
+  it("leaves a full year's per-share figures to the statement series", () => {
+    const [row] = periodFiguresFor([{ ...PART, fiscalYear: 2026, periodEnd: '2026-03-31', partYear: false }], 'RESTATED');
+    expect(row.values).not.toHaveProperty('epsBasic');
+  });
+});
