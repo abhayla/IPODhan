@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Building2, Calculator, Calendar, FileText, List, Scale, TrendingUp } from 'lucide-react';
@@ -29,6 +29,35 @@ interface DesktopDropdownProps {
 
 export function DesktopDropdown({ label, items, basePath, isOpen = false, onOpenChange }: DesktopDropdownProps) {
   const pathname = usePathname();
+  // A mouse has to hover a button before it can click it. That first click must keep the menu the
+  // hover just opened; only a later click closes it.
+  const openedByHover = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen) openedByHover.current = false;
+  }, [isOpen]);
+
+  // Touch and pen also report "entering" the button, just before the tap. Only a mouse hovers.
+  const handlePointerEnter = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    if (!isOpen) openedByHover.current = true;
+    onOpenChange?.(true);
+  };
+
+  // Both ends of a move must use pointer events: a browser sends them before the mouse events, so
+  // closing on mouseleave would undo the open that moving from the panel to a button just asked for.
+  // A lifted finger also "leaves", so only a mouse closes the menu this way.
+  const handlePointerLeave = (e: React.PointerEvent) => {
+    if (e.pointerType === 'mouse') onOpenChange?.(false);
+  };
+
+  const handleClick = () => {
+    if (openedByHover.current && isOpen) {
+      openedByHover.current = false;
+      return;
+    }
+    onOpenChange?.(!isOpen);
+  };
 
   const isActive = (path: string) => {
     return pathname === path || (basePath && pathname.startsWith(basePath));
@@ -60,13 +89,13 @@ export function DesktopDropdown({ label, items, basePath, isOpen = false, onOpen
   return (
     <div className="group relative">
       <button
-        className={`relative flex items-center space-x-1 text-sm font-medium ${
+        className={`relative flex items-center space-x-1 text-sm font-medium before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] ${
           isActive(basePath || '')
             ? 'text-foreground after:absolute after:bottom-[-4px] after:left-0 after:h-0.5 after:w-full after:bg-primary'
             : 'text-muted-foreground'
         } hover:text-foreground transition-colors`}
-        onClick={() => onOpenChange?.(!isOpen)}
-        onMouseEnter={() => onOpenChange?.(true)}
+        onClick={handleClick}
+        onPointerEnter={handlePointerEnter}
         onKeyDown={handleKeyDown}
         aria-haspopup="true"
         aria-expanded={isOpen}
@@ -91,7 +120,7 @@ export function DesktopDropdown({ label, items, basePath, isOpen = false, onOpen
         className={`absolute right-0 top-full mt-2 w-64 rounded-xl border bg-popover p-2 text-popover-foreground shadow-2xl transition-all duration-200 ${
           isOpen ? 'visible opacity-100 translate-y-0' : 'invisible opacity-0 -translate-y-2'
         }`}
-        onMouseLeave={() => onOpenChange?.(false)}
+        onPointerLeave={handlePointerLeave}
       >
         {items.map((item) => {
           const IconComponent = Icons[item.iconName] as React.ComponentType<{ className?: string }>;
