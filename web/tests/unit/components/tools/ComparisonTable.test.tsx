@@ -284,7 +284,7 @@ describe('reading time beside subscription (requirement 10.10)', () => {
 describe('ComparisonTable predecessor note', () => {
   const NOTE = "FY2026 profit and loss figures combine an earlier proprietorship with the company.";
 
-  it('is beside P/E and EPS for the IPO that has it, on the phone cards and the desktop table', () => {
+  it('is beside the ratios for the IPO that has it, on the phone cards and the desktop table', () => {
     render(<ComparisonTable comparisonData={[{ ...mockComparisonData[0], entityNote: NOTE }, mockComparisonData[1]]} />);
     expect(screen.getAllByTestId('predecessor-note')).toHaveLength(2);
   });
@@ -292,6 +292,6 @@ describe('ComparisonTable predecessor note', () => {
   it('is absent when no compared IPO has one', () => {
     render(<ComparisonTable comparisonData={mockComparisonData} />);
     expect(screen.queryByTestId('predecessor-note')).toBeNull();
-    expect(screen.queryByText('About P/E and EPS')).toBeNull();
+    expect(screen.queryByText('About these figures')).toBeNull();
   });
 });

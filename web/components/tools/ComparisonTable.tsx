@@ -499,7 +499,7 @@ export function ComparisonTable({
 
             {comparisonData.some((c) => c.entityNote) && (
               <TableRow>
-                <TableCell className="sticky left-0 bg-background font-medium">About P/E and EPS</TableCell>
+                <TableCell className="sticky left-0 bg-background font-medium">About these figures</TableCell>
                 {comparisonData.map((ipo) => (
                   <TableCell key={ipo.slug} className="align-top whitespace-normal">
                     <PredecessorNote text={ipo.entityNote} />

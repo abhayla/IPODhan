@@ -143,13 +143,15 @@ async function fetchIPOComparisonData(
       ? null
       : await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate);
 
-  // The note speaks of the years behind the P/E and EPS shown; with a year unknown, of every year named.
+  // Return on equity divides the same profit, so it carries the note too. The note names the years behind the
+  // figures shown; with one of them unknown, every year the filing names.
   const noteYears = [
     ...(valuation.peRatio !== null ? [periodYears.peRatio] : []),
     ...(financialData?.eps ? [periodYears.eps] : []),
+    ...(financialData?.roe ? [periodYears.roe] : []),
   ];
   const entityNote =
-    valuation.peRatio !== null || financialData?.eps
+    noteYears.length > 0
       ? predecessorNote(
           (rawFinancialData as { kpiPeriods?: KpiPeriods | null } | null)?.kpiPeriods?.entityBasis,
           noteYears.every((y) => typeof y === 'number') ? noteYears : undefined
