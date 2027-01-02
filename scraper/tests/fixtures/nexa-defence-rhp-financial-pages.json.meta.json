@@ -1,9 +1,10 @@
 {
   "ipo": "Nexa Defence (I) Ltd.",
   "documentType": "RHP",
-  "url": "https://www.chittorgarh.net/reports/ipo_notes/rhp_nexa_defence.pdf",
+  "company": "Nexa Defence (I) Ltd.",
+  "sourceUrl": "https://www.chittorgarh.net/reports/ipo_notes/rhp_nexa_defence.pdf",
   "sha256": "8672411c505d30ad38e97359bd4625c115022306995c321398660b1937e5a4a3",
-  "capturedAt": "2027-01-02T10:30:00+05:30",
+  "capturedAt": "2027-01-02",
   "capturedWith": "extract_financials_pdf.without_padding_spaces + pdfplumber 0.11.6",
   "pdfPages": [
     77,
