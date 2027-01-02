@@ -27,7 +27,7 @@ import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
 import { protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { sameRegistrarFirm } from '@ipodhan/shared/utils/registrar-matcher';
-import type { PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
+import type { EntityBasis, PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -5851,6 +5851,12 @@ export async function persistFilingExtraction(
       }
       if (Object.keys(fdWritable).length > 0) bump(written, 'financial_data', 1);
     }
+  }
+
+  // E-predecessor-figures-note: whose business the filing says these years' figures are.
+  const entityBasis = trusted(extraction, 'entity_basis');
+  if (apply && entityBasis && !(await draftAfterFinal())) {
+    await deps.financialData.setEntityBasis?.(ipoId, entityBasis as EntityBasis);
   }
 
   // E-hrs-halfyear-filed-as-full-year: a year column this read turned into a part year takes its headline

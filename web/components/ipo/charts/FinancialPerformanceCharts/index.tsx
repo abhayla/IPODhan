@@ -24,6 +24,9 @@ import { ProfitabilityChart } from './ProfitabilityChart';
 import { EBITDAChart } from './EBITDAChart';
 import { FinancialRatiosGrid } from './FinancialRatiosGrid';
 import { ipoEmptyStateMessage } from '@/lib/utils/ipo-empty-state-copy';
+import type { EntityBasis } from '@ipodhan/shared/utils/kpi-period';
+import { predecessorNote } from '@/lib/ipo-detail/predecessor-note';
+import { PredecessorNote } from '@/components/ipo/PredecessorNote';
 
 /**
  * FinancialPerformanceCharts - Comprehensive financial visualization suite
@@ -56,6 +59,7 @@ export default function FinancialPerformanceCharts({
   adminFinal = [],
   documentTables = false,
   sourceNote = null,
+  entityBasis = null,
   statements = [],
   priceCap,
   defaultExpanded = false,
@@ -86,7 +90,7 @@ export default function FinancialPerformanceCharts({
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
         {cardGrid}
-        <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
+        <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} entityBasis={entityBasis} />
       </section>
     );
   }
@@ -238,7 +242,7 @@ export default function FinancialPerformanceCharts({
         </div>
       )}
       {cardGrid}
-      <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} />
+      <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} entityBasis={entityBasis} />
     </section>
   );
 }
@@ -258,10 +262,12 @@ function RestatedStatementsTable({
   statements: stored,
   priceCap,
   sourceNote = null,
+  entityBasis = null,
 }: {
   statements: FinancialStatementView[];
   priceCap?: number | null;
   sourceNote?: string | null;
+  entityBasis?: EntityBasis | null;
 }): React.ReactElement | null {
   const { years, rows } = restatedStatementTable(stored, priceCap);
   if (rows.length === 0) return null;
@@ -270,6 +276,7 @@ function RestatedStatementsTable({
     n === null ? 'Not available' : `${n.toLocaleString('en-IN', { maximumFractionDigits: 2 })}${suffix}`;
 
   const bases = Array.from(new Set(years.map((y) => y.basis))).join(' / ');
+  const whose = predecessorNote(entityBasis, years.map((y) => y.fiscalYear));
 
   return (
     <div className="ds-card">
@@ -284,6 +291,7 @@ function RestatedStatementsTable({
             : bases}{' '}
         basis, as filed{sourceNote ? `. ${sourceNote}` : ''}
       </p>
+      <PredecessorNote text={whose} />
 
       <div className="mt-4 overflow-x-auto">
         <table className="w-full text-[13px]">

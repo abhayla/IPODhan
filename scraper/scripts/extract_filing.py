@@ -44,6 +44,7 @@ import offer_doc_terms  # noqa: E402 — pure-python, stdlib only (F-242)
 import offer_timetable  # noqa: E402 — pure-python, stdlib only
 import fresh_issue_amount  # noqa: E402 — pure-python, stdlib only
 import part_period_pnl  # noqa: E402 — pure-python (part-period revenue and profit, OD-348)
+import predecessor_basis  # noqa: E402 — pure-python, stdlib only
 import pre_ipo_placement  # noqa: E402 — pure-python, stdlib only
 from anchor_portion_statement import NO_ANCHOR_REASON, read_no_anchor_page  # noqa: E402 — stdlib only
 from answer_states import judge, missed, refused  # noqa: E402
@@ -4283,6 +4284,10 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
     emit.put("period_figures", figures or None,
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
+    basis_statement = predecessor_basis.read(own_texts)
+    if basis_statement:
+        emit.put("entity_basis", basis_statement, basis_statement["page"],
+                 "predecessor_statement_read", (True, "the filing says whose figures these years are"))
     averages = kpi_table.average_net_worth(own_texts, own_words)
     emit.put("average_net_worth", averages or None, averages[0]["page"] if averages else None,
              "average_net_worth_row_read", (True, "%d year(s)" % len(averages)))
