@@ -27,7 +27,7 @@ import { compareNameLists, matchNames } from './promoter-list-rule.js';
 import { violatesSmeSingleExchange } from './listing-exchange-resolution.js';
 import { protectionTableName } from '@ipodhan/shared/services/field-hold';
 import { sameRegistrarFirm } from '@ipodhan/shared/utils/registrar-matcher';
-import type { EntityBasis, PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
+import type { EntityBasis, KpiPeriods, PeriodStamps, StampField } from '@ipodhan/shared/utils/kpi-period';
 import { sanitizeFinancialRatios, sanitizeStatementRows } from '@ipodhan/shared/utils/financial-sanity';
 import { gateWrite, gateStoredNewFields, gateStoredChildColumns, WriteGateRefusedError, winnerCompareFromRow, type AdminClaimDb, type FieldEvidence, type NewFieldContext } from '@ipodhan/shared/write-path';
 import { scraperWriteBlocked, type ScraperWriteBlockFacts } from '@ipodhan/shared/services/scraper-write-block';
@@ -192,6 +192,10 @@ export interface FilingExtraction {
   fiscal_years?: number[] | null;
   /** OD-97: page indices whose text came from OCR; [] = all text layer; absent = unknown (older envelope). */
   ocr_pages?: number[] | null;
+  /** OD-55: pages the read could not get; absent on a complete read. */
+  unread_pages?: unknown[];
+  /** The reader looked for the predecessor statement (E-predecessor-figures-note). */
+  entity_basis_read?: boolean;
   /** #1046: per OCR'd page, the long edge its text was read at; downscaled = read only after a smaller re-render. Informational; the persister does not read it. */
   ocr_render?: Array<{ page: number; long_edge_px: number | null; full_long_edge_px: number | null; downscaled: boolean }> | null;
   fields: Record<string, ExtractedField>;
@@ -5854,9 +5858,17 @@ export async function persistFilingExtraction(
   }
 
   // E-predecessor-figures-note: whose business the filing says these years' figures are.
-  const entityBasis = trusted(extraction, 'entity_basis');
-  if (apply && entityBasis && !(await draftAfterFinal())) {
-    await deps.financialData.setEntityBasis?.(ipoId, entityBasis as EntityBasis);
+  // A final document read in full that makes no statement takes an earlier one away.
+  const entityBasis = trusted(extraction, 'entity_basis') as EntityBasis | null;
+  const readInFull = extraction.entity_basis_read === true && !(extraction.unread_pages?.length) &&
+    [...Object.values(STATEMENT_SERIES), 'period_figures'].some((name) => trusted(extraction, name) != null);
+  if (apply && (entityBasis || (readInFull && isFinalDocumentType(options.docType))) && !(await draftAfterFinal())) {
+    const stored = ((await deps.financialData.findByIPO(ipoId))?.kpiPeriods as KpiPeriods | null | undefined)?.entityBasis;
+    const rank: Record<string, number> = { DRHP: 1, RHP: 2, PROSPECTUS: 3 };
+    if (!stored?.docType || rank[options.docType] >= rank[stored.docType]) {
+      if (entityBasis) await deps.financialData.setEntityBasis?.(ipoId, { ...entityBasis, docType: options.docType });
+      else if (stored) await deps.financialData.clearEntityBasis?.(ipoId);
+    }
   }
 
   // E-hrs-halfyear-filed-as-full-year: a year column this read turned into a part year takes its headline

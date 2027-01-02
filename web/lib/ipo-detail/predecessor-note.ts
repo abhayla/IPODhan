@@ -21,10 +21,13 @@ export function predecessorNote(
   const combined = shown(basis.combinedYears);
   const earlier = basis.predecessor === 'predecessor business' ? 'an earlier business' : `an earlier ${basis.predecessor}`;
   const parts = [
-    predecessor.length > 0 ? `${listed(predecessor)} figures are of ${earlier} that the company took over.` : null,
+    predecessor.length > 0 ? `${listed(predecessor)} profit and loss figures are of ${earlier} that the company took over.` : null,
     combined.length > 0
-      ? `${listed(combined)} figures combine ${predecessor.length > 0 ? 'that business' : earlier} with the company, so they are not the company's alone.`
+      ? `${listed(combined)} profit and loss figures combine ${predecessor.length > 0 ? 'that business' : earlier} with the company, so they are not the company's alone.`
       : null,
   ].filter((p): p is string => p !== null);
-  return parts.length > 0 ? `${parts.join(' ')} This is as the offer document states.` : null;
+  // Net worth and total equity are left out on purpose: they are the company's own (Nexa RHP p139).
+  return parts.length > 0
+    ? `${parts.join(' ')} The same goes for EPS, P/E and other figures worked out from them. This is as the offer document states.`
+    : null;
 }

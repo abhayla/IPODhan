@@ -749,6 +749,7 @@ class Emitter:
         self.source_doc = source_doc
         self.fields = {}
         self.failed = 0
+        self.entity_basis_read = False
 
     # #1420 / F-219: every record carries `state` (answer_states.py), the answer
     # the reader gave - VALUE, REFUSED, STATED_NOT_PRINTED, MISSED or (set later
@@ -4285,6 +4286,7 @@ def extract_rhp(page_texts, emit, issue_size_rupees=None, segment="MAINBOARD", w
              next(iter(figures[0]["cells"].values()))["page"] if figures else None,
              "period_figures_printed_twice", (True, "%d period(s)" % len(figures)))
     basis_statement = predecessor_basis.read(own_texts)
+    emit.entity_basis_read = True
     if basis_statement:
         emit.put("entity_basis", basis_statement, basis_statement["page"],
                  "predecessor_statement_read", (True, "the filing says whose figures these years are"))
@@ -4572,6 +4574,7 @@ def run(page_texts, doc_type, source_doc, segment="MAINBOARD", ocr_confidence=No
              "downscaled": bool(used and full and used < full)}
             for p, (used, full) in sorted((ocr_render or {}).items())
         ],
+        "entity_basis_read": emit.entity_basis_read,
         "fields": fields,
     }
 

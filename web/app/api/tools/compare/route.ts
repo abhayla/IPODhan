@@ -18,6 +18,8 @@
  * }
  */
 
+import { predecessorNote } from '@/lib/ipo-detail/predecessor-note';
+import type { KpiPeriods } from '@ipodhan/shared/utils/kpi-period';
 import { readTimeValuationFor } from '@/lib/services/read-time-valuation';
 import { printableFinancials } from '@/lib/ipo-detail/document-financials';
 import { statementsOf } from '@/lib/services/financial-statements-read';
@@ -141,6 +143,19 @@ async function fetchIPOComparisonData(
       ? null
       : await subscriptionReadingAsAt(ipo.id, latestSubscription, ipo.closeDate);
 
+  // The note speaks of the years behind the P/E and EPS shown; with a year unknown, of every year named.
+  const noteYears = [
+    ...(valuation.peRatio !== null ? [periodYears.peRatio] : []),
+    ...(financialData?.eps ? [periodYears.eps] : []),
+  ];
+  const entityNote =
+    valuation.peRatio !== null || financialData?.eps
+      ? predecessorNote(
+          (rawFinancialData as { kpiPeriods?: KpiPeriods | null } | null)?.kpiPeriods?.entityBasis,
+          noteYears.every((y) => typeof y === 'number') ? noteYears : undefined
+        )
+      : null;
+
   // Build comparison object
   const comparison: IPOComparison = {
     slug: ipo.slug,
@@ -179,6 +194,7 @@ async function fetchIPOComparisonData(
         }
       : null,
     rating: ipo.rating ?? null,
+    entityNote,
   };
 
   return comparison;

@@ -80,6 +80,8 @@ export default function FinancialPerformanceCharts({
     ...(financialData ? prepareFinancialRatios(financialData, adminFinal) : []),
     ...prepareStoredAmounts(financialData, statements, priceCap, documentTables),
   ];
+  // Said once above the cards and charts; the statements table below carries its own.
+  const whose = predecessorNote(entityBasis, statements.map((s) => s.fiscalYear));
   const cardGrid = cards.length > 0 && (
     <div className="bg-card rounded-lg border p-2 sm:p-6">
       <FinancialRatiosGrid ratios={cards} />
@@ -89,6 +91,7 @@ export default function FinancialPerformanceCharts({
   if (!hasCharts) {
     return (
       <section className="space-y-6" aria-label="Restated financial statements">
+        {cardGrid && <PredecessorNote text={whose} />}
         {cardGrid}
         <RestatedStatementsTable statements={statements} priceCap={priceCap} sourceNote={sourceNote} entityBasis={entityBasis} />
       </section>
@@ -145,6 +148,8 @@ export default function FinancialPerformanceCharts({
           </button>
         </div>
       </div>
+
+      <PredecessorNote text={whose} />
 
       {/* Collapsible Content */}
       {isExpanded && (

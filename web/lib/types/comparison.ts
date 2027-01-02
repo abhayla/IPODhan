@@ -45,6 +45,8 @@ export interface IPOComparison {
     industryPe: number | null;
   } | null;
   rating: number | null;
+  /** Said beside P/E and EPS when their earnings include an earlier business (E-predecessor-figures-note). */
+  entityNote?: string | null;
 }
 
 /**

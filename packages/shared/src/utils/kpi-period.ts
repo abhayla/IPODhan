@@ -34,6 +34,8 @@ export interface EntityBasis {
   combinedYears: number[];
   predecessor: string;
   page: number;
+  /** The document that made the statement; a lower-ranked one neither replaces nor clears it. */
+  docType?: string;
 }
 export type KpiPeriods = PeriodStamps & { checkedAt?: number; entityBasis?: EntityBasis };
 export type PeriodYears = Partial<Record<StampField, number>>;

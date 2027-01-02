@@ -38,3 +38,17 @@ def test_predecessor_mentioned_without_years_is_ignored():
 def test_partnership_and_fiscal_wording():
     found = B.read([(3, "The figures for Fiscal 2024 represent the financial results of the erstwhile partnership firm.")])
     assert found == {"predecessorYears": [2024], "combinedYears": [], "predecessor": "partnership firm", "page": 4}
+
+
+def test_firm_named_in_another_sentence_is_not_the_earlier_business():
+    assert B.read([(0, "The figures for Fiscal 2024 represent the combined results of our Company and its "
+                       "subsidiaries. Statutory auditors: R K & Co, a partnership firm.")]) is None
+
+
+def test_a_range_of_years_gives_every_year_in_it():
+    found = B.read([(0, "The figures for the Financial Years 2023-24 to 2025-26 represent the results of the "
+                       "predecessor proprietorship business.")])
+    assert found["predecessorYears"] == [2024, 2025, 2026]
+    found = B.read([(0, "The figures for Fiscal 2023 to Fiscal 2025 represent the results of the erstwhile "
+                       "partnership firm.")])
+    assert found["predecessorYears"] == [2023, 2024, 2025]

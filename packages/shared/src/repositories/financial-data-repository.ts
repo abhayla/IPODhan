@@ -104,6 +104,19 @@ export class FinancialDataRepository
     }
   }
 
+  /** Take the predecessor statement out of `kpi_periods`, leaving the stamps. */
+  async clearEntityBasis(ipoId: string): Promise<void> {
+    try {
+      await this.db
+        .update(financialData)
+        .set({ kpiPeriods: sql`${financialData.kpiPeriods} - 'entityBasis'` })
+        .where(eq(financialData.ipoId, ipoId));
+      await this.deleteCache(getFinancialDataKey(ipoId));
+    } catch (error) {
+      throw new DatabaseError('Failed to clear the predecessor statement', undefined, error);
+    }
+  }
+
   /**
    * Create or update financial data for an IPO
    */
