@@ -180,6 +180,30 @@ function heldReadCurrentSql() {
 const HELD_LISTING_DATE_CLOSED_DAYS = 7;
 
 /**
+ * The walk's cause marker for "a better source did not answer" (`NO_ANSWER_MARKER` in
+ * scraper/src/services/field-plan-unsettled.ts, which this package cannot import; the integration test
+ * seeds with the scraper's constant, so the two cannot drift).
+ */
+const NO_ANSWER_CAUSE_MARKER = '[no-answer]';
+
+/** D177: a closed IPO stays in scope this many days. */
+const LISTING_DATE_REASK_CLOSED_DAYS = 7;
+
+/**
+ * Requirement 9.4: the exchange is asked until it answers about the listing. A `listing_date` row held open
+ * because an exchange did not answer is offered past the attempts cap while the IPO closed within 7 days,
+ * once per data-job slot. An admin-held date is left to the held-read leg.
+ */
+function listingDateUnansweredSql(todayIso: string) {
+  return sql`table_name = 'ipos' AND field_name = 'listing_date' AND row_key = ''
+                 AND strpos(cause, ${NO_ANSWER_CAUSE_MARKER}) > 0
+                 AND EXISTS (SELECT 1 FROM ipos i WHERE i.id = ipo_field_plan.ipo_id AND i.status IN ('CLOSED', 'LISTED')
+                               AND i.close_date >= ${todayIso}::date - ${LISTING_DATE_REASK_CLOSED_DAYS}::int)
+                 AND NOT EXISTS (SELECT 1 FROM field_protection_metadata f WHERE f.ipo_id = ipo_field_plan.ipo_id
+                                   AND f.is_protected AND f.table_name = 'ipos' AND f.field_name = 'listingDate')`;
+}
+
+/**
  * E-held-date-late-exchange (requirement 8.3): a plan row whose admin-held date an exchange may take back,
  * and which no other leg would ask again. UPCOMING: every such date. OPEN, and CLOSED not yet listed for
  * 7 days after closing: the listing date (open and close are the 30-minute job's). `todayIso` = IST day.
@@ -905,7 +929,8 @@ export class IpoFieldPlanRepository extends BaseRepository {
    * query at all, so a permanently-broken field cannot churn through every
    * slot forever. This is a claim-time FILTER, never a state transition —
    * the row is not moved to EXHAUSTED (that is `recordOutcome`'s job and
-   * out of scope here).
+   * out of scope here). One exception (requirement 9.4, OD-399): an unanswered
+   * `listing_date` row, see `listingDateUnansweredSql`.
    *
    * Trigger 2 (NOT_AVAILABLE_YET) is deliberately left WITHOUT an attempts
    * cap (review round 1, MAJOR-4). A "not available yet" field is, by
@@ -1123,6 +1148,15 @@ export class IpoFieldPlanRepository extends BaseRepository {
                  AND last_attempt_at < ${utc(slotBoundary)}::timestamp${legFilter()}
                ORDER BY last_attempt_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
             ) cf_due`,
+        // Requirement 9.4: the one row the attempts cap does not retire. See listingDateUnansweredSql.
+        sql`SELECT id, 1 AS pri, last_attempt_at AS ord FROM (
+              SELECT id, last_attempt_at FROM ipo_field_plan
+               WHERE state = 'CHECK_FAILED' AND attempts >= ${FIELD_PLAN_RECLAIM_MAX_ATTEMPTS}
+                 AND NOT ${gapStampedSql()}
+                 AND last_attempt_at < ${utc(slotBoundary)}::timestamp
+                 AND ${listingDateUnansweredSql(istDayIso(now))}${legFilter()}
+               ORDER BY last_attempt_at ASC LIMIT 1 FOR UPDATE SKIP LOCKED
+            ) listing_date_unanswered`,
         // E-held-date-late-exchange: the one leg that reads a held row in ANY state and past its held-read
         // stamp: the exchange may publish a later date with no stage or document change.
         // recordHeldFieldRead stamps last_attempt_at, so the next ask is the next data job's.

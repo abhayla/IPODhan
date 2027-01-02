@@ -91,6 +91,7 @@ import {
   LADDER_EVIDENCE_FIELDS,
   type StatusEvidence,
 } from '@ipodhan/shared/utils/ipo-status-ladder';
+import { readDatabaseNow } from '@ipodhan/shared/db/database-clock';
 import { statusRunsAheadOfWindow, type StoredBiddingDates } from './website-status-guard.js';
 import { toUtcEpochDay, toUtcEpochMs } from '../utils/date-string-parsing.js';
 import { documentBidDateRefused } from './document-bid-date-guard.js';
@@ -1983,7 +1984,9 @@ export class DataConsolidationService {
             : null;
           const valueActuallyChanged =
             !!existingValueFromMap && !areEquivalent(normalizedFinal, normalizedExistingFromMap);
-          const valueChanged = !existingValueFromMap || (choseIncoming && (hadDifferentSource || valueActuallyChanged));
+          const valueChanged =
+            !fieldResult.notAWrite &&
+            (!existingValueFromMap || (choseIncoming && (hadDifferentSource || valueActuallyChanged)));
           if (valueChanged) {
             result.fieldsUpdated++;
           }
@@ -2981,6 +2984,15 @@ export class DataConsolidationService {
       // `Deepa Jewellers Limited` to `deepa jewellers` on the first equivalent
       // re-scrape. A branch that decided nothing changed must write back the
       // RAW stored value, byte for byte.
+
+      // Requirement 9.4 / OD-399: on the listing date alone, an exchange stating the stored date has answered.
+      // The answer is kept as a witness (the value and its source stay, so OD-73 holds), and the exchange is
+      // named as chosen so the plan row is SUPPLIED and the silent-listing-read alarm stays quiet.
+      if (await this.recordAgreeingListingExchange(params)) {
+        // notAWrite: nothing on the IPO row changes, so no update is counted and no page is refreshed.
+        return { fieldName, finalValue: existingValue, chosenSource: incomingSource, hadConflict: false, notAWrite: true };
+      }
+
       return {
         fieldName,
         finalValue: existingValue, // Keep the existing value AS STORED (never normalized)
@@ -3121,6 +3133,48 @@ export class DataConsolidationService {
       logger.warn({ ipoId: input.ipoId, error: error instanceof Error ? error.message : String(error) }, 'designated exchange unreadable - default exchange order used');
       return null;
     }
+  }
+
+  /** False when this is not an exchange agreeing on a listing date another source holds, or nothing was recorded. */
+  private async recordAgreeingListingExchange(params: {
+    ipoId: string; tableName: string; rowKey?: string; fieldName: string;
+    incomingValue: unknown; incomingSource: ScraperSource; existingSource?: ScraperSource;
+  }): Promise<boolean> {
+    const { ipoId, tableName, fieldName, incomingSource, existingSource } = params;
+    if (tableName !== 'ipos' || fieldName !== 'listingDate' || (params.rowKey ?? '') !== '') return false;
+    if (!EXCHANGE_SOURCES.has(incomingSource) || !existingSource) return false;
+    if (existingSource === incomingSource || existingSource === 'ADMIN') return false;
+    if (this.currentShadowMode || ipoId === 'new') return false;
+    const value = ladderDay(params.incomingValue);
+    if (!value) return false;
+
+    let recorded = false;
+    try {
+      const at = (await readDatabaseNow(this.fieldSourcesRepository.db)).toISOString();
+      await this.fieldSourcesRepository.updateWitnessesOnly({
+        ipoId,
+        tableName,
+        fieldName,
+        merge: (existing: unknown, verdict: string | null) => {
+          const list = (Array.isArray(existing) ? existing : []) as Array<{ source?: string; value?: unknown }>;
+          const isThisAnswer = (w: { source?: string; value?: unknown }) => w.source === incomingSource && ladderDay(w.value) !== null;
+          recorded = true;
+          // The same answer again writes nothing (OD-73).
+          if (list.some((w) => isThisAnswer(w) && ladderDay(w.value) === value)) return null;
+          const answer = { source: incomingSource, value, outcome: 'SUPPLIED', at };
+          return { witnesses: [...list.filter((w) => !isThisAnswer(w)), answer], verdict };
+        },
+      });
+    } catch (error) {
+      // The row then stays unsettled and the exchange is asked again.
+      const cause = (error as { cause?: { message?: string; code?: string } } | null)?.cause;
+      logger.warn(
+        { ipoId, source: incomingSource, error: error instanceof Error ? error.message : String(error), cause: cause?.message, code: cause?.code },
+        'agreeing exchange listing date not recorded'
+      );
+      return false;
+    }
+    return recorded;
   }
 
   /**
