@@ -12,6 +12,7 @@ import { ADMIN_ROW_TABLES, ADMIN_WRITABLE_TABLES } from '@ipodhan/shared/service
 import { markAdminTransaction } from '@ipodhan/shared/services/admin-txn-mark';
 import { NEVER_HELD_KEYS } from '@ipodhan/shared/services/field-hold';
 import { getTestDb, cleanupTestDb } from '../test-utils/db';
+import './admin-lock-guard-lists.cases';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const IPO = '00000000-0000-4000-8000-0000000010d1';
@@ -216,7 +217,9 @@ async function nightlyCheck(tx: any) {
   expect(fn, 'checkD_lockGuardInstalled not found in the audit script').toBeTruthy();
   const recorded: { status: string; detail: string }[] = [];
   const alerts: string[] = [];
-  const check = new Function('q', 'record', 'notify', `return ${fn}`)(
+  const { MISSING_ROW_TRIGGERS_SQL } = await import('../../../scripts/ops/lock-guard-reading.mjs');
+  const check = new Function('MISSING_ROW_TRIGGERS_SQL', 'q', 'record', 'notify', `return ${fn}`)(
+    MISSING_ROW_TRIGGERS_SQL,
     async (text: string) => (await tx.execute(sql.raw(text))).rows,
     (_id: string, _text: string, status: string, detail: string) => recorded.push({ status, detail }),
     (_id: string, severity: string, _key: string, title: string) => alerts.push(`${severity} ${title}`)
