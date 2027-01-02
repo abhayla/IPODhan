@@ -1,4 +1,7 @@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { PredecessorNote } from '@/components/ipo/PredecessorNote';
+import { predecessorBalanceNote } from '@/lib/ipo-detail/predecessor-note';
+import type { EntityBasis } from '@ipodhan/shared/utils/kpi-period';
 import type { FinancialStatementRow } from '@ipodhan/shared/repositories/financial-statements-repository';
 import { blockSources, statementCellKey, statementCellSources } from '@/lib/services/provenance-field-groups';
 import { documentFinancialColumns, type DocumentMetricKey } from '@/lib/ipo-detail/document-financials';
@@ -12,10 +15,12 @@ const TABLES: { title: string; group: 'ratio' | 'money' }[] = [
 export function DocumentFinancialTables({
   rows,
   sources = [],
+  entityBasis = null,
 }: {
   rows: readonly FinancialStatementRow[];
   /** The field_sources rows of financial_statements: the line and the cell marks are read from them. */
   sources?: Parameters<typeof statementCellSources>[0];
+  entityBasis?: EntityBasis | null;
 }) {
   const { columns, metrics } = documentFinancialColumns(rows);
   if (metrics.length === 0) return null;
@@ -34,6 +39,7 @@ export function DocumentFinancialTables({
         <p className="text-sm text-muted-foreground mt-1">
           {oneBasis ? `${oneBasis} basis. ` : ''}{source.line ? `${source.line}. ` : ''}A dash means we could not confirm a value.
         </p>
+        <PredecessorNote text={predecessorBalanceNote(entityBasis, columns.map((c) => c.row.fiscalYear))} />
       </CardHeader>
       <CardContent className="space-y-6">
         {TABLES.map(({ title, group }) => {
